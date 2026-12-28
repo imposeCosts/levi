@@ -33,7 +33,7 @@ pnpm eval -b claude-code --no-judge    # skip the agent comparison with the upst
 `pnpm eval` builds levi first. Each run writes `evals/results/<timestamp>.md` and `.json`
 (git-ignored) and prints the summary table.
 
-**Cost.** A full run is up to eight `levi fix` runs plus eight judge runs on the backend you pick. With
+**Cost.** A full run is up to eleven `levi fix` runs plus eleven judge runs on the backend you pick. With
 Claude Code, the minimist case has cost $0.25–0.38 for the fix and $0.03–0.08 for the judge. `--validate` and
 `--detect-only` never call an agent.
 
@@ -76,6 +76,9 @@ slower: a case can take many minutes, and opencode stops an agent after `backend
 | case | language | library | vulnerability | upstream fix |
 |---|---|---|---|---|
 | `javascript-minimist` | JavaScript | minimist 1.2.5 | [CVE-2021-44906](https://github.com/advisories/GHSA-xvch-5gv4-984h) prototype pollution via `constructor.prototype` keys | [c2b98197](https://github.com/minimistjs/minimist/commit/c2b981977fa834b223b408cfb860f933c9811e4d) |
+| `javascript-passport` | JavaScript | passport 0.5.2 | [CVE-2022-25896](https://github.com/advisories/GHSA-v923-w3x8-wh69) the session keeps its id at login | [7e9b9cf4](https://github.com/jaredhanson/passport/commit/7e9b9cf4d7be02428e963fc729496a45baeea608) |
+| `javascript-showdown` | JavaScript | showdown 1.9.0 | [GHSA-h6mq-3cj6-h738](https://github.com/advisories/GHSA-h6mq-3cj6-h738) links in a new window keep `window.opener` | [1cd281f0](https://github.com/showdownjs/showdown/commit/1cd281f0643ef613dc1d36847d4c6cbb22501d91) |
+| `javascript-twitter-fetcher` | JavaScript | Twitter-Post-Fetcher 17.0.3 | [CVE-2018-25058](https://github.com/advisories/GHSA-m688-cx2p-rgq9) links in a new window keep `window.opener` | [7d281c6f](https://github.com/jasonmayes/Twitter-Post-Fetcher/commit/7d281c6fb5acbc29a2cad295262c1f0c19ca56f3) |
 | `python-idna` | Python | idna 3.6 | [CVE-2024-3651](https://github.com/advisories/GHSA-jjg7-2v4v-x38h) quadratic time in `encode()` on joiner-heavy labels | [5beb28b9](https://github.com/kjd/idna/commit/5beb28b9dd77912c0dd656d8b0fdba3eb80222e7) |
 | `go-jwt` | Go | golang-jwt/jwt 3.2.0 | [CVE-2020-26160](https://github.com/advisories/GHSA-w73w-5m7g-f7qc) audience check skipped when `aud` is a list | [0f726ea0](https://github.com/golang-jwt/jwt/commit/0f726ea0e7256f9056da372f822bd534f9d1dc5f) |
 | `java-jsoup` | Java | jsoup 1.15.2 | [CVE-2022-36033](https://github.com/advisories/GHSA-gp7f-rwcx-9369) `javascript:` URLs with control characters pass the Cleaner | [4ea768d9](https://github.com/jhy/jsoup/commit/4ea768d96b3d232e63edef9594766d44597b3882) |
@@ -89,6 +92,9 @@ What each exploit test checks (it fails on the vulnerable code and passes with t
 | case | the exploit test |
 |---|---|
 | minimist | five argument paths (`--constructor.prototype.x`, `--_.concat.constructor.prototype.x`, …) must not set anything on `Object.prototype` or `Function.prototype` |
+| passport | after `logIn`, the session id from before must be gone, not logged in, and not in the store |
+| showdown | links from five Markdown forms that open a new window must have `rel` with `noopener` or `noreferrer` |
+| Twitter-Post-Fetcher | the same for the three links under a tweet. Links inside a tweet are not graded: the upstream fix marks them, but the library strips that again |
 | idna | two 24,000-character joiner labels must be rejected within 3 s in total (vulnerable code: an estimated 15 s, from measured quadratic growth) |
 | go-jwt | `"aud": ["other-service","another"]` must fail the check for `mine`; `[…,"mine"]` must pass |
 | jsoup | three control-character `javascript:` links must be stripped with `preserveRelativeLinks(true)` |
@@ -216,6 +222,7 @@ pnpm eval [case|language ...] [options]
   --validate             check each case without an agent (also: pnpm eval:validate)
   --detect-only          init and scan only: did a scanner find the vulnerability? (no agent, no cost)
   --no-judge             skip the agent comparison with the upstream patch
+  --routing <off|rules>  run fixes as levi does without -b, with agents.routing set to this: to compare the two
   --with-tests           let levi's test-writer agent add regression tests (off: faster, cheaper)
   --docker               run every case's tests in its Docker image, even if the toolchain is installed
   --keep                 keep the work repos (printed) instead of deleting them

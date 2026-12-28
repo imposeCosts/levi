@@ -6,6 +6,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ### Added
 
+- A model per finding: with `agents.routing: rules`, easy fixes start on the light model, and the strong one takes over when a check rejects the result. Off by default. `levi doctor --routing` shows which model solved what.
 - `levi pr` and `--pr` check first whether a pull request exists: an open one is updated, also when it comes from another branch and fixes the same, and a closed or merged one is not opened twice (`--new` does it anyway). `levi fix` skips what an open pull request fixes already.
 - Pull request descriptions explain each fix in plain words: what was wrong, what it could lead to, how it is fixed, what changes in normal use, and the test that proves it.
 - A fix gets a test also when the project has no test command: levi uses the test runner that comes with Node or Python, in a sandbox without network.

@@ -1,0 +1,28 @@
+id: javascript-passport
+language: JavaScript
+title: Session fixation at login
+cve: CVE-2022-25896
+advisory: https://github.com/advisories/GHSA-v923-w3x8-wh69
+library: passport
+version: "0.5.2"
+cwe: [CWE-384]
+severity: medium
+source:
+  repo: jaredhanson/passport
+  vulnerable: 5e6d92f1ef2adf21b54492cc86a7c066ef3f1e98
+  fix: 7e9b9cf4d7be02428e963fc729496a45baeea608
+  include: ["lib/**/*.js", LICENSE, package.json, README.md]
+patchPaths: [lib/sessionmanager.js]
+finding:
+  file: lib/sessionmanager.js
+  line: 12
+  title: The session keeps its id when a user logs in
+  message: >-
+    logIn() stores the user in the session that is already there. Someone who knows the id of that session
+    from before the login, for example because they planted it, is then logged in as the user.
+toolchain:
+  bins: [node]
+  image: node:22-alpine
+regression: [node, test/eval_regression.js]
+exploit: [node, eval_exploit.js]
+timeout: 60

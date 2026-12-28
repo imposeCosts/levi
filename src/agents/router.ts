@@ -3,6 +3,7 @@ import { changedFiles } from "../git/worktree.js";
 import type { Role } from "../tools/registry.js";
 import { agentBadge, agentTarget } from "../util/agent-ui.js";
 import { log } from "../util/log.js";
+import type { Level } from "./difficulty.js";
 import { type AgentTask, type Backend, getBackend } from "./backend.js";
 
 /**
@@ -142,9 +143,28 @@ export async function backendsFor(role: Role, cfg: Config, n: number, o: RouteOp
   });
 }
 
+/** Whether levi picks a model per finding. Not with one backend for everything. */
+export const picksPerFinding = (cfg: Config, override?: BackendName): boolean => cfg.agents.routing === "rules" && cfg.agents.mode === "auto" && !override;
+
+/**
+ * Who tries a finding first, and who takes over when a check rejects the result: one or two steps.
+ * Only models the user has already set up: a backend's lightModel, then its main model.
+ */
+export async function ladder(role: "fix" | "test", cfg: Config, level: Level): Promise<Backend[]> {
+  const list = await candidates(role, cfg);
+  if (!list.length) return [await backendFor(role, cfg)]; // throws, and says why
+  // A test starts on a light backend, which can be another program than the strong one. A pinned role stays where it is.
+  const pinned = cfg.agents.roles[role] !== undefined;
+  const deep = role === "test" && !pinned ? (await Promise.all(tierOrder("deep", cfg).map(async (n) => ((await unavailable(n, cfg)) ? [] : [n])))).flat() : list;
+  const strong = routed(role, cfg, deep.length ? deep : list, false);
+  if (role === "fix" ? level !== "easy" : level === "hard") return [strong];
+  const [a, b] = [list[0]!, strong.name];
+  if (a === b && agentTarget(a, withLightModel(a, cfg)).model === agentTarget(b, cfg).model) return [strong];
+  return [routed(role, cfg, list, true), strong];
+}
+
 /** A backend that runs on list[0], on light roles with its lightModel, and falls back down the list. */
-function routed(role: Role, cfg: Config, list: BackendName[]): Backend {
-  const light = ROLE_TIER[role] === "light" && cfg.agents.mode !== "single";
+function routed(role: Role, cfg: Config, list: BackendName[], light = ROLE_TIER[role] === "light" && cfg.agents.mode !== "single"): Backend {
   return {
     name: list[0]!,
     unavailable: async (c) => unavailable(list[0]!, c),

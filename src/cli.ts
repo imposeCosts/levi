@@ -123,6 +123,7 @@ program
   .command("doctor")
   .description("check scanners, agent backends and API keys")
   .option("--json", "machine-readable output")
+  .option("--routing", "instead, show which model solved how many fixes in this project, and what stopped it")
   .option("--package-settings", "instead, check npm, pnpm, yarn, bun, uv and pip settings in your home directory (printed, never stored)")
   .action((o) => main(async () => (await import("./commands/doctor.js")).doctor(root(), o)));
 

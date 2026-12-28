@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import type { LedgerEntry } from "../config/schema.js";
-import type { Backend } from "../agents/backend.js";
+import type { AgentResult, Backend } from "../agents/backend.js";
+import type { Told } from "../agents/outcomes.js";
 import { tag } from "../agents/parse.js";
 import { testPrompt, testSystem } from "../agents/prompts.js";
 import { changedFiles } from "../git/worktree.js";
@@ -86,6 +87,10 @@ export async function writeRegressionTest(
   f: LedgerEntry,
   env: {
     backend: Backend;
+    /** Takes over after the first attempt. */
+    stronger?: Backend;
+    /** Hears what each attempt came to. */
+    tell?: (t: Told) => void;
     ctx: ToolContext;
     stateRoot: string;
     fixFiles: string[];
@@ -95,7 +100,7 @@ export async function writeRegressionTest(
     suiteGreenOnHead: boolean;
   },
 ): Promise<RegressionTestResult> {
-  const { backend, ctx, fixFiles } = env;
+  const { ctx, fixFiles } = env;
   const cfg = ctx.cfg;
   const cwd = ctx.root;
   const opts = cfg.fix.regressionTests;
@@ -134,20 +139,27 @@ export async function writeRegressionTest(
   };
 
   for (let attempt = 0; attempt <= opts.retries; attempt++) {
-    let text: string;
+    const backend = attempt > 0 && env.stronger ? env.stronger : env.backend;
+    // A light model that gives up is not the last word, as long as there is an attempt left.
+    const goOn = attempt === 0 && !!env.stronger && opts.retries > 0;
+    const tell = (result: Told["result"], check?: Told["check"]) => env.tell?.({ role: "test", attempt: attempt + 1, result, check, run });
+    let run: AgentResult | undefined;
     try {
-      ({ text } = await backend.run({
+      run = await backend.run({
         role: "test",
         system: testSystem(true, own),
         prompt: testPrompt(f, env.diff, env.hint, feedback),
         ctx,
         stateRoot: env.stateRoot,
         label: `regression test ${f.fingerprint.slice(0, 16)} attempt ${attempt + 1}`,
-      }));
+      });
     } catch (e) {
       await cleanup();
+      tell("error", "agent-error");
+      if (goOn) continue;
       return result("unverified", `test writer failed: ${(e as Error).message}`, attempt + 1);
     }
+    const { text } = run;
     const status = (tag(text, "status") ?? "").toLowerCase();
     const asserts = tag(text, "asserts");
 
@@ -156,6 +168,7 @@ export async function writeRegressionTest(
       writeSnapshot(cwd, fixed);
       feedback = "You changed the patched source files. Only add or edit test files.";
       lastDetail = "test writer modified the patch";
+      tell("rejected", "scope");
       await cleanup();
       continue;
     }
@@ -164,16 +177,24 @@ export async function writeRegressionTest(
     written = changed.filter((x) => isTestPath(x));
     if (status.startsWith("not_testable") && written.length === 0) {
       await cleanup();
+      tell("not_testable");
+      if (goOn) {
+        feedback = "An earlier attempt gave up on writing a test. Try again.";
+        lastDetail = "test writer: not testable";
+        continue;
+      }
       return result("not_testable", tag(text, "asserts") ?? "test writer: not testable", attempt + 1);
     }
     if (outside.length) {
       feedback = `You changed non-test files (${outside.join(", ")}). Only add or edit test files.`;
+      tell("rejected", "scope");
       lastDetail = `test writer touched non-test files: ${outside.join(", ")}`;
       await cleanup();
       continue;
     }
     if (written.length === 0) {
       feedback = "You did not write a test file. Use write_test_file.";
+      tell("rejected", "no-change");
       lastDetail = "no test file written";
       await cleanup();
       continue;
@@ -183,6 +204,7 @@ export async function writeRegressionTest(
     const withFix = await runTests(cwd, cfg, written);
     if (!withFix || withFix.timedOut || withFix.exitCode !== 0) {
       feedback = `Your test does not pass with the patch applied (${withFix?.timedOut ? "timed out" : `exit ${withFix?.exitCode}`}). Output:\n${withFix ? tail(withFix) : ""}`;
+      tell("rejected", "with-patch");
       lastDetail = "test fails with the patch applied";
       await cleanup();
       continue;
@@ -198,12 +220,14 @@ export async function writeRegressionTest(
     }
     if (!withoutFix || withoutFix.timedOut) {
       feedback = "Your test timed out on the unpatched code. Keep it fast and isolated (stub sinks, no network).";
+      tell("rejected", "without-patch");
       lastDetail = "test timed out on the unpatched code";
       await cleanup();
       continue;
     }
     if (withoutFix.exitCode === 0) {
       feedback = `Your test also PASSES on the vulnerable (unpatched) code, so it does not detect the bug. Use an input that reaches the vulnerable sink and assert that it must not. Output on unpatched code:\n${tail(withoutFix, 1_500)}`;
+      tell("rejected", "without-patch");
       lastDetail = "test passes on the vulnerable code (does not detect the bug)";
       await cleanup();
       continue;
@@ -211,11 +235,13 @@ export async function writeRegressionTest(
     const wrong = failedForWrongReason(withoutFix.output);
     if (wrong) {
       feedback = `On the unpatched code your test fails to load/compile ("${wrong}"), not on an assertion. Call only code that existed before the patch. Output:\n${tail(withoutFix, 1_500)}`;
+      tell("rejected", "without-patch");
       lastDetail = `test fails on the unpatched code only because it cannot load ("${wrong}")`;
       await cleanup();
       continue;
     }
 
+    tell("accepted");
     log.debug(`regression test verified for ${f.fingerprint}: ${written.join(", ")}`);
     return {
       status: "verified",

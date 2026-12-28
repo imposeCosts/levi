@@ -90,6 +90,7 @@ levi is a deterministic pipeline that calls an LLM only at specific steps. Scann
 | `src/deps/sbom.ts`, `src/deps/sbom-sign.ts`, `src/deps/inventory.ts` | reads, compares and signs SBOMs; every package the lockfiles name |
 | `src/deps/more-locks.ts`, `src/deps/ranges.ts`, `src/deps/manifests.ts` | more lockfile formats; version ranges; manifests that changed without their lockfile |
 | `src/deps/usage.ts`, `src/deps/build-lock.ts` | is a vulnerable package used?; uv and Poetry updates in a sandbox when they may build packages |
+| `src/agents/difficulty.ts`, `src/agents/outcomes.ts` | how hard a finding is; what each attempt came to |
 | `src/detect/home-packages.ts` | `levi doctor --package-settings` |
 | `src/deps/dependabot.ts`, `src/deps/fleet.ts` | reads Dependabot's alerts and pull requests; works through them, one branch per repository |
 | `src/git/clones.ts`, `src/agents/project-box.ts`, `src/util/pool.ts` | clones of repositories you do not have here; their code in a sandbox; how many agents and test runs at once |
@@ -517,6 +518,7 @@ levi works on the git repository in the current directory (or `-C <path>`). It n
 ```bash
 cd ~/code/my-service
 levi doctor                    # tools, backends, keys, .levi state
+levi doctor --routing          # which model solved how many fixes here, and what stopped it
 levi doctor --package-settings # how safely npm, pnpm, yarn, bun, uv and pip are set up in your home directory
 levi init                      # asks how: agent then interview (default), auto, or interview only
 levi init --mode auto          # the agent sets everything up from the code, no questions
@@ -680,7 +682,7 @@ The choice is saved as `findings.store` (`local` or `repo`) in `.levi/config.yam
 Settings come from two places: your own `~/.config/levi/config.yaml` (`$XDG_CONFIG_HOME/levi`), which only you write, and the repository's `.levi/config.yaml`, which anyone who can commit can write. The repository wins, except in two places:
 
 - **Which agents you use and how they are set up** (`agents`, `backends`) is yours: your file overrides the repository's. Put your backend order, models and per-role choices there.
-- **Settings that run commands or send data** come from the repository only if you approve them: `fix.testCommand`, `fix.regressionTests.fileCommand`, `fix.worktreeDir` outside the repo, a remote `backends.ollama.host`, `passEnv` for opencode/Cursor, rule files outside the repo, and anything that loosens the agent sandbox. levi shows the exact value once and asks; the answer is stored as a hash in `~/.config/levi/trust.json`, so a changed value asks again. Without a terminal, such a setting is replaced by your own value or the default unless you pass `--trust-repo-config`. Commands levi detects itself (`npm test`, `go test ./...`, …) need no approval.
+- **Settings that run commands or send data** come from the repository only if you approve them: `fix.testCommand`, `fix.regressionTests.fileCommand`, `fix.worktreeDir` outside the repo, a remote `backends.ollama.host`, `passEnv` for opencode/Cursor, `agents.routing`, rule files outside the repo, and anything that loosens the agent sandbox. levi shows the exact value once and asks; the answer is stored as a hash in `~/.config/levi/trust.json`, so a changed value asks again. Without a terminal, such a setting is replaced by your own value or the default unless you pass `--trust-repo-config`. Commands levi detects itself (`npm test`, `go test ./...`, …) need no approval.
 
 This is what makes it reasonably safe to run levi on a repository you did not write: a pull request cannot change what your machine runs.
 
@@ -701,6 +703,29 @@ On top of that:
 - pin a role in your own config: `agents: { roles: { verify: ollama, fix: codex } }`; `agents.mode: single` uses `backends.order` for everything; `-b <name>` forces one backend for a single command.
 
 `levi doctor` prints the table: which agent and model each role gets, and where the code goes.
+
+### A model per finding (off by default)
+
+```yaml
+# ~/.config/levi/config.yaml
+agents:
+  routing: rules
+```
+
+`levi fix`, and the code fixes of `levi secure`, then look at each finding first. Plain code decides, no model:
+
+| finding | fix starts on | its test starts on |
+|---|---|---|
+| **easy**: cookie flags (CWE-614, 1004, 1275), a missing framing header (CWE-1021), links to other sites (CWE-1022) | the light model | the light model |
+| **normal**: everything else | the strong model | the light model |
+| **hard**: login, access control, cryptography, race conditions, deserialization, critical severity, or a file name such as `session.ts` | the strong model | the strong model |
+
+- When a check rejects a light model's work, **the strong model takes over** with the reason. It keeps all its own tries, so an easy fix gets one attempt more than `fix.retries`. A light model also cannot close a finding as a false positive.
+- The review always runs on a strong model.
+- "Light" and "strong" are the `lightModel` and `model` of the backends you already use. levi adds no backend, and a role you pinned stays on its backend. `-b` and `agents.mode: single` switch this off.
+- The rules read the weakness type, severity and file name, never the finding's text or your code. What an agent found by reading code is never "easy", because the code could have talked it down.
+
+levi says why it chose a model, and keeps the result of every fix and test attempt, with routing on or off, in `.levi/private/routing.jsonl`: weakness type, language, model, which check rejected it, cost and time. No code, paths or finding text, and nothing is sent. `levi doctor --routing` sums it up.
 
 Every agent step can run on any of six backends. They differ in who hosts the model, how you pay, and where your code goes.
 
@@ -1399,7 +1424,7 @@ pnpm eval -b opencode -m ollama/<model>     # a local model through opencode: no
 ```
 
 "Fixed" means the hidden exploit test is blocked and the regression test still passes. So far the
-scanners detect none of the eight (all are fixed from the seeded advisory), and Claude Code fixed the
+scanners detect none of the first eight cases (all are fixed from the seeded advisory), and Claude Code fixed the
 one case run so far (minimist), with a one-line patch that blocks the same inputs as upstream's. Missing toolchains fall back to Docker (`--network none`). See
 [EVALS.md](EVALS.md) for the cases, grading, results, a local-model walkthrough and how to add a case.
 
