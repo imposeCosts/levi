@@ -183,7 +183,7 @@ exploitable input once intermediate keys are refused. Read judge verdicts as a p
 score.
 
 **A model per finding, on and off** (2026-12-28, Claude Code, strong model `opus`, light model `sonnet`,
-`--with-tests --no-judge`). All 18 runs fixed the vulnerability, and no light model was overruled.
+`--with-tests --no-judge`). All 18 runs fixed the vulnerability, and no check rejected a fix by the light model. For passport, neither model wrote a usable test.
 
 | cases | runs each way | cost, off | cost, on | time, off | time, on |
 |---|---|---|---|---|---|
