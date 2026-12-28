@@ -1,0 +1,30 @@
+id: javascript-twitter-fetcher
+language: JavaScript
+title: Links that open in a new window give the other site a handle on the page
+cve: CVE-2018-25058
+advisory: https://github.com/advisories/GHSA-m688-cx2p-rgq9
+library: Twitter-Post-Fetcher
+version: "17.0.3"
+cwe: [CWE-1022]
+severity: medium
+source:
+  repo: jasonmayes/Twitter-Post-Fetcher
+  vulnerable: 27440ffebd4c1ba7abc9aec92a581155715f2e4e
+  fix: 7d281c6fb5acbc29a2cad295262c1f0c19ca56f3
+  # The minified copy is generated.
+  include: [js/twitterFetcher.js, License.txt, package.json, README.md]
+patchPaths: [js/twitterFetcher.js]
+finding:
+  file: js/twitterFetcher.js
+  line: 393
+  title: Links opened in a new window can control the page they came from
+  message: >-
+    With linksInNewWindow (the default), links get target="_blank" and nothing that cuts the tie to the
+    page they are on. In browsers without a safe default, the opened site can send that page elsewhere
+    through window.opener.
+toolchain:
+  bins: [node]
+  image: node:22-alpine
+regression: [node, test/eval_regression.js]
+exploit: [node, eval_exploit.js]
+timeout: 60

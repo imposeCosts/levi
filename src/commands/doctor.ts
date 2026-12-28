@@ -1,4 +1,5 @@
 import { BackendName } from "../config/schema.js";
+import { readOutcomes, scores } from "../agents/outcomes.js";
 import { ROLE_TIER, routingTable } from "../agents/router.js";
 import { agentBadge } from "../util/agent-ui.js";
 import { ProjectState } from "../config/state.js";
@@ -50,9 +51,24 @@ async function packageSettings(json: boolean): Promise<number> {
   return 0;
 }
 
-export async function doctor(root: string, opts: { json?: boolean; packageSettings?: boolean }): Promise<number> {
+/** What the models did with this project's findings so far. */
+function routingScores(state: ProjectState, json: boolean): number {
+  const all = scores(readOutcomes(state));
+  if (json) console.log(JSON.stringify(all, null, 2));
+  else {
+    console.log(bold("What each model did in this project\n"));
+    for (const s of all) {
+      console.log(`${s.role.padEnd(5)} ${s.level.padEnd(7)} ${s.model.padEnd(40)} ${`${s.accepted} of ${s.tries} attempts accepted`.padEnd(32)} ${dim([s.cost !== undefined ? `$${s.cost.toFixed(2)} each` : "", s.stoppedBy ? `most often stopped by: ${s.stoppedBy}` : ""].filter(Boolean).join(", "))}`);
+    }
+    console.log(all.length ? dim("\nFew attempts say little. Kept in .levi/private/routing.jsonl, on this machine only.") : "nothing recorded yet: it starts with the next `levi fix`");
+  }
+  return 0;
+}
+
+export async function doctor(root: string, opts: { json?: boolean; packageSettings?: boolean; routing?: boolean }): Promise<number> {
   if (opts.packageSettings) return packageSettings(!!opts.json);
   const state = new ProjectState(root);
+  if (opts.routing) return routingScores(state, !!opts.json);
   const cfg = state.config(); // without a project: your own settings
   const checks: Check[] = [];
 
@@ -158,6 +174,9 @@ export async function doctor(root: string, opts: { json?: boolean; packageSettin
       const fb = r.fallbacks.length ? dim(`  then ${r.fallbacks.join(", ")}`) : "";
       console.log(`${green("✓")} ${r.role.padEnd(13)} ${tier} ${agentBadge(r.backend)} ${dim(`(${dest}${r.model ? `, ${r.model}` : ""})`)}${fb}`);
     }
+    console.log(dim(cfg.agents.routing === "on"
+      ? "\nFixes (agents.routing: on): easy findings, such as cookie flags, start on the light model; login, access control,\ncryptography, race conditions, deserialization and critical ones are hard and also get the strong model for their test.\nAn attempt that a check rejects goes to the strong model. Results: levi doctor --routing"
+      : "\nThe role alone decides (agents.routing: off). With `on`, the default, easy fixes start on the light model."));
   }
   return checks.some((c) => c.ok === false) ? 1 : 0;
 }

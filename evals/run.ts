@@ -34,6 +34,7 @@ const CLI = path.join(ROOT, "dist", "cli.js");
 const dist = <T>(rel: string): Promise<T> => import(new URL(`../dist/${rel}`, import.meta.url).href) as Promise<T>;
 type StateMod = typeof import("../src/config/state.ts");
 type BackendMod = typeof import("../src/agents/backend.ts");
+type OutcomesMod = typeof import("../src/agents/outcomes.ts");
 type EventsMod = typeof import("../src/util/events.ts");
 type UntrustedMod = typeof import("../src/util/untrusted.ts");
 type ParseMod = typeof import("../src/agents/parse.ts");
@@ -49,6 +50,7 @@ const { values: opt, positionals } = parseArgs({
     backend: { type: "string", short: "b" },
     model: { type: "string", short: "m" },
     "no-judge": { type: "boolean", default: false },
+    routing: { type: "string" },
     "with-tests": { type: "boolean", default: false },
     docker: { type: "boolean", default: false },
     keep: { type: "boolean", default: false },
@@ -66,6 +68,7 @@ if (opt.help) {
   --detect-only          init and scan only: did a scanner find the vulnerability? (no agent, no cost)
   --no-judge             skip the agent comparison with the upstream patch
   --with-tests           let levi's test-writer agent add regression tests (off: faster, cheaper)
+  --routing <on|off>     run fixes as levi does without -b, with agents.routing set to this: to compare the two
   --docker               run every case's tests in its Docker image, even if the toolchain is installed
   --keep                 keep the work repos (printed) instead of deleting them
   --fetch-only           download and verify sources, then stop
@@ -211,6 +214,8 @@ interface Result {
   judge?: { verdict: string; score: number; rationale: string; cost_usd?: number; tokens?: number };
   fixed: boolean;
   usage?: { agents?: number; input_tokens: number; output_tokens: number; cache_read_tokens: number; cost_usd?: number };
+  /** Who tried what (levi's own record). */
+  attempts?: unknown[];
   seconds: number;
   dir?: string;
   error?: string;
@@ -245,6 +250,10 @@ async function evaluate(c: Case, tc: Toolchain, backend: string | undefined): Pr
     const cfgFile = path.join(dir, ".levi", "config.yaml");
     const cfg = parseYaml(readFileSync(cfgFile, "utf8")) as Record<string, any>;
     cfg.fix = { ...cfg.fix, testCommand: wrapForLevi(c, tc, c.regression), maxFindings: 1 };
+    if (opt.routing) {
+      cfg.agents = { ...cfg.agents, routing: opt.routing };
+      cfg.backends = { ...cfg.backends, order: [backend] };
+    }
     if (opt.model) {
       const key = BACKEND_CONFIG_KEY[backend ?? ""]!;
       cfg.backends = { ...cfg.backends, [key]: { ...cfg.backends?.[key], model: opt.model } };
@@ -308,8 +317,9 @@ async function evaluate(c: Case, tc: Toolchain, backend: string | undefined): Pr
 
     // 4. Fix.
     say(dim(`  levi fix ${target}${backend ? ` -b ${backend}` : ""}`));
-    r = levi(dir, ["fix", target, "--max", "1", ...(backend ? ["-b", backend] : [])]);
+    r = levi(dir, ["fix", target, "--max", "1", ...(backend && !opt.routing ? ["-b", backend] : [])]);
     res.usage = lastRunUsage(dir);
+    res.attempts = (await dist<OutcomesMod>("agents/outcomes.js")).readOutcomes(state);
     const entry = new ProjectState(dir).ledger().findings.find((f) => f.fingerprint === target);
     const commit = entry?.fix?.commit;
     if (!commit) {
@@ -440,7 +450,7 @@ function report(results: Result[], backend: string | undefined): string {
     "",
     opt["detect-only"]
       ? "Detection only (`--detect-only`): init and scan, no agent."
-      : `Backend: ${backend ?? "first available in backends.order"}${opt.model ? ` (model ${opt.model})` : ""}. Judge: ${opt["no-judge"] ? "off" : "on"}. Test-writer agent: ${opt["with-tests"] ? "on" : "off"}.`,
+      : `Backend: ${backend ?? "first available in backends.order"}${opt.model ? ` (model ${opt.model})` : ""}. Judge: ${opt["no-judge"] ? "off" : "on"}. Test-writer agent: ${opt["with-tests"] ? "on" : "off"}.${opt.routing ? ` agents.routing: ${opt.routing}.` : ""}`,
     "",
     "| case | CVE | detected | patch | exploit blocked | regression ok | upstream hunks hit | size (patch/upstream) | judge | tokens in/out | cost | time |",
     "|---|---|---|---|---|---|---|---|---|---|---|---|",
@@ -497,6 +507,18 @@ async function main(): Promise<number> {
   if (!opt.validate && !existsSync(CLI)) throw new Error("dist/cli.js is missing: run `pnpm run build` (pnpm eval does this)");
   if (opt.model && !BACKEND_CONFIG_KEY[opt.backend ?? ""]) throw new Error("--model needs -b <backend> (claude-code, codex, opencode, cursor, anthropic-api or ollama)");
 
+  if (opt.routing && (!opt.backend || !["on", "off"].includes(opt.routing))) throw new Error("--routing is on or off, and needs -b <backend>");
+
+  const outDir = path.join(EVALS_DIR, "results");
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) + (opt.routing ? `-routing-${opt.routing}-${process.pid}` : "");
+  const save = (all: Result[]) => {
+    const md = report(all, opt.backend);
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(path.join(outDir, `${stamp}.md`), md);
+    writeFileSync(path.join(outDir, `${stamp}.json`), `${JSON.stringify(all, null, 2)}\n`);
+    return md;
+  };
+
   let failed = 0;
   const results: Result[] = [];
   const validations: Validation[] = [];
@@ -519,6 +541,7 @@ async function main(): Promise<number> {
     }
     const r = await evaluate(c, tc, opt.backend);
     results.push(r);
+    save(results); // a stopped run keeps what it paid for
     if (r.error) failed++;
     if (opt["detect-only"]) continue;
     say(
@@ -534,12 +557,7 @@ async function main(): Promise<number> {
     return failed ? 1 : 0;
   }
   if (!results.length) return 1;
-  const md = report(results, opt.backend);
-  const outDir = path.join(EVALS_DIR, "results");
-  mkdirSync(outDir, { recursive: true });
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-  writeFileSync(path.join(outDir, `${stamp}.md`), md);
-  writeFileSync(path.join(outDir, `${stamp}.json`), `${JSON.stringify(results, null, 2)}\n`);
+  const md = save(results);
   console.log(`\n${md.split("\n").slice(4, 6 + results.length + 2).join("\n")}`);
   say(`\nreport: ${path.relative(process.cwd(), path.join(outDir, `${stamp}.md`))}`);
   return failed ? 1 : 0;

@@ -90,6 +90,7 @@ levi is a deterministic pipeline that calls an LLM only at specific steps. Scann
 | `src/deps/sbom.ts`, `src/deps/sbom-sign.ts`, `src/deps/inventory.ts` | reads, compares and signs SBOMs; every package the lockfiles name |
 | `src/deps/more-locks.ts`, `src/deps/ranges.ts`, `src/deps/manifests.ts` | more lockfile formats; version ranges; manifests that changed without their lockfile |
 | `src/deps/usage.ts`, `src/deps/build-lock.ts` | is a vulnerable package used?; uv and Poetry updates in a sandbox when they may build packages |
+| `src/agents/difficulty.ts`, `src/agents/outcomes.ts` | how hard a finding is; what each attempt came to |
 | `src/detect/home-packages.ts` | `levi doctor --package-settings` |
 | `src/deps/dependabot.ts`, `src/deps/fleet.ts` | reads Dependabot's alerts and pull requests; works through them, one branch per repository |
 | `src/git/clones.ts`, `src/agents/project-box.ts`, `src/util/pool.ts` | clones of repositories you do not have here; their code in a sandbox; how many agents and test runs at once |
@@ -517,6 +518,7 @@ levi works on the git repository in the current directory (or `-C <path>`). It n
 ```bash
 cd ~/code/my-service
 levi doctor                    # tools, backends, keys, .levi state
+levi doctor --routing          # which model solved how many fixes here, and what stopped it
 levi doctor --package-settings # how safely npm, pnpm, yarn, bun, uv and pip are set up in your home directory
 levi init                      # asks how: agent then interview (default), auto, or interview only
 levi init --mode auto          # the agent sets everything up from the code, no questions
@@ -697,10 +699,53 @@ On top of that:
 
 - the blind review runs on **a different backend from the fix** when you have two, so one model's blind spot does not pass its own patch;
 - with several backends, **verifier votes are spread across them** (`agents.spreadVotes`);
-- when a backend fails because of a rate limit, sign-in or availability, levi **falls back** to the next one and says so (`↪ falling back to ◎ Codex`). An agent that edits code falls back only if it had not changed anything yet;
+- when a backend fails because of a rate limit, sign-in or availability, levi **falls back** to the next one and says so (`↪ falling back to ◎ Codex`). An agent that edits code falls back only if it had not changed anything yet. A usage-limit notice returned as the agent's answer ("You've hit your 5-hour limit · resets …") counts as a rate limit too;
+- when no backend can run, `levi fix` **pauses** after two findings in a row refused for usage or login and says how many were left unattempted; `levi secure --apply` pauses the same way and resumes later with `--resume`;
 - pin a role in your own config: `agents: { roles: { verify: ollama, fix: codex } }`; `agents.mode: single` uses `backends.order` for everything; `-b <name>` forces one backend for a single command.
 
 `levi doctor` prints the table: which agent and model each role gets, and where the code goes.
+
+### A model per finding
+
+`levi fix`, and the code fixes of `levi secure`, look at each finding before they pick a model. Plain code decides, no model:
+
+| finding | fix starts on | its test starts on |
+|---|---|---|
+| **easy**: cookie flags (CWE-614, 1004, 1275), a missing framing header (CWE-1021), links to other sites (CWE-1022) | the light model | the light model |
+| **normal**: everything else | the strong model | the light model |
+| **hard**: login, access control, cryptography, race conditions, deserialization, critical severity, or a file name such as `session.ts` | the strong model | the strong model |
+
+- When a check rejects a light model's work, **the strong model takes over** with the reason. It keeps all its own tries, so an easy fix gets one attempt more than `fix.retries`. A light model also cannot close a finding as a false positive.
+- The review always runs on a strong model.
+- "Light" and "strong" are the `lightModel` and `model` of the backends you already use. levi adds no backend, and a role you pinned stays on its backend.
+- The rules read the weakness type, severity and file name, never the finding's text or your code. What an agent found by reading code is never "easy", because the code could have talked it down.
+
+This is on by default. To let the role alone decide, as before, switch it off:
+
+```yaml
+# ~/.config/levi/config.yaml, or .levi/config.yaml for one project (your own file wins)
+agents:
+  routing: off     # on | off
+```
+
+`-b` and `agents.mode: single` also switch it off.
+
+**What it saves.** Measured on 2026-12-28 with Claude Code, `opus` as the strong model and `sonnet` as the light one, each run with a fix, a test and a review:
+
+| findings | runs each way | routing off | routing on | difference |
+|---|---|---|---|---|
+| easy (2 cases) | 6 | $3.00, about $0.50 a fix | $2.39, about $0.40 a fix | **20% less** |
+| hard (3 cases) | 3 | $1.44, about $0.48 a fix | $1.71, about $0.57 a fix | 19% more |
+
+- Every run fixed the vulnerability, with routing on and off.
+- On easy findings the fix agent alone cost about half ($0.11 instead of $0.22). The review costs the same either way, so the total falls less.
+- Hard findings cost more because the strong model also writes their test. In these runs that did not improve a result.
+- For everything else the first attempt costs the same as before; only a rejected test now goes to the strong model, which costs more.
+- So the saving depends on how many easy findings a project has, and that list is short. A project with mostly hard findings pays more with routing on.
+
+These are few and small cases, a first indication and not a promise. `levi doctor --routing` shows the numbers for your own project; details are in [EVALS.md](EVALS.md#results-so-far).
+
+levi says why it chose a model, and keeps the result of every fix and test attempt, with routing on or off, in `.levi/private/routing.jsonl`: weakness type, language, model, which check rejected it, cost and time. No code, paths or finding text, and nothing is sent. `levi doctor --routing` sums it up.
 
 Every agent step can run on any of six backends. They differ in who hosts the model, how you pay, and where your code goes.
 
@@ -1382,8 +1427,8 @@ In a folder that is not a repository but holds some (`~/projects`), each reposit
 
 ## Evals: real CVEs, graded against the real fix
 
-`evals/` holds one published vulnerability per supported language, each in a widely used library:
-minimist (JavaScript), idna (Python), golang-jwt (Go), jsoup (Java), yaml-rust (Rust), rack (Ruby),
+`evals/` holds published vulnerabilities in open-source libraries, at least one per supported language:
+minimist, passport, showdown and Twitter-Post-Fetcher (JavaScript), idna (Python), golang-jwt (Go), jsoup (Java), yaml-rust (Rust), rack (Ruby),
 parsedown (PHP) and Newtonsoft.Json (C#). Each case pins the upstream commit before the maintainers'
 fix. The eval runs `levi scan` (did a scanner find it where upstream fixed it?), then `levi fix`. If no
 scanner found it, the fix runs on a finding seeded from the advisory. The patch is then graded: a
@@ -1399,8 +1444,8 @@ pnpm eval -b opencode -m ollama/<model>     # a local model through opencode: no
 ```
 
 "Fixed" means the hidden exploit test is blocked and the regression test still passes. So far the
-scanners detect none of the eight (all are fixed from the seeded advisory), and Claude Code fixed the
-one case run so far (minimist), with a one-line patch that blocks the same inputs as upstream's. Missing toolchains fall back to Docker (`--network none`). See
+scanners detect none of the first eight cases (all are fixed from the seeded advisory), and Claude Code fixed all five
+cases tried so far (minimist, go-jwt and the three newer JavaScript ones). Missing toolchains fall back to Docker (`--network none`). See
 [EVALS.md](EVALS.md) for the cases, grading, results, a local-model walkthrough and how to add a case.
 
 The supply-chain agents have test sets of their own: `pnpm eval:agents [malware|tooling|reachability|pipeline]`.
@@ -1419,7 +1464,7 @@ pnpm run build
 
 The linter's rules are in `.oxlintrc.json`: mistakes (promises nobody waits for, unused code, `any`), no style. It also refuses `child_process` in `src/`, because programs start through `run()` in `src/util/exec.ts`; the files that may do it are listed there.
 
-`.github/workflows/ci.yml` runs `pnpm run check` on Node 22 and 24 for every pull request and on `main`. For a pull request, levi also checks the packages it adds and scans what it changes. It needs no secret. It has not run on GitHub yet.
+`.github/workflows/ci.yml` runs `pnpm run check` on Node 22 and 24 for every pull request and on `main`. For a pull request, levi also checks the packages it adds and scans what it changes. It needs no secret.
 
 **Versions.** `VERSION` holds levi's version and [CHANGES.md](CHANGES.md) says what changed. To release: set the number in `VERSION` and `package.json`, and give the newest entry in `CHANGES.md` that number and the date. A test fails if the three disagree.
 

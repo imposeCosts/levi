@@ -1,10 +1,13 @@
 import { runSuite } from "../fix/run-tests.js";
 import { detectWorkspaces, workspaceOf, workspaceTestCommand } from "../detect/workspaces.js";
 import path from "node:path";
-import type { Backend } from "../agents/backend.js";
-import { backendFor } from "../agents/router.js";
+import type { AgentResult, Backend } from "../agents/backend.js";
+import { difficulty } from "../agents/difficulty.js";
+import { recordOutcome, type Told } from "../agents/outcomes.js";
+import { backendFor, classifyFailure, ladder, picksPerFinding } from "../agents/router.js";
 import { field, tag } from "../agents/parse.js";
 import { fixPrompt, fixSystem, reviewPrompt, reviewSystem, threatContext } from "../agents/prompts.js";
+import { limitNotice } from "../agents/usage-limit.js";
 import type { BackendName, Config, LedgerEntry, Severity } from "../config/schema.js";
 import { severityRank } from "../config/schema.js";
 import { ProjectState } from "../config/state.js";
@@ -163,6 +166,8 @@ export interface FixBackends {
   backend: Backend;
   reviewer: Backend;
   tester: Backend;
+  /** levi picks the model for each finding (agents.routing). */
+  perFinding?: boolean;
 }
 
 /** The fixer, a reviewer on another backend where possible, and the regression-test writer. */
@@ -171,12 +176,13 @@ export async function fixBackends(cfg: Config, override?: BackendName): Promise<
   // A second opinion from another model where there is one; regression tests are a light task.
   const reviewer = cfg.fix.review ? await backendFor("review", cfg, { override, avoid: [backend.name] }) : backend;
   const tester = await backendFor("test", cfg, { override });
-  return { backend, reviewer, tester };
+  return { backend, reviewer, tester, perFinding: picksPerFinding(cfg, override) };
 }
 
 /**
  * Fix `targets` one by one in an existing worktree, committing each patch that passes every
  * gate, and record the outcome in the ledger. Used by `levi fix` and `levi secure --apply`.
+ * `paused` is why the run stopped early because no agent could run, when it did.
  */
 export async function fixFindings(
   state: ProjectState,
@@ -184,7 +190,7 @@ export async function fixFindings(
   targets: LedgerEntry[],
   backends: FixBackends,
   o: { baselineTestsPass?: boolean | null; onResult?: (r: Attempt) => void; stop?: () => string | null } = {},
-): Promise<{ results: Attempt[]; baselineTestsPass: boolean | null }> {
+): Promise<{ results: Attempt[]; baselineTestsPass: boolean | null; paused: string | null }> {
   const cfg = state.config();
   const ctx: ToolContext = { root: wt.path, cfg, depPolicy: state.depPolicy(), workDir: state.workDir };
   const context = threatContext(state.threatModel(), state.project(), state.priorReports().reports);
@@ -194,6 +200,8 @@ export async function fixFindings(
   const ledger = state.ledger();
   const known = new Set(ledger.findings.map((e) => e.fingerprint));
   const results: Attempt[] = [];
+  let blocked = 0;
+  let paused: string | null = null;
   // Monorepos: each finding is gated on its own package's tests, with that package's own baseline.
   const workspaces = cfg.fix.workspaceTests ? detectWorkspaces(wt.path) : [];
   const pms = state.project().packageManagers;
@@ -215,7 +223,14 @@ export async function fixFindings(
       gate = packageBaseline.get(key) === true;
       log.debug(`${f.file}: gating on ${key}`);
     }
-    const r = await fixOne(f, { ...backends, ctx: { ...ctx, cfg: runCfg }, cfg: runCfg, context, stateRoot: state.root, gateOnTests: gate, known });
+    const d = difficulty(f, f.tool === HUNT_TOOL);
+    const fixers = backends.perFinding ? await ladder("fix", cfg, d.level) : [backends.backend];
+    const testers = backends.perFinding ? await ladder("test", cfg, d.level) : [backends.tester];
+    if (backends.perFinding) log.info(`  ${fixers.length > 1 ? "lighter model first" : "strong model"}: ${d.why}`);
+    // The reviewer is always a strong one, and another than the author's where there is one.
+    const reviewerFor = async (wrote: BackendName) => (backends.perFinding && cfg.fix.review ? backendFor("review", cfg, { avoid: [wrote] }) : backends.reviewer);
+    const tell = (t: Told) => recordOutcome(state, f, d.level, t);
+    const r = await fixOne(f, { fixers, testers, reviewerFor, tell, ctx: { ...ctx, cfg: runCfg }, cfg: runCfg, context, stateRoot: state.root, gateOnTests: gate, known });
     results.push(r);
     const mark = r.outcome === "committed" ? "✓" : r.outcome === "false_positive" ? "·" : "✗";
     log.info(`  ${mark} ${r.outcome.padEnd(14)} ${r.location} ${r.title.slice(0, 60)}${r.outcome !== "committed" ? ` — ${r.detail.slice(0, 120)}` : ""}`);
@@ -229,8 +244,20 @@ export async function fixFindings(
     }
     state.saveLedger(ledger);
     o.onResult?.(r);
+    // Two findings in a row that every backend refused for its usage or its login:
+    // pause the run instead of walking the rest of the list with the same failure.
+    const kind = r.outcome === "error" ? classifyFailure(r.detail) : "other";
+    if (kind === "rate_limit" || kind === "auth") {
+      if (++blocked >= 2) {
+        const left = targets.length - results.length;
+        paused = kind === "rate_limit" ? "every agent backend is out of usage" : "no agent backend could log in";
+        log.warn(`pausing: ${paused} — ${left} finding${left === 1 ? "" : "s"} left, not attempted`);
+        log.info(kind === "rate_limit" ? "run `levi fix` again once the limit resets, or name a backend that has usage left: levi fix -b <backend>" : "check `levi doctor`, fix the login, then run `levi fix` again");
+        break;
+      }
+    } else blocked = 0;
   }
-  return { results, baselineTestsPass };
+  return { results, baselineTestsPass, paused };
 }
 
 /** Code findings a fix agent can work on: in a file it may change, not a dependency, not a false positive. */
@@ -270,9 +297,9 @@ export async function testsPass(cwd: string, cfg: Config): Promise<boolean | nul
 
 async function fixOne(
   f: LedgerEntry,
-  env: { backend: Backend; reviewer: Backend; tester: Backend; ctx: ToolContext; cfg: Config; context: string; stateRoot: string; gateOnTests: boolean; known: Set<string> },
+  env: { fixers: Backend[]; testers: Backend[]; reviewerFor: (wrote: BackendName) => Promise<Backend>; tell: (t: Told) => void; ctx: ToolContext; cfg: Config; context: string; stateRoot: string; gateOnTests: boolean; known: Set<string> },
 ): Promise<Attempt> {
-  const { backend, ctx, cfg } = env;
+  const { ctx, cfg } = env;
   const cwd = ctx.root;
   const base: Attempt = { fingerprint: f.fingerprint, title: f.title, location: `${f.file}:${f.line ?? "?"}`, outcome: "error", attempts: 0, detail: "" };
   let feedback: string | undefined;
@@ -286,15 +313,19 @@ async function fixOne(
   const preexistingRules = new Map<string, number>();
   for (const x of before.findings) preexistingRules.set(`${x.ruleId}|${x.file}`, (preexistingRules.get(`${x.ruleId}|${x.file}`) ?? 0) + 1);
 
-  // The question about options is levi's own and does not use up a retry.
-  const last = () => cfg.fix.retries + (toldOptions ? 1 : 0);
+  // The question about options is levi's own and does not use up a retry; neither does a lighter model's try.
+  const last = () => cfg.fix.retries + (toldOptions ? 1 : 0) + env.fixers.length - 1;
   for (let attempt = 0; attempt <= last(); attempt++) {
     base.attempts = attempt + 1;
-    let text: string;
-    let wrote: BackendName | undefined;
-    let by: BackendName | undefined;
+    const backend = env.fixers[Math.min(attempt, env.fixers.length - 1)]!;
+    // Only a strong model has the last word: when a lighter one gives up, the next takes over.
+    const goOn = attempt < env.fixers.length - 1;
+    if (attempt > 0 && attempt === env.fixers.length - 1) log.info("  ↑ now the strong model");
+    let run: AgentResult | undefined;
+    let by: AgentResult | undefined;
+    const tell = (result: Told["result"], check?: Told["check"]) => env.tell({ role: "fix", attempt: attempt + 1, result, check, run });
     try {
-      ({ text, backend: wrote } = await backend.run({
+      run = await backend.run({
         role: "fix",
         // Every backend but Codex edits through levi's edit_file.
         system: fixSystem(backend.name !== "codex" && backend.name !== "cursor", separateTests),
@@ -302,19 +333,36 @@ async function fixOne(
         ctx,
         stateRoot: env.stateRoot,
         label: `${f.fingerprint.slice(0, 16)} ${f.ruleId} ${f.file ?? ""}:${f.line ?? ""} attempt ${attempt + 1}`,
-      }));
+      });
     } catch (e) {
       await discardChanges(cwd);
+      tell("error", "agent-error");
+      if (goOn) continue;
       return { ...base, outcome: "error", detail: (e as Error).message };
     }
+    const { text, backend: wrote } = run;
     const status = (tag(text, "status") ?? "").toLowerCase();
     const rationale = tag(text, "rationale");
     const testNote = tag(text, "test_note");
     const files = await changedFiles(cwd);
 
+    // An agent whose usage is spent answers with a notice instead of work ("You've hit
+    // your 5-hour limit · resets …"). That is an error, not a verdict on the finding.
+    if (!status && files.length === 0) {
+      const notice = limitNotice(text);
+      if (notice) {
+        await discardChanges(cwd);
+        tell("error", "agent-error");
+        if (goOn) continue;
+        return { ...base, outcome: "error", detail: notice };
+      }
+    }
+
     if (status.startsWith("false") || status.startsWith("not_fixable") || files.length === 0) {
       await discardChanges(cwd);
       const outcome = status.startsWith("false") ? "false_positive" : "not_fixable";
+      tell(outcome, files.length === 0 && !status ? "no-change" : undefined);
+      if (goOn) continue;
       return { ...base, outcome, detail: files.length === 0 && !status ? "agent made no changes" : (tag(text, "root_cause") ?? status), rationale };
     }
 
@@ -322,6 +370,7 @@ async function fixOne(
     const forbidden = scopeViolations(cwd, f.file!, files);
     if (forbidden.length) {
       feedback = `You changed files outside what a fix may touch (${forbidden.join(", ")}). Change only ${f.file} and code in its package, plus tests. Never change dependency manifests, lockfiles, CI, build scripts, scanner or agent configuration, or .levi. Fix the code without adding dependencies.`;
+      tell("rejected", "scope");
       await discardChanges(cwd);
       continue;
     }
@@ -337,6 +386,7 @@ async function fixOne(
     });
     if (producerFailed) {
       await discardChanges(cwd);
+      tell("error", "rescan");
       return { ...base, outcome: "error", detail: `could not re-scan to verify the fix: ${producerFailed.tool}: ${producerFailed.reason.slice(0, 200)}`, rationale };
     }
     const still = stillReported(f, after);
@@ -354,22 +404,27 @@ async function fixOne(
         still ? `The scanner still reports ${f.ruleId} at ${still.file}:${still.line}.` : "",
         introduced.length ? `Your change introduced: ${introduced.map((x) => `${x.ruleId} at ${x.file}:${x.line}`).join("; ")}.` : "",
       ].join(" ");
+      tell("rejected", "rescan");
       await discardChanges(cwd);
       continue;
     }
+
+    const reviewer = await env.reviewerFor(wrote);
 
     // No scanner rule stands behind what an agent found by reading, so an agent looks at the patched code.
     if (f.tool === HUNT_TOOL) {
       let now: Awaited<ReturnType<typeof stillThere>>;
       try {
-        now = await stillThere(env.reviewer, f, env.context, ctx, env.stateRoot);
+        now = await stillThere(reviewer, f, env.context, ctx, env.stateRoot);
       } catch (e) {
         await discardChanges(cwd);
+        tell("error", "recheck");
         return { ...base, outcome: "error", detail: `could not check whether the fix works: ${(e as Error).message}`, rationale };
       }
       // "Not sure" is not a pass.
       if (now.answer !== "no") {
         feedback = `An agent that checked your change ${now.answer === "yes" ? "says the problem is still there" : "could not confirm that the problem is gone"}: ${now.why.slice(0, 800)}`;
+        tell("rejected", "recheck");
         await discardChanges(cwd);
         continue;
       }
@@ -380,6 +435,7 @@ async function fixOne(
     if (loose) {
       toldOptions = true;
       feedback = `Your change is right in general, but the pattern ${loose} accepts a value that starts with "-" (such as "-V" or "--help"), which a program reads as an option. Make the first character something else, or put "--" before the value if the program supports it. Keep the rest of the fix. If the value never reaches a program, say so in <rationale>.`;
+      tell("rejected", "options");
       await discardChanges(cwd);
       continue;
     }
@@ -387,7 +443,9 @@ async function fixOne(
     // Gate 3: a separate agent writes a regression test; it must fail without the patch and pass with it
     if (separateTests) {
       regression = await writeRegressionTest(f, {
-        backend: env.tester,
+        backend: env.testers[0]!,
+        stronger: env.testers[1],
+        tell: env.tell,
         ctx,
         stateRoot: env.stateRoot,
         fixFiles: files,
@@ -397,6 +455,7 @@ async function fixOne(
       });
       if (regression.status !== "verified" && cfg.fix.regressionTests.required) {
         feedback = `No regression test could prove this patch (${regression.detail}). Keep the vulnerable entry point callable with the same signature, so a test can show the bug before and the fix after.`;
+        tell("rejected", "regression-test");
         await discardChanges(cwd);
         if (attempt === last()) return { ...base, outcome: "rejected", detail: `no verified regression test: ${regression.detail}`, rationale, regressionTest: regression };
         continue;
@@ -408,6 +467,7 @@ async function fixOne(
       const ok = await testsPass(cwd, cfg);
       if (ok === false) {
         feedback = "The test suite fails with your change. Fix the regression (or your new test) without weakening the security fix.";
+        tell("rejected", "tests");
         await discardChanges(cwd);
         continue;
       }
@@ -421,7 +481,7 @@ async function fixOne(
       try {
         // An answer that breaks off is no verdict on the patch: ask once more, then reject.
         for (let ask = 0; ask < 2 && !verdict; ask++) {
-          const rv = await env.reviewer.run({
+          const rv = await reviewer.run({
             role: "review",
             system: reviewSystem(),
             prompt: reviewPrompt(f.file, f.line, f.category, diff),
@@ -429,7 +489,7 @@ async function fixOne(
             stateRoot: env.stateRoot,
             label: `blind review ${f.fingerprint.slice(0, 16)}`,
           });
-          by = rv.backend;
+          by = rv;
           verdict = (field(rv.text, "REVIEW") ?? "").toUpperCase();
           reason = field(rv.text, "REASON") ?? (verdict ? "" : "the reviewer gave no verdict");
         }
@@ -438,6 +498,7 @@ async function fixOne(
       }
       if (!verdict.startsWith("ACCEPT")) {
         feedback = `A reviewer rejected the patch: ${reason || "no reason given"}`;
+        tell("rejected", "review");
         await discardChanges(cwd);
         if (attempt === last()) return { ...base, outcome: "rejected", detail: feedback, rationale };
         continue;
@@ -452,9 +513,10 @@ async function fixOne(
     const commit = await commitAll(
       cwd,
       `fix(security): ${shortTitle(f.title)}\n\n${f.ruleId} at ${f.file}:${f.line ?? "?"}\nlevi-finding: ${f.fingerprint}\n\n${[explained(tag(text, "explain")), rationale ? `Details: ${rationale}` : ""].filter(Boolean).join("\n\n")}\n\n${testLine}`,
-      cfg.output.commitDetails ? { agent: wrote, reviewer: by } : null,
+      cfg.output.commitDetails ? { agent: wrote, reviewer: by?.backend } : null,
     );
-    return { ...base, outcome: "committed", commit, detail: "ok", rationale, testNote, regressionTest: regression, reviewed: reviewedBy(cfg, wrote, by) };
+    tell("accepted");
+    return { ...base, outcome: "committed", commit, detail: "ok", rationale, testNote, regressionTest: regression, reviewed: reviewedBy(cfg, wrote, by?.backend, { wrote: run.model, by: by?.model }) };
   }
   return { ...base, outcome: "rejected", detail: feedback ?? "gave up" };
 }

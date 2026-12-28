@@ -1,6 +1,6 @@
 # evals/
 
-The eval suite: real CVEs in widely used libraries, one per language, fixed by levi and graded against
+The eval suite: real CVEs in widely used libraries, at least one per language, fixed by levi and graded against
 the upstream fix. **Documentation: [EVALS.md](../EVALS.md)**: running, a local-model example, the cases,
 grading, results, adding a case.
 

@@ -2,6 +2,27 @@
 
 Newest first. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may change behaviour, and such changes are listed under "Changed".
 
+## 0.3.0 (2026-12-28)
+
+### Added
+
+- A model per finding, for `levi fix` and the code fixes of `levi secure`. Easy findings, such as cookie flags, start on the light model; the strong one takes over when a check rejects the result. Plain code decides, and says why.
+- `agents.routing: on | off` switches it. Your own setting wins over a project's.
+- `levi doctor --routing`: which model solved how many fixes in this project, what stopped it and what an attempt cost. The record is `.levi/private/routing.jsonl`, on your machine only, without code, paths or finding text.
+- Three eval cases (passport, showdown, Twitter-Post-Fetcher), and `pnpm eval --routing on|off` to compare.
+
+### Changed
+
+- **Routing is on by default.** In a small comparison with Claude Code, easy cases cost 20% less with it and hard cases 19% more, and every run fixed the vulnerability ([EVALS.md](EVALS.md#results-so-far)). `agents.routing: off` brings back the behaviour of 0.2.0.
+- Tests for hard findings (login, access control, cryptography, race conditions, deserialization, critical severity) are written by the strong model.
+- A review by the same program counts as a second model when both models are known and differ, for example a fix by `sonnet` reviewed by `opus`.
+- The eval runner saves its results after every case, so a stopped run keeps them.
+
+### Fixed
+
+- On Node 22, a very long path for temporary files made the agent sandbox listen on a shortened path. levi now refuses such a path and says so.
+- An agent that had used up its usage answered with a notice like "You've hit your 5-hour limit · resets …" as if it were the answer, and every finding was recorded as `not_fixable — agent made no changes`. levi reads these notices from Claude Code, Codex, Cursor and opencode (and the APIs' 429s and credits messages) as a rate limit now: it switches to another agent, and when no agent can run, `levi fix` and `levi secure --apply` pause and say to resume once the limit resets.
+
 ## 0.2.0 (2026-12-26)
 
 ### Added

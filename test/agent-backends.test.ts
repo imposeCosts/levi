@@ -104,7 +104,7 @@ describe("Claude Code", () => {
     const session = {} as { id?: string; contextLeft?: number };
     const r = await (await getBackend("claude-code")).run(task("verify", { session }, Config.parse({ backends: { claudeCode: { model: "opus" } } })));
     delete process.env.ANTHROPIC_API_KEY;
-    expect(r).toEqual({ text: "the answer", backend: "claude-code" });
+    expect(r).toMatchObject({ text: "the answer", backend: "claude-code" });
     expect(session).toEqual({ id: "s1", contextLeft: 75 });
     const { args, opts } = ran.find((x) => x.cmd === "claude")!;
     expect(args[args.indexOf("--tools") + 1]).toBe("");
@@ -138,6 +138,18 @@ describe("Claude Code", () => {
     await expect(b.run(task())).rejects.toThrow("claude failed: error_max_turns");
     expect(events("agent.error")).toHaveLength(2);
   });
+
+  it("takes a spent-usage notice for what it is, not for the answer", async () => {
+    const b = await getBackend("claude-code");
+    // The CLI reports a spent limit as a successful result whose whole text is the notice.
+    programs.set("claude", () =>
+      jsonl({ type: "result", subtype: "success", result: "You've hit your 5-hour limit · resets 5:40pm (Africa/Johannesburg)", session_id: "s1", num_turns: 1, total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 } }),
+    );
+    await expect(b.run(task())).rejects.toThrow("You've hit your 5-hour limit");
+    // The same words inside a real answer are just an answer.
+    programs.set("claude", () => jsonl({ ...result, result: "I parameterised the query so the input can no longer reach the SQL string. The endpoint also has a 5-hour limit on uploads, which is unrelated." }));
+    expect((await b.run(task())).text).toMatch(/^I parameterised/);
+  });
 });
 
 describe("Codex", () => {
@@ -150,7 +162,7 @@ describe("Codex", () => {
       return "";
     });
     const r = await (await getBackend("codex")).run(task("verify", {}, Config.parse({ backends: { codex: { model: "gpt" } } })));
-    expect(r).toEqual({ text: "done", backend: "codex" });
+    expect(r).toMatchObject({ text: "done", backend: "codex" });
     expect(seen).toEqual({ env: false, code: true });
     const { args } = ran.find((x) => x.cmd === "codex")!;
     expect(args[args.indexOf("--sandbox") + 1]).toBe("read-only");
@@ -205,7 +217,9 @@ describe("Cursor", () => {
   it("reports failures", async () => {
     const b = await getBackend("cursor");
     programs.set("cursor-agent", (a) => (a[0] === "mcp" ? "" : jsonl({ type: "result", is_error: true, subtype: "limit" })));
-    await expect(b.run(task("fix"))).rejects.toThrow("cursor-agent failed: limit");
+    await expect(b.run(task("fix"))).rejects.toThrow("cursor-agent: usage limit reached");
+    programs.set("cursor-agent", (a) => (a[0] === "mcp" ? "" : jsonl({ type: "result", result: "model usage limit reached. Try a different model", subtype: "success" })));
+    await expect(b.run(task("fix"))).rejects.toThrow("model usage limit reached");
     programs.set("cursor-agent", () => ({ exitCode: 3, stderr: "not logged in" }));
     await expect(b.run(task("verify"))).rejects.toThrow("cursor-agent failed (exit 3): not logged in");
   });
@@ -247,6 +261,17 @@ describe("opencode", () => {
     programs.set("opencode", () => ({ exitCode: 1, stderr: "crash" }));
     await expect(b.run(task())).rejects.toThrow("opencode run failed (exit 1): crash");
   });
+
+  it("does not take partial text for an answer when a limit ends the run", async () => {
+    programs.set("opencode", () =>
+      jsonl(
+        { type: "step_start" },
+        { type: "text", part: { text: "looking at the file" } },
+        { type: "error", error: { type: "provider.free-limit", message: "OpenCode Go usage limit reached (weekly, resets in 1d 21h)" } },
+      ),
+    );
+    await expect((await getBackend("opencode")).run(task())).rejects.toThrow("OpenCode Go usage limit reached");
+  });
 });
 
 describe("Anthropic API", () => {
@@ -280,7 +305,7 @@ describe("Anthropic API", () => {
       }],
     ]);
     const r = await (await getBackend("anthropic-api")).run(task());
-    expect(r).toEqual({ text: "hello", backend: "anthropic-api" });
+    expect(r).toMatchObject({ text: "hello", backend: "anthropic-api" });
     const sent = JSON.stringify(bodies[1]!.messages);
     expect(sent).toContain("let a = 1;");
     expect(sent).toMatch(/excluded by .gitignore/);
@@ -338,7 +363,7 @@ describe("Ollama", () => {
         return { message: { role: "assistant", content: "", thinking: "hm", tool_calls: [call("read_file", { path: "src/a.js" }), call("nope", {}), call("read_file", { path: "../x" })] } };
       }],
     ]);
-    expect(await b.run(task("verify", {}, cfg))).toEqual({ text: "ok", backend: "ollama" });
+    expect(await b.run(task("verify", {}, cfg))).toMatchObject({ text: "ok", backend: "ollama" });
     expect(bodies[1]).toContain("let a = 1;");
     expect(bodies[1]).toContain("ERROR: unknown tool nope");
     expect(bodies[1]).toContain("path escapes the project root");
