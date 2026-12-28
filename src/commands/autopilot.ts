@@ -303,6 +303,8 @@ export async function applyPlan(root: string, plan: Plan, planFile: string, opts
         reviewed.push(...r.results.map((x) => x.reviewed));
         failures += r.results.filter((x) => x.outcome !== "committed" && x.outcome !== "false_positive").length + (work.code.length - r.results.length);
         details.push(summary);
+        // No agent could run (usage spent, login broken): pause the whole run, resumable.
+        if (r.paused) run.stopped = r.paused;
       }
       for (const f of work.upgrades) {
         attempted++;
@@ -336,6 +338,10 @@ export async function applyPlan(root: string, plan: Plan, planFile: string, opts
     const mark = outcome === "done" ? green("✓") : outcome === "partial" ? yellow("◐") : outcome === "by-hand" || outcome === "skipped" ? dim("·") : red("✗");
     log.info(`${mark} ${item.id} ${outcome}${commits ? ` · ${commits} commit${commits === 1 ? "" : "s"}` : ""}`);
     if (outcome !== "done") for (const d of details) log.info(dim(`    ${d.slice(0, 300)}`));
+    if (run.stopped) {
+      log.warn(`stopping: ${run.stopped}. Continue later with \`levi secure --apply --resume\`.`);
+      break;
+    }
   }
 
   // After: rescan the branch, write the report, patches and PR.

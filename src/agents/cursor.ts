@@ -10,6 +10,7 @@ import { log } from "../util/log.js";
 import type { Backend } from "./backend.js";
 import { mcpServerCommand } from "./mcp-config.js";
 import { openAgentBox, type SandboxMounts } from "./sandbox.js";
+import { limitNotice } from "./usage-limit.js";
 
 /** Roles that only read: Cursor runs them in its read-only "ask" mode. */
 const READ_ONLY: Role[] = ["verify", "review", "plan", "chat", "malware", "tooling", "reachability", "pipeline", "hunt"];
@@ -72,6 +73,11 @@ export const cursorBackend: Backend = {
       const r = await box.run(args, { cwd: ws, timeoutMs: 45 * 60_000, onStdoutLine: (l) => handleCursorLine(l, st), ...env }, mounts);
       if (!st.seen) for (const line of r.stdout.split("\n")) handleCursorLine(line, st);
       const text = (st.result ?? st.texts.join("\n")).trim();
+      // A spent usage limit arrives as subtype "limit" (with or without text) or as the
+      // notice text on a successful result: throw it so the router falls back.
+      if (st.subtype === "limit") throw new Error(`cursor-agent: ${text || "usage limit reached"}`);
+      const notice = limitNotice(text);
+      if (notice) throw new Error(notice);
       if (st.isError && !text) throw new Error(`cursor-agent failed: ${st.subtype ?? "error"}`);
       if (!text && r.exitCode !== 0) throw new Error(`cursor-agent failed (exit ${r.exitCode}): ${(r.stderr || r.stdout).slice(-800)}`);
       return { text, backend: "cursor" };

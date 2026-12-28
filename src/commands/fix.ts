@@ -4,9 +4,10 @@ import path from "node:path";
 import type { AgentResult, Backend } from "../agents/backend.js";
 import { difficulty } from "../agents/difficulty.js";
 import { recordOutcome, type Told } from "../agents/outcomes.js";
-import { backendFor, ladder, picksPerFinding } from "../agents/router.js";
+import { backendFor, classifyFailure, ladder, picksPerFinding } from "../agents/router.js";
 import { field, tag } from "../agents/parse.js";
 import { fixPrompt, fixSystem, reviewPrompt, reviewSystem, threatContext } from "../agents/prompts.js";
+import { limitNotice } from "../agents/usage-limit.js";
 import type { BackendName, Config, LedgerEntry, Severity } from "../config/schema.js";
 import { severityRank } from "../config/schema.js";
 import { ProjectState } from "../config/state.js";
@@ -181,6 +182,7 @@ export async function fixBackends(cfg: Config, override?: BackendName): Promise<
 /**
  * Fix `targets` one by one in an existing worktree, committing each patch that passes every
  * gate, and record the outcome in the ledger. Used by `levi fix` and `levi secure --apply`.
+ * `paused` is why the run stopped early because no agent could run, when it did.
  */
 export async function fixFindings(
   state: ProjectState,
@@ -188,7 +190,7 @@ export async function fixFindings(
   targets: LedgerEntry[],
   backends: FixBackends,
   o: { baselineTestsPass?: boolean | null; onResult?: (r: Attempt) => void; stop?: () => string | null } = {},
-): Promise<{ results: Attempt[]; baselineTestsPass: boolean | null }> {
+): Promise<{ results: Attempt[]; baselineTestsPass: boolean | null; paused: string | null }> {
   const cfg = state.config();
   const ctx: ToolContext = { root: wt.path, cfg, depPolicy: state.depPolicy(), workDir: state.workDir };
   const context = threatContext(state.threatModel(), state.project(), state.priorReports().reports);
@@ -198,6 +200,8 @@ export async function fixFindings(
   const ledger = state.ledger();
   const known = new Set(ledger.findings.map((e) => e.fingerprint));
   const results: Attempt[] = [];
+  let blocked = 0;
+  let paused: string | null = null;
   // Monorepos: each finding is gated on its own package's tests, with that package's own baseline.
   const workspaces = cfg.fix.workspaceTests ? detectWorkspaces(wt.path) : [];
   const pms = state.project().packageManagers;
@@ -240,8 +244,20 @@ export async function fixFindings(
     }
     state.saveLedger(ledger);
     o.onResult?.(r);
+    // Two findings in a row that every backend refused for its usage or its login:
+    // pause the run instead of walking the rest of the list with the same failure.
+    const kind = r.outcome === "error" ? classifyFailure(r.detail) : "other";
+    if (kind === "rate_limit" || kind === "auth") {
+      if (++blocked >= 2) {
+        const left = targets.length - results.length;
+        paused = kind === "rate_limit" ? "every agent backend is out of usage" : "no agent backend could log in";
+        log.warn(`pausing: ${paused} — ${left} finding${left === 1 ? "" : "s"} left, not attempted`);
+        log.info(kind === "rate_limit" ? "run `levi fix` again once the limit resets, or name a backend that has usage left: levi fix -b <backend>" : "check `levi doctor`, fix the login, then run `levi fix` again");
+        break;
+      }
+    } else blocked = 0;
   }
-  return { results, baselineTestsPass };
+  return { results, baselineTestsPass, paused };
 }
 
 /** Code findings a fix agent can work on: in a file it may change, not a dependency, not a false positive. */
@@ -329,6 +345,18 @@ async function fixOne(
     const rationale = tag(text, "rationale");
     const testNote = tag(text, "test_note");
     const files = await changedFiles(cwd);
+
+    // An agent whose usage is spent answers with a notice instead of work ("You've hit
+    // your 5-hour limit · resets …"). That is an error, not a verdict on the finding.
+    if (!status && files.length === 0) {
+      const notice = limitNotice(text);
+      if (notice) {
+        await discardChanges(cwd);
+        tell("error", "agent-error");
+        if (goOn) continue;
+        return { ...base, outcome: "error", detail: notice };
+      }
+    }
 
     if (status.startsWith("false") || status.startsWith("not_fixable") || files.length === 0) {
       await discardChanges(cwd);

@@ -4,6 +4,7 @@ import { which } from "../util/exec.js";
 import type { Backend } from "./backend.js";
 import { mcpServerCommand, writeMcpConfig } from "./mcp-config.js";
 import { openAgentBox } from "./sandbox.js";
+import { limitNotice } from "./usage-limit.js";
 
 // Belt and braces: `--tools ""` already removes every built-in tool.
 const DENIED = ["Bash", "Read", "Grep", "Glob", "LS", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent"];
@@ -108,6 +109,11 @@ export const claudeCodeBackend: Backend = {
       }
       if (!result) throw new Error(`claude returned no result (exit ${r.exitCode}): ${(r.stderr || r.stdout).slice(-800)}`);
       if (result.is_error && !result.result) throw new Error(`claude failed: ${result.subtype ?? "error"}`);
+      // A spent usage limit arrives as a successful result whose whole text is the notice
+      // ("You've hit your 5-hour limit · resets …"): throw it so the router falls back
+      // instead of the notice being taken for the agent's answer.
+      const notice = limitNotice(result.result ?? "");
+      if (notice) throw new Error(notice);
       if (task.session) {
         task.session.id = result.session_id;
         const window = Math.max(0, ...Object.values(result.modelUsage ?? {}).map((m) => m.contextWindow ?? 0));

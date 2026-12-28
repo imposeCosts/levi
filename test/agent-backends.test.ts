@@ -138,6 +138,18 @@ describe("Claude Code", () => {
     await expect(b.run(task())).rejects.toThrow("claude failed: error_max_turns");
     expect(events("agent.error")).toHaveLength(2);
   });
+
+  it("takes a spent-usage notice for what it is, not for the answer", async () => {
+    const b = await getBackend("claude-code");
+    // The CLI reports a spent limit as a successful result whose whole text is the notice.
+    programs.set("claude", () =>
+      jsonl({ type: "result", subtype: "success", result: "You've hit your 5-hour limit · resets 5:40pm (Africa/Johannesburg)", session_id: "s1", num_turns: 1, total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 } }),
+    );
+    await expect(b.run(task())).rejects.toThrow("You've hit your 5-hour limit");
+    // The same words inside a real answer are just an answer.
+    programs.set("claude", () => jsonl({ ...result, result: "I parameterised the query so the input can no longer reach the SQL string. The endpoint also has a 5-hour limit on uploads, which is unrelated." }));
+    expect((await b.run(task())).text).toMatch(/^I parameterised/);
+  });
 });
 
 describe("Codex", () => {
@@ -205,7 +217,9 @@ describe("Cursor", () => {
   it("reports failures", async () => {
     const b = await getBackend("cursor");
     programs.set("cursor-agent", (a) => (a[0] === "mcp" ? "" : jsonl({ type: "result", is_error: true, subtype: "limit" })));
-    await expect(b.run(task("fix"))).rejects.toThrow("cursor-agent failed: limit");
+    await expect(b.run(task("fix"))).rejects.toThrow("cursor-agent: usage limit reached");
+    programs.set("cursor-agent", (a) => (a[0] === "mcp" ? "" : jsonl({ type: "result", result: "model usage limit reached. Try a different model", subtype: "success" })));
+    await expect(b.run(task("fix"))).rejects.toThrow("model usage limit reached");
     programs.set("cursor-agent", () => ({ exitCode: 3, stderr: "not logged in" }));
     await expect(b.run(task("verify"))).rejects.toThrow("cursor-agent failed (exit 3): not logged in");
   });
@@ -246,6 +260,17 @@ describe("opencode", () => {
     }
     programs.set("opencode", () => ({ exitCode: 1, stderr: "crash" }));
     await expect(b.run(task())).rejects.toThrow("opencode run failed (exit 1): crash");
+  });
+
+  it("does not take partial text for an answer when a limit ends the run", async () => {
+    programs.set("opencode", () =>
+      jsonl(
+        { type: "step_start" },
+        { type: "text", part: { text: "looking at the file" } },
+        { type: "error", error: { type: "provider.free-limit", message: "OpenCode Go usage limit reached (weekly, resets in 1d 21h)" } },
+      ),
+    );
+    await expect((await getBackend("opencode")).run(task())).rejects.toThrow("OpenCode Go usage limit reached");
   });
 });
 

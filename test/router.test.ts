@@ -37,6 +37,35 @@ describe("agent router", () => {
     expect(classifyFailure("connect ECONNREFUSED 127.0.0.1:11434")).toBe("unavailable");
     expect(classifyFailure("the model returned no JSON")).toBe("other");
   });
+
+  it("knows the spent-limit wording of every backend", () => {
+    for (const m of [
+      "You've hit your 5-hour limit · resets 5:40pm (Africa/Johannesburg)",
+      "You've hit your session limit",
+      "You've hit your weekly limit",
+      "5-hour limit reached - resets 3:45pm",
+      "Usage limit reached · wrapping up",
+      "Server is temporarily limiting requests",
+      "codex exec failed (exit 1): You've hit your usage limit… try again at 6pm",
+      "codex exec failed (exit 1): Your workspace is out of credits",
+      "You hit your spend cap set in your workspace",
+      "Selected model is at capacity",
+      "exceeded retry limit, last status: 429 Too Many Requests",
+      "Quota exceeded. Check your plan and billing details.",
+      "The usage limit has been reached",
+      "cursor-agent: model usage limit reached. Try a different model",
+      "opencode failed: provider.rate-limit",
+      "opencode failed: provider.quota",
+      "opencode failed: provider.free-limit",
+      "OpenCode Go usage limit reached (weekly, resets in 1d 21h)",
+      "Anthropic credit balance too low",
+    ])
+      expect(classifyFailure(m)).toBe("rate_limit");
+    // Not limits: ordinary failures stay where they are.
+    expect(classifyFailure("claude failed: error_max_turns")).toBe("other");
+    expect(classifyFailure("cursor-agent failed (exit 3): not logged in")).toBe("auth");
+    expect(classifyFailure("codex exec failed (exit 2): boom")).toBe("other");
+  });
 });
 
 describe("agent router with scripted backends", async () => {

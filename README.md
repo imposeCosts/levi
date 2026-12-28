@@ -699,7 +699,8 @@ On top of that:
 
 - the blind review runs on **a different backend from the fix** when you have two, so one model's blind spot does not pass its own patch;
 - with several backends, **verifier votes are spread across them** (`agents.spreadVotes`);
-- when a backend fails because of a rate limit, sign-in or availability, levi **falls back** to the next one and says so (`↪ falling back to ◎ Codex`). An agent that edits code falls back only if it had not changed anything yet;
+- when a backend fails because of a rate limit, sign-in or availability, levi **falls back** to the next one and says so (`↪ falling back to ◎ Codex`). An agent that edits code falls back only if it had not changed anything yet. A usage-limit notice returned as the agent's answer ("You've hit your 5-hour limit · resets …") counts as a rate limit too;
+- when no backend can run, `levi fix` **pauses** after two findings in a row refused for usage or login and says how many were left unattempted; `levi secure --apply` pauses the same way and resumes later with `--resume`;
 - pin a role in your own config: `agents: { roles: { verify: ollama, fix: codex } }`; `agents.mode: single` uses `backends.order` for everything; `-b <name>` forces one backend for a single command.
 
 `levi doctor` prints the table: which agent and model each role gets, and where the code goes.
