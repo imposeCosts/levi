@@ -104,7 +104,7 @@ describe("Claude Code", () => {
     const session = {} as { id?: string; contextLeft?: number };
     const r = await (await getBackend("claude-code")).run(task("verify", { session }, Config.parse({ backends: { claudeCode: { model: "opus" } } })));
     delete process.env.ANTHROPIC_API_KEY;
-    expect(r).toEqual({ text: "the answer", backend: "claude-code" });
+    expect(r).toMatchObject({ text: "the answer", backend: "claude-code" });
     expect(session).toEqual({ id: "s1", contextLeft: 75 });
     const { args, opts } = ran.find((x) => x.cmd === "claude")!;
     expect(args[args.indexOf("--tools") + 1]).toBe("");
@@ -150,7 +150,7 @@ describe("Codex", () => {
       return "";
     });
     const r = await (await getBackend("codex")).run(task("verify", {}, Config.parse({ backends: { codex: { model: "gpt" } } })));
-    expect(r).toEqual({ text: "done", backend: "codex" });
+    expect(r).toMatchObject({ text: "done", backend: "codex" });
     expect(seen).toEqual({ env: false, code: true });
     const { args } = ran.find((x) => x.cmd === "codex")!;
     expect(args[args.indexOf("--sandbox") + 1]).toBe("read-only");
@@ -280,7 +280,7 @@ describe("Anthropic API", () => {
       }],
     ]);
     const r = await (await getBackend("anthropic-api")).run(task());
-    expect(r).toEqual({ text: "hello", backend: "anthropic-api" });
+    expect(r).toMatchObject({ text: "hello", backend: "anthropic-api" });
     const sent = JSON.stringify(bodies[1]!.messages);
     expect(sent).toContain("let a = 1;");
     expect(sent).toMatch(/excluded by .gitignore/);
@@ -338,7 +338,7 @@ describe("Ollama", () => {
         return { message: { role: "assistant", content: "", thinking: "hm", tool_calls: [call("read_file", { path: "src/a.js" }), call("nope", {}), call("read_file", { path: "../x" })] } };
       }],
     ]);
-    expect(await b.run(task("verify", {}, cfg))).toEqual({ text: "ok", backend: "ollama" });
+    expect(await b.run(task("verify", {}, cfg))).toMatchObject({ text: "ok", backend: "ollama" });
     expect(bodies[1]).toContain("let a = 1;");
     expect(bodies[1]).toContain("ERROR: unknown tool nope");
     expect(bodies[1]).toContain("path escapes the project root");

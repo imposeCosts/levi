@@ -94,6 +94,7 @@ export const SINKS: Sink[] = [
   { key: "fix.testCommand", does: "runs this command to test patches", risky: (v) => Array.isArray(v) && v.length > 0 },
   { key: "fix.regressionTests.fileCommand", does: "runs this command on regression tests", risky: (v) => Array.isArray(v) && v.length > 0 },
   { key: "fix.worktreeDir", does: "creates git worktrees in this directory", risky: (v, root) => typeof v === "string" && outside(root, v) },
+  { key: "agents.routing", does: "lets a lighter model try easy fixes first", risky: (v) => v !== "off" },
   { key: "agents.sandbox.mode", does: "decides whether agents run in a sandbox", risky: (v) => v !== "require" && v !== "auto" },
   { key: "agents.sandbox.allowRead", does: "lets sandboxed agents read these paths", risky: (v) => Array.isArray(v) && v.length > 0 },
   { key: "backends.ollama.host", does: "sends your code to this Ollama host", risky: (v) => typeof v === "string" && !LOCAL_HOST.test(v) },

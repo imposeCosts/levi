@@ -1,0 +1,35 @@
+diff --git a/src/subParsers/anchors.js b/src/subParsers/anchors.js
+index 5a39a66b..1971c388 100644
+--- a/src/subParsers/anchors.js
++++ b/src/subParsers/anchors.js
+@@ -48,7 +48,7 @@ showdown.subParser('anchors', function (text, options, globals) {
+     // to external links. Hash links (#) open in same page
+     if (options.openLinksInNewWindow && !/^#/.test(url)) {
+       // escaped _
+-      result += ' target="¨E95Eblank"';
++      result += ' rel="noopener noreferrer" target="¨E95Eblank"';
+     }
+ 
+     result += '>' + linkText + '</a>';
+@@ -87,7 +87,7 @@ showdown.subParser('anchors', function (text, options, globals) {
+       var lnk = options.ghMentionsLink.replace(/\{u}/g, username),
+           target = '';
+       if (options.openLinksInNewWindow) {
+-        target = ' target="¨E95Eblank"';
++        target = ' rel="noopener noreferrer" target="¨E95Eblank"';
+       }
+       return st + '<a href="' + lnk + '"' + target + '>' + mentions + '</a>';
+     });
+diff --git a/src/subParsers/autoLinks.js b/src/subParsers/autoLinks.js
+index f75e97e0..fa49b529 100644
+--- a/src/subParsers/autoLinks.js
++++ b/src/subParsers/autoLinks.js
+@@ -22,7 +22,7 @@ var simpleURLRegex  = /([*~_]+|\b)(((https?|ftp|dict):\/\/|www\.)[^'">\s]+?\.[^'
+           append = trailingPunctuation;
+         }
+         if (options.openLinksInNewWindow) {
+-          target = ' target="¨E95Eblank"';
++          target = ' rel="noopener noreferrer" target="¨E95Eblank"';
+         }
+         return lmc + '<a href="' + link + '"' + target + '>' + lnkTxt + '</a>' + append + tmc;
+       };

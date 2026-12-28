@@ -237,7 +237,7 @@ export function runUsage(): Usage {
 }
 
 /** Run `fn` as agent invocation N: every event inside it (also across awaits) carries that id. */
-export async function withAgent<T>(meta: Record<string, unknown>, fn: () => Promise<T>): Promise<T> {
+export async function withAgent<T>(meta: Record<string, unknown>, fn: (usage: Readonly<Usage>) => Promise<T>): Promise<T> {
   const id = ++st.agentSeq;
   const usage = emptyUsage();
   st.agentUsage.set(id, usage);
@@ -254,7 +254,7 @@ export async function withAgent<T>(meta: Record<string, unknown>, fn: () => Prom
       }
     };
     try {
-      const out = await fn();
+      const out = await fn(usage);
       emit("agent.end", { ms_total: Date.now() - t0, usage, ...(typeof out === "object" && out && "text" in out ? { text: (out as { text: string }).text } : {}) });
       finish();
       return out;

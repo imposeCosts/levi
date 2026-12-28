@@ -1,5 +1,5 @@
 import type { BackendName, Config } from "../config/schema.js";
-import { withAgent } from "../util/events.js";
+import { type Usage, withAgent } from "../util/events.js";
 import type { Role, ToolContext } from "../tools/registry.js";
 import { log } from "../util/log.js";
 import { asAgent } from "../util/pool.js";
@@ -33,6 +33,10 @@ export interface AgentSession {
 export interface AgentResult {
   text: string;
   backend: BackendName;
+  /** Added by levi to every run: the model asked for (undefined: the program's default), and what it took. */
+  model?: string;
+  usage?: Usage;
+  ms?: number;
 }
 
 export interface Backend {
@@ -61,7 +65,11 @@ function instrument(b: Backend): Backend {
       const target = agentTarget(b.name, t.ctx.cfg);
       return asAgent(() => withAgent(
         { role: t.role, backend: b.name, label: t.label, ...target, root: t.ctx.root, system: t.system, prompt: t.prompt },
-        () => b.run(t),
+        async (usage) => {
+          const t0 = Date.now();
+          const out = await b.run(t);
+          return { ...out, model: target.model, usage: { ...usage }, ms: Date.now() - t0 };
+        },
       ));
     },
   };

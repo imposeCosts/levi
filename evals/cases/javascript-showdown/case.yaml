@@ -1,0 +1,30 @@
+id: javascript-showdown
+language: JavaScript
+title: Links that open in a new window give the other site a handle on the page
+cve: GHSA-h6mq-3cj6-h738
+advisory: https://github.com/advisories/GHSA-h6mq-3cj6-h738
+library: showdown
+version: "1.9.0"
+cwe: [CWE-1022]
+severity: low
+source:
+  repo: showdownjs/showdown
+  vulnerable: 58208e5c98cad21e0c1b43bc221fe79694853936
+  fix: 1cd281f0643ef613dc1d36847d4c6cbb22501d91
+  # dist/ (generated) and the upstream tests, which name the fix, are left out.
+  include: ["src/**/*.js", license.txt, package.json, README.md]
+patchPaths: [src/subParsers/anchors.js, src/subParsers/autoLinks.js]
+finding:
+  file: src/subParsers/anchors.js
+  line: 51
+  title: Links opened in a new window can control the page they came from
+  message: >-
+    With openLinksInNewWindow, generated links get target="_blank" and nothing that cuts the tie to the
+    page they are on. In browsers without a safe default, the opened site can send that page elsewhere
+    through window.opener.
+toolchain:
+  bins: [node]
+  image: node:22-alpine
+regression: [node, test/eval_regression.js]
+exploit: [node, eval_exploit.js]
+timeout: 60
