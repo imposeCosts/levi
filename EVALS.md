@@ -182,7 +182,21 @@ does not cover. **The judge's "partial" was wrong**: the final-key check it said
 exploitable input once intermediate keys are refused. Read judge verdicts as a prompt to look, not as a
 score.
 
-In both runs the fix agent also edited `test/eval_regression.js`, adding its own assertions. The current
+**A model per finding, on and off** (2026-12-28, Claude Code, strong model `opus`, light model `sonnet`,
+`--with-tests --no-judge`). All 18 runs fixed the vulnerability, and no light model was overruled.
+
+| cases | runs each way | cost, off | cost, on | time, off | time, on |
+|---|---|---|---|---|---|
+| easy: showdown, Twitter-Post-Fetcher | 6 | $3.00 | $2.39 (−20%) | 531 s | 498 s |
+| hard: passport, go-jwt, minimist | 3 | $1.44 | $1.71 (+19%) | 296 s | 294 s |
+
+The fix step alone cost about half on the easy cases ($0.64 instead of $1.32); the review costs the same
+either way. Hard cases cost more because the strong model also writes their test, and that made no
+difference to the result here. The other six cases use the same models both ways and were not run. These
+are few and small cases: they show that it can save money, not that a light model is always enough.
+
+In both runs of minimist above, the fix agent also edited `test/eval_regression.js`, adding its own
+assertions. The current
 grading ignores such edits and runs the case's original test.
 
 ¹ The earlier run was graded before that rule: its regression result used the agent's edited test, and
@@ -222,7 +236,7 @@ pnpm eval [case|language ...] [options]
   --validate             check each case without an agent (also: pnpm eval:validate)
   --detect-only          init and scan only: did a scanner find the vulnerability? (no agent, no cost)
   --no-judge             skip the agent comparison with the upstream patch
-  --routing <off|rules>  run fixes as levi does without -b, with agents.routing set to this: to compare the two
+  --routing <on|off>     run fixes as levi does without -b, with agents.routing set to this: to compare the two
   --with-tests           let levi's test-writer agent add regression tests (off: faster, cheaper)
   --docker               run every case's tests in its Docker image, even if the toolchain is installed
   --keep                 keep the work repos (printed) instead of deleting them

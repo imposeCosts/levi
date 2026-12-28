@@ -174,9 +174,9 @@ export async function doctor(root: string, opts: { json?: boolean; packageSettin
       const fb = r.fallbacks.length ? dim(`  then ${r.fallbacks.join(", ")}`) : "";
       console.log(`${green("✓")} ${r.role.padEnd(13)} ${tier} ${agentBadge(r.backend)} ${dim(`(${dest}${r.model ? `, ${r.model}` : ""})`)}${fb}`);
     }
-    console.log(dim(cfg.agents.routing === "rules"
-      ? "\nFixes (agents.routing: rules): easy findings, such as cookie flags, start on the light model; login, access control,\ncryptography, race conditions, deserialization and critical ones are hard and also get the strong model for their test.\nAn attempt that a check rejects goes to the strong model. Results: levi doctor --routing"
-      : "\nThe role alone decides (agents.routing: off). With `rules`, easy fixes start on the light model."));
+    console.log(dim(cfg.agents.routing === "on"
+      ? "\nFixes (agents.routing: on): easy findings, such as cookie flags, start on the light model; login, access control,\ncryptography, race conditions, deserialization and critical ones are hard and also get the strong model for their test.\nAn attempt that a check rejects goes to the strong model. Results: levi doctor --routing"
+      : "\nThe role alone decides (agents.routing: off). With `on`, the default, easy fixes start on the light model."));
   }
   return checks.some((c) => c.ok === false) ? 1 : 0;
 }

@@ -15,7 +15,7 @@ const LOCK = path.join(EVALS_DIR, "sources.lock.json");
 
 type Lock = Record<string, Record<string, string>>;
 const readLock = (): Lock => (existsSync(LOCK) ? (JSON.parse(readFileSync(LOCK, "utf8")) as Lock) : {});
-const sha256 = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
+const sha256 = (file: string) => `sha256:${createHash("sha256").update(readFileSync(file)).digest("hex")}`;
 
 async function download(url: string): Promise<Buffer> {
   const r = await fetch(url, { headers: { "user-agent": "levi-evals" }, redirect: "follow" });
