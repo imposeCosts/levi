@@ -1,0 +1,35 @@
+id: rust-yaml
+language: Rust
+title: Stack overflow from deeply nested flow collections
+cve: CVE-2018-20993
+advisory: https://rustsec.org/advisories/RUSTSEC-2018-0006.html
+library: yaml-rust
+version: "0.4.0"
+cwe: [CWE-674]
+severity: high
+source:
+  repo: chyh1990/yaml-rust
+  vulnerable: acdd53a6aedcd2ba99006eedeed651d389c19e9d
+  fix: d61b49cb90391fc4f7f72a1abe597476c8651a07
+  include: ["src/*.rs", LICENSE-MIT, LICENSE-APACHE, README.md]
+extra:
+  - repo: contain-rs/linked-hash-map
+    ref: dfc4a57278b79314b0c1892d6c3918f2e00e249b
+    include: [src/lib.rs, LICENSE-MIT, LICENSE-APACHE]
+    dest: vendor/linked-hash-map
+patchPaths: [src/scanner.rs]
+finding:
+  file: src/scanner.rs
+  line: 944
+  title: Uncontrolled recursion on nested flow collections
+  message: >-
+    The YAML loader recurses once per level of nested flow sequences and mappings ("[[[[..." or
+    "{a:{a:..."), with no limit. An untrusted document of a few kilobytes overflows the stack and
+    aborts the process (denial of service).
+toolchain:
+  bins: [cargo]
+  image: rust:1.83-slim
+  env: { CARGO_HOME: /tmp/cargo, CARGO_TARGET_DIR: /tmp/target }
+regression: [cargo, test, --offline, -q, --test, eval_regression]
+exploit: [cargo, test, --offline, -q, --test, eval_exploit]
+timeout: 600

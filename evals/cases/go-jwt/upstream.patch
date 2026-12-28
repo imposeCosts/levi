@@ -1,0 +1,78 @@
+diff --git a/claims.go b/claims.go
+index 1133fd45..f1dba3cb 100644
+--- a/claims.go
++++ b/claims.go
+@@ -61,7 +61,7 @@ func (c StandardClaims) Valid() error {
+ // Compares the aud claim against cmp.
+ // If required is false, this method will return true if the value matches or is unset
+ func (c *StandardClaims) VerifyAudience(cmp string, req bool) bool {
+-	return verifyAud(c.Audience, cmp, req)
++	return verifyAud([]string{c.Audience}, cmp, req)
+ }
+ 
+ // Compares the exp claim against cmp.
+@@ -90,15 +90,27 @@ func (c *StandardClaims) VerifyNotBefore(cmp int64, req bool) bool {
+ 
+ // ----- helpers
+ 
+-func verifyAud(aud string, cmp string, required bool) bool {
+-	if aud == "" {
++func verifyAud(aud []string, cmp string, required bool) bool {
++	if len(aud) == 0 {
+ 		return !required
+ 	}
+-	if subtle.ConstantTimeCompare([]byte(aud), []byte(cmp)) != 0 {
+-		return true
+-	} else {
+-		return false
++	// use a var here to keep constant time compare when looping over a number of claims
++	result := false
++
++	var stringClaims string
++	for _, a := range aud {
++		if subtle.ConstantTimeCompare([]byte(a), []byte(cmp)) != 0 {
++			result = true
++		}
++		stringClaims = stringClaims + a
+ 	}
++
++	// case where "" is sent in one or many aud claims
++	if len(stringClaims) == 0 {
++		return !required
++	}
++
++	return result
+ }
+ 
+ func verifyExp(exp int64, now int64, required bool) bool {
+diff --git a/map_claims.go b/map_claims.go
+index e1d6f3fa..ba290f42 100644
+--- a/map_claims.go
++++ b/map_claims.go
+@@ -10,10 +10,24 @@ import (
+ // This is the default claims type if you don't supply one
+ type MapClaims map[string]interface{}
+ 
+-// Compares the aud claim against cmp.
++// VerifyAudience Compares the aud claim against cmp.
+ // If required is false, this method will return true if the value matches or is unset
+ func (m MapClaims) VerifyAudience(cmp string, req bool) bool {
+-	aud, _ := m["aud"].(string)
++	var aud []string
++	switch v := m["aud"].(type) {
++	case string:
++		aud = append(aud, v)
++	case []string:
++		aud = v
++	case []interface{}:
++		for _, a := range v {
++			vs, ok := a.(string)
++			if !ok {
++				return false
++			}
++			aud = append(aud, vs)
++		}
++	}
+ 	return verifyAud(aud, cmp, req)
+ }
+ 

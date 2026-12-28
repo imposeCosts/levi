@@ -1,0 +1,16 @@
+node_modules/
+dist/
+coverage/
+*.log
+.env
+.env.*
+# levi's own scratch space when it is run on itself
+.levi/.work/
+.vitest/
+
+# evals: downloaded upstream sources and run results
+evals/.cache/
+evals/results/
+
+# graphify: generated knowledge graph outputs
+graphify-out/

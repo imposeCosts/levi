@@ -1,0 +1,373 @@
+import { createHash } from "node:crypto";
+import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { z } from "zod";
+import type { Backend } from "../agents/backend.js";
+import { extractJson, field } from "../agents/parse.js";
+import { huntPrompt, huntSystem, threatContext, verifyPrompt, verifySystem } from "../agents/prompts.js";
+import { backendFor } from "../agents/router.js";
+import { type BackendName, type Finding, type LedgerEntry, Severity, type ThreatModel } from "../config/schema.js";
+import type { ProjectState } from "../config/state.js";
+import { userConfigDir } from "../config/user.js";
+import { headOf } from "../git/worktree.js";
+import { mapOwasp } from "../owasp/mapping.js";
+import { fingerprint } from "../scanners/normalize.js";
+import { agentBadge } from "../util/agent-ui.js";
+import { redact } from "../util/events.js";
+import { isIgnored, visibleFiles } from "../util/gitignore.js";
+import { log, plain } from "../util/log.js";
+import { confine, IGNORED_DIRS } from "../util/paths.js";
+import { mapLimit } from "../util/pool.js";
+import { prepareIndexes } from "../index/prepare.js";
+import { openFindings } from "./ledger.js";
+
+/**
+ * Agents read the project's own code and look for vulnerabilities, whatever the scanners report:
+ * most serious bugs match no scanner rule. Scanner findings are leads for them, nothing more.
+ * What an agent claims is checked by code (the place exists, the quoted line is there) and then
+ * goes through the same ledger and the same sceptical verifier as a scanner finding.
+ */
+
+/** The `tool` of findings that an agent made. */
+export const HUNT_TOOL = "levi-hunt";
+
+const CODE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|rb|go|java|kts?|scala|groovy|php|cs|fs|rs|c|cc|cpp|cxx|h|hpp|m|mm|swift|dart|exs?|erl|pl|pm|lua|sh|bash|ps1|sql|graphql|sol)$/i;
+const NOT_READ = /(^|\/)(tests?|__tests__|__mocks__|specs?|fixtures?|e2e|testdata|third_party|generated)\/|[._-](test|spec|stories|min|generated|pb)\.[^/]+$|_test\.(go|py)$|(^|\/)test_[^/]+\.py$|\.d\.[cm]?ts$/i;
+const MAX_FILE_BYTES = 400 * 1024;
+const BATCH_FILES = 8;
+const BATCH_LINES = 3500;
+const MAX_PER_BATCH = 10;
+/** How far the line an agent names may be from the line it quotes. */
+const NEAR = 40;
+
+/** What makes a file worth reading first: outside input, and places where it can do harm. */
+const SIGNS: Array<[RegExp, number]> = [
+  [/\b(req|request|ctx|event)\.(headers?|body|query|params|cookies?|url|files?|args|form|json|GET|POST)\b|\$_(GET|POST|REQUEST|COOKIE|SERVER|FILES)|@(Get|Post|Put|Delete|Patch|Request)Mapping|http\.(Request|HandleFunc)|\bgetParameter\(/, 4],
+  [/\b(app|router|server|api|blueprint|bp)\.(get|post|put|patch|delete|all|use|route)\(|createServer\(|addEventListener\(\s*["']fetch|export\s+(async\s+)?(function|const)\s+(GET|POST|PUT|PATCH|DELETE|middleware)\b|["']use server["']/, 4],
+  [/\b(auth\w*|login|logout|session|permission|isAdmin|role|token|jwt|csrf|cors|oauth|password|signature)\b/i, 3],
+  [/\b(exec\w*|spawn|system|popen|subprocess|eval|Function|deserialize|unserialize|pickle|yaml\.load|ObjectInputStream)\s*\(/, 3],
+  [/\b(SELECT|INSERT|UPDATE|DELETE)\b.+\b(FROM|INTO|SET|WHERE)\b|\.(query|raw|execute)\(/, 3],
+  [/\b(fetch|axios|urlopen|requests\.\w+|http\.Get|HttpClient)\b|\bredirect\w*\(|[Ll]ocation["']?\]?\s*[:=]/, 2],
+  [/\b(readFile\w*|writeFile\w*|createReadStream|sendFile|open|unlink|rename|extractall|unzip)\s*\(/, 2],
+  [/innerHTML|dangerouslySetInnerHTML|v-html|\|\s*safe\b|mark_safe|render_template_string/, 2],
+  [/cache-control|\bcache(Key)?\b|proxy|x-forwarded/i, 2],
+  [/\b(createHash|createCipher\w*|Math\.random|md5|sha1|crypto)\b/i, 1],
+];
+
+export interface CodeFile {
+  file: string;
+  lines: number;
+  hash: string;
+  score: number;
+}
+
+const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
+const splitLines = (s: string) => s.split("\n");
+
+/** The project's own code that agents may see, most worth reading first. */
+export function codeFiles(root: string, leads: Finding[], tm: ThreatModel | null): CodeFile[] {
+  const leadFiles = new Map<string, number>();
+  for (const f of leads) if (f.file) leadFiles.set(f.file, (leadFiles.get(f.file) ?? 0) + 1);
+  const model = tm ? JSON.stringify([tm.entryPoints, tm.threats]) : "";
+  const out: CodeFile[] = [];
+  for (const file of visibleFiles(root) ?? []) {
+    if (!CODE.test(file) || NOT_READ.test(file) || file.split("/").some((d) => IGNORED_DIRS.has(d))) continue;
+    try {
+      const abs = path.join(root, file);
+      const st = lstatSync(abs);
+      if (!st.isFile() || st.size === 0 || st.size > MAX_FILE_BYTES) continue;
+      const text = readFileSync(abs, "utf8");
+      const lines = splitLines(text).length;
+      if (text.includes("\0") || text.length / lines > 400) continue; // binary, or minified
+      const score = SIGNS.reduce((n, [re, w]) => n + (re.test(text) ? w : 0), 0) + 4 * Math.min(3, leadFiles.get(file) ?? 0) + (model.includes(file) ? 5 : 0);
+      out.push({ file, lines, hash: sha(text), score });
+    } catch {
+      /* gone or unreadable: not read, and so not counted as read */
+    }
+  }
+  return out.sort((a, b) => b.score - a.score || a.file.localeCompare(b.file));
+}
+
+/** Each batch starts with the best file that is left and takes its neighbours in the same directory. */
+export function makeBatches(files: CodeFile[]): CodeFile[][] {
+  const left = [...files];
+  const out: CodeFile[][] = [];
+  while (left.length) {
+    const first = left.shift()!;
+    const batch = [first];
+    let lines = first.lines;
+    const near = (f: CodeFile) => path.posix.dirname(f.file) === path.posix.dirname(first.file);
+    // Neighbours first; small leftovers from elsewhere fill what is left.
+    for (const same of [true, false]) {
+      for (let i = 0; i < left.length && batch.length < BATCH_FILES; ) {
+        const f = left[i]!;
+        if (near(f) === same && lines + f.lines <= BATCH_LINES) {
+          batch.push(f);
+          lines += f.lines;
+          left.splice(i, 1);
+        } else i++;
+      }
+    }
+    out.push(batch);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Which files were read: kept with the user's settings, because a repository could
+// commit a record that says "all of it was read".
+// ---------------------------------------------------------------------------
+
+function recordFile(root: string): string {
+  let real = path.resolve(root);
+  try {
+    real = realpathSync(root);
+  } catch {
+    /* as given */
+  }
+  return path.join(userConfigDir(), "read", `${sha(real).slice(0, 32)}.json`);
+}
+
+export function readRecord(root: string): Record<string, string> {
+  try {
+    return z.record(z.string(), z.string()).parse(JSON.parse(readFileSync(recordFile(root), "utf8")));
+  } catch {
+    return {};
+  }
+}
+
+function saveRecord(root: string, r: Record<string, string>): void {
+  const f = recordFile(root);
+  mkdirSync(path.dirname(f), { recursive: true, mode: 0o700 });
+  writeFileSync(f, JSON.stringify(r), { mode: 0o600 });
+}
+
+// ---------------------------------------------------------------------------
+// Answers
+// ---------------------------------------------------------------------------
+
+const Claim = z.object({
+  file: z.string(),
+  line: z.coerce.number().int().positive(),
+  quote: z.string().default(""),
+  cwe: z.string().default(""),
+  severity: z.preprocess((s) => (typeof s === "string" ? s.toLowerCase() : s), Severity),
+  title: z.string().min(3),
+  problem: z.string().default(""),
+  attack: z.string().default(""),
+});
+
+const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+
+/** A claim as a finding, or null when the place it names does not hold up. */
+export function toFinding(raw: unknown, root: string, files: Map<string, CodeFile>): Finding | null {
+  const c = Claim.safeParse(raw);
+  if (!c.success) return null;
+  const { quote, title, problem, attack, severity } = c.data;
+  const file = path.posix.normalize(c.data.file.trim().replaceAll("\\", "/")).replace(/^\.\//, "");
+  const known = files.get(file);
+  if (!known) return null; // not code that agents may see
+  let lines: string[];
+  try {
+    lines = splitLines(readFileSync(path.join(root, file), "utf8"));
+  } catch {
+    return null;
+  }
+  // The quoted line decides; the number is often a little off.
+  const want = squash(splitLines(quote).find((l) => squash(l).length > 3) ?? "");
+  if (!want) return null;
+  const at = lines.flatMap((l, i) => (squash(l).includes(want) ? [i + 1] : [])).sort((a, b) => Math.abs(a - c.data.line) - Math.abs(b - c.data.line))[0];
+  if (at === undefined || Math.abs(at - c.data.line) > NEAR) return null;
+  const n = /\d+/.exec(c.data.cwe)?.[0];
+  const cwe = n ? [`CWE-${Number(n)}`] : [];
+  const secret = /^CWE-(798|259|321|312|522)$/.test(cwe[0] ?? "");
+  const text = (s: string, max: number) => redact(plain(s, max));
+  const owasp = mapOwasp(cwe, [], secret ? "secret" : "code");
+  const ruleId = `hunt.${(cwe[0] ?? "other").toLowerCase()}`;
+  return {
+    // A secret never goes into a fingerprint.
+    fingerprint: fingerprint({ tool: HUNT_TOOL, ruleId, file, line: at, snippet: secret ? undefined : lines[at - 1] }),
+    tool: HUNT_TOOL,
+    ruleId,
+    category: cwe[0] ?? ruleId,
+    title: text(title, 160),
+    message: [text(problem, 1200), attack ? `How: ${text(attack, 700)}` : ""].filter(Boolean).join(" "),
+    severity,
+    scannerSeverity: severity,
+    file,
+    line: at,
+    fixedVersions: [],
+    cwe,
+    owaspTop10: owasp.owaspTop10,
+    asvs: owasp.asvs,
+    absorbed: [],
+    checked: { file: known.hash },
+  };
+}
+
+/** A scanner, or an earlier batch, reported the same weakness at this place. */
+const reported = (f: Finding, others: Finding[]) =>
+  others.some((o) => o.fingerprint === f.fingerprint || (o.file === f.file && Math.abs((o.line ?? 0) - f.line!) <= 5 && o.category === f.category));
+
+export interface HuntResult {
+  findings: Finding[];
+  /** Remember what was read. Call it after the findings are saved, so that none is lost. */
+  commit: () => void;
+  /** Files read now, read before and unchanged, and not read yet. */
+  read: number;
+  before: number;
+  left: number;
+}
+
+export async function hunt(root: string, state: ProjectState, leads: Finding[], opts: { backend?: BackendName; all?: boolean }): Promise<HuntResult | null> {
+  const cfg = state.config();
+  const tm = state.threatModel();
+  const files = codeFiles(root, leads, tm);
+  if (!files.length) {
+    log.info("no code of your own for agents to read");
+    return null;
+  }
+  const record = readRecord(root);
+  const todo = opts.all ? files : files.filter((f) => record[f.file] !== f.hash);
+  const before = files.length - todo.length;
+  if (!todo.length) {
+    log.info(`agents have read all ${files.length} code files, and none changed since (--read-all reads them again)`);
+    return null;
+  }
+  let backend: Backend;
+  try {
+    backend = await backendFor("hunt", cfg, { override: opts.backend });
+  } catch (e) {
+    if (opts.backend) throw e;
+    log.warn("agents did not read the code: no agent backend available. See `levi doctor`; without one, levi finds only what scanner rules match");
+    return null;
+  }
+
+  await prepareIndexes(root, cfg);
+  const all = makeBatches(todo);
+  const batches = opts.all ? all : all.slice(0, cfg.triage.hunt.maxBatches);
+  const byName = new Map(files.map((f) => [f.file, f]));
+  const context = threatContext(tm, state.project(), state.priorReports().reports);
+  const ledger = state.ledger();
+  const open = openFindings(ledger);
+  log.step(`reading ${batches.reduce((n, b) => n + b.length, 0)} of ${todo.length} code files for vulnerabilities with ${agentBadge(backend.name)} (${batches.length} batch${batches.length === 1 ? "" : "es"}, riskiest first)`);
+
+  const found: Finding[] = [];
+  const read = new Set<string>();
+  let failed = 0;
+  let dropped = 0;
+  await mapLimit(batches, 2, async (batch) => {
+    if (failed >= 2) return; // the agent or its quota is gone: the rest follows on the next scan
+    const names = new Set(batch.map((f) => f.file));
+    const here = (f: Finding) => !!f.file && names.has(f.file);
+    try {
+      const r = await backend.run({
+        role: "hunt",
+        system: huntSystem(),
+        prompt: huntPrompt(batch, leads.filter(here), ledger.findings.filter((f) => here(f) && f.status !== "fixed"), context),
+        ctx: { root, cfg, depPolicy: state.depPolicy(), workDir: state.workDir },
+        stateRoot: root,
+        label: `read ${batch[0]!.file}${batch.length > 1 ? ` and ${batch.length - 1} more` : ""}`,
+      });
+      const a = z.object({ read: z.array(z.string()).catch([]).default([]), findings: z.array(z.unknown()) }).parse(extractJson(r.text));
+      failed = 0;
+      for (const f of a.read) if (names.has(f)) read.add(f);
+      for (const raw of a.findings.slice(0, MAX_PER_BATCH)) {
+        const f = toFinding(raw, root, byName);
+        if (!f) dropped++;
+        else if (!reported(f, [...leads, ...found, ...open.filter((o) => o.fingerprint !== f.fingerprint)])) {
+          found.push(f);
+          log.info(`  ${f.severity.padEnd(8)} ${f.file}:${f.line}  ${f.title}`);
+        }
+      }
+    } catch (e) {
+      failed++;
+      log.warn(`  not read: ${batch.map((f) => f.file).join(", ")}: ${(e as Error).message.split("\n")[0]} (again on the next scan)`);
+    }
+  });
+  const left = todo.length - read.size;
+  if (dropped) log.info(`  ${dropped} claim(s) dropped: the place they name does not exist`);
+  log.ok(`agents read ${read.size} code files and reported ${found.length} possible problem${found.length === 1 ? "" : "s"}${before ? `; ${before} files were read before and did not change` : ""}${left ? `; ${left} not read yet: run \`levi scan\` again, or \`levi scan --read-all\`` : ""}`);
+  return {
+    findings: found,
+    read: read.size,
+    before,
+    left,
+    commit: () => {
+      const now = readRecord(root);
+      saveRecord(root, Object.fromEntries(files.flatMap((f) => (read.has(f.file) ? [[f.file, f.hash]] : now[f.file] ? [[f.file, now[f.file]!]] : []))));
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Is it still there? No scanner rule answers that for these findings.
+// ---------------------------------------------------------------------------
+
+/** Asks a verifier about the code as it is in ctx.root. */
+export async function stillThere(backend: Backend, f: Finding, context: string, ctx: Parameters<Backend["run"]>[0]["ctx"], stateRoot: string): Promise<{ answer: "yes" | "no" | "unsure"; why: string }> {
+  const r = await backend.run({
+    role: "verify",
+    system: verifySystem(),
+    prompt: `${verifyPrompt(f, context)}\n\nThe code was changed after this was found, perhaps to fix it, and the line may have moved. Judge the code as it is now: FALSE_POSITIVE when the problem is not there any more.`,
+    ctx,
+    stateRoot,
+    label: `still there? ${f.file}:${f.line}`,
+  });
+  const v = (field(r.text, "VERDICT") ?? "").toUpperCase();
+  return { answer: v.startsWith("TRUE") ? "yes" : v.startsWith("FALSE") ? "no" : "unsure", why: field(r.text, "RATIONALE") ?? "" };
+}
+
+/** Closes findings of earlier hunts whose code changed and no longer has the problem. */
+export async function recheckHunted(root: string, state: ProjectState, opts: { backend?: BackendName }): Promise<void> {
+  const cfg = state.config();
+  const ledger = state.ledger();
+  const head = await headOf(root).catch(() => undefined);
+  // The ledger is a committed file: a path in it is as untrusted as any other.
+  const hashOf = (file: string): string | null | undefined => {
+    try {
+      const abs = confine(root, file);
+      if (isIgnored(root, file)) return undefined;
+      return sha(readFileSync(abs, "utf8"));
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code === "ENOENT" ? null : undefined;
+    }
+  };
+  const due: Array<{ f: LedgerEntry; hash: string }> = [];
+  const close = (f: LedgerEntry, note: string) => {
+    f.status = "fixed";
+    f.fixedAt = f.lastSeen = new Date().toISOString();
+    f.note = note;
+    log.info(`  fixed    ${f.file}:${f.line}  ${f.title}`);
+  };
+  for (const f of openFindings(ledger)) {
+    if (f.tool !== HUNT_TOOL || !f.file) continue;
+    const hash = hashOf(f.file);
+    if (hash === undefined) continue; // cannot look: it stays open
+    if (hash === null) close(f, "the file is gone");
+    // A fix can be in another file: after one, look again whenever there are new commits.
+    else if (hash !== f.checked?.file || (f.fix?.commit && head && f.checked.head !== head)) due.push({ f, hash });
+  }
+  if (due.length) {
+    let backend: Backend;
+    try {
+      backend = await backendFor("verify", cfg, { override: opts.backend });
+    } catch (e) {
+      if (opts.backend) throw e;
+      state.saveLedger(ledger);
+      return;
+    }
+    const context = threatContext(state.threatModel(), state.project(), state.priorReports().reports);
+    log.step(`checking whether ${Math.min(due.length, 25)} problem(s) that agents found are still there`);
+    await mapLimit(due.slice(0, 25), 2, async ({ f, hash }) => {
+      try {
+        const r = await stillThere(backend, f, context, { root, cfg, depPolicy: state.depPolicy(), workDir: state.workDir }, root);
+        if (r.answer === "no") close(f, `an agent no longer finds it: ${plain(r.why, 400)}`);
+        else if (r.answer === "yes") f.checked = { file: hash, head };
+      } catch (e) {
+        log.warn(`  not checked ${f.file}:${f.line}: ${(e as Error).message.split("\n")[0]} (again on the next scan)`);
+      }
+    });
+  }
+  state.saveLedger(ledger);
+}

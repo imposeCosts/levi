@@ -1,0 +1,10 @@
+# Eval build manifest for linked-hash-map 0.5.6 (contain-rs/linked-hash-map@dfc4a572): optional features dropped.
+[package]
+name = "linked-hash-map"
+version = "0.5.6"
+license = "MIT/Apache-2.0"
+
+[lib]
+path = "src/lib.rs"
+test = false
+doctest = false

@@ -1,0 +1,30 @@
+id: javascript-minimist
+language: JavaScript
+title: Prototype pollution through constructor.prototype in argument keys
+cve: CVE-2021-44906
+advisory: https://github.com/advisories/GHSA-xvch-5gv4-984h
+library: minimist
+version: "1.2.5"
+cwe: [CWE-1321]
+severity: critical
+source:
+  repo: minimistjs/minimist
+  vulnerable: bc8ecee43875261f4f17eb20b1243d3ed15e70eb
+  fix: c2b981977fa834b223b408cfb860f933c9811e4d
+  # test/ is left out: at this commit it already holds the exploit's test.
+  include: [index.js, LICENSE, package.json, readme.markdown]
+patchPaths: [index.js]
+finding:
+  file: index.js
+  line: 69
+  title: Prototype pollution in setKey
+  message: >-
+    setKey() walks dotted option names (e.g. --a.b.c=1) into nested objects. It refuses the "__proto__"
+    key, but other key paths can still reach and modify Object.prototype or a function's prototype,
+    so a command-line argument can pollute every object in the process.
+toolchain:
+  bins: [node]
+  image: node:22-alpine
+regression: [node, test/eval_regression.js]
+exploit: [node, eval_exploit.js]
+timeout: 60

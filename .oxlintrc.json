@@ -1,0 +1,61 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "import", "unicorn", "promise", "node", "vitest"],
+  "categories": { "correctness": "error" },
+  "ignorePatterns": ["dist", "graphify-out", "evals/.cache", "evals/results", "test/fixtures"],
+  "rules": {
+    "eslint/eqeqeq": ["error", "always", { "null": "ignore" }],
+    "eslint/no-eval": "error",
+    "eslint/no-new-func": "error",
+    "eslint/no-var": "error",
+    "eslint/prefer-const": "error",
+    "eslint/preserve-caught-error": "error",
+    "import/no-cycle": "off",
+    "import/no-self-import": "error",
+    "typescript/consistent-type-imports": ["error", { "disallowTypeAnnotations": false }],
+    "typescript/no-explicit-any": "error",
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/no-implied-eval": "error",
+    "typescript/return-await": ["error", "error-handling-correctness-only"],
+    "typescript/no-non-null-asserted-optional-chain": "error",
+    // String(x) on parsed JSON of unknown shape: "[object Object]" is a harmless answer there.
+    "typescript/no-base-to-string": "off",
+    // levi removes control characters from text on purpose.
+    "eslint/no-control-regex": "off"
+  },
+  "overrides": [
+    {
+      // Programs start through run() in src/util/exec.ts: no shell, a timeout, no credentials.
+      "files": ["src/**/*.ts"],
+      "rules": {
+        "eslint/no-restricted-imports": ["error", { "paths": [
+          { "name": "node:child_process", "message": "Use run() from src/util/exec.ts." },
+          { "name": "child_process", "message": "Use run() from src/util/exec.ts." },
+          { "name": "execa", "message": "Use run() from src/util/exec.ts." }
+        ] }]
+      }
+    },
+    {
+      // Reviewed exceptions: exec.ts is that wrapper; the sandbox connects the tool server's pipes;
+      // the others start git where the caller cannot wait, with strippedEnv() and an argument array.
+      "files": ["src/util/exec.ts", "src/agents/sandbox.ts", "src/agents/context.ts", "src/fix/next-steps.ts", "src/testgen/writer.ts", "src/util/gitignore.ts"],
+      "rules": { "eslint/no-restricted-imports": "off" }
+    },
+    {
+      // Style of the tests here: messages in expect(), expect() in loops and helpers, partial mocks.
+      "files": ["test/**/*.ts", "evals/**/*.ts"],
+      "rules": {
+        "vitest/valid-expect": "off",
+        "vitest/require-to-throw-message": "off",
+        "vitest/no-conditional-expect": "off",
+        "vitest/no-standalone-expect": "off",
+        "vitest/require-mock-type-parameters": "off",
+        "vitest/expect-expect": "off",
+        "typescript/unbound-method": "off",
+        "typescript/require-array-sort-compare": "off",
+        "typescript/no-explicit-any": "off"
+      }
+    }
+  ]
+}

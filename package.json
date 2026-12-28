@@ -1,0 +1,56 @@
+{
+  "name": "levi",
+  "version": "0.2.0",
+  "description": "Local security agent CLI: scan, triage, patch, and gate dependency updates against supply-chain compromise",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "bin": {
+    "levi": "dist/cli.js"
+  },
+  "main": "dist/cli.js",
+  "files": [
+    "dist",
+    "rules",
+    "data",
+    "VERSION",
+    "CHANGES.md"
+  ],
+  "engines": {
+    "node": ">=22",
+    "pnpm": ">=11"
+  },
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "bootstrap": "pnpm install --frozen-lockfile && pnpm run build && node dist/cli.js setup",
+    "build": "tsc -p tsconfig.json && chmod +x dist/cli.js",
+    "dev": "tsx src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p evals/tsconfig.json",
+    "lint": "oxlint --type-aware",
+    "lint:fix": "oxlint --type-aware --fix",
+    "test": "vitest run",
+    "check": "pnpm run lint && pnpm run typecheck && pnpm run test && pnpm run build && node dist/cli.js --version",
+    "eval": "pnpm run build && node evals/run.ts",
+    "eval:validate": "node evals/run.ts --validate",
+    "eval:agents": "pnpm run build && node evals/agents/run.ts",
+    "eval:fetch": "node evals/run.ts --fetch-only"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "@inquirer/prompts": "^10.0.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "commander": "^15.1.0",
+    "execa": "^10.2.1",
+    "ollama": "^0.6.4",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.1.2000",
+    "tsx": "^4.23.16",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,133 @@
+# Changes
+
+Newest first. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may change behaviour, and such changes are listed under "Changed".
+
+## 0.2.0 (2026-12-26)
+
+### Added
+
+- `levi pr` and `--pr` check first whether a pull request exists: an open one is updated, also when it comes from another branch and fixes the same, and a closed or merged one is not opened twice (`--new` does it anyway). `levi fix` skips what an open pull request fixes already.
+- Pull request descriptions explain each fix in plain words: what was wrong, what it could lead to, how it is fixed, what changes in normal use, and the test that proves it.
+- A fix gets a test also when the project has no test command: levi uses the test runner that comes with Node or Python, in a sandbox without network.
+- A code index for agents, on your machine. `search_structure` finds code by its shape with opengrep. `callers` and `impact` come from CodeGraph and are used by default once it is installed (`levi setup codegraph`, Linux). `trace_dataflow` comes from Joern and is off by default; `levi setup joern` installs it (1.8 GB) and switches it on. CodeGraph and Joern run without network on a copy without ignored files, and the index stays outside the project.
+- `levi scan` (and so `levi secure` and `levi go`) has agents read your code for vulnerabilities, also when the scanners find nothing or none is installed. Scanner findings are leads for them. On by default: it costs more agent runs than before and sends your code to the agent's provider. `--no-hunt` or `triage.hunt.enabled: false` turns it off, `triage.hunt.maxBatches` limits it, `--read-all` reads everything again.
+- `levi context add <files, folders or links>`: read pentest and bug bounty reports, audits, design documents and other files, also Word files. levi takes findings and facts about the system from them, gives them to its agents, and adds what is new to the threat model without changing what is there. `levi context list` and `levi context remove`. `levi init --report` takes the same documents.
+- `levi next`: the next step of check, plan, fix and pull request, with what to ask and the exact command, so that a coding agent can run the whole process. `levi secure --approve <plan id>` and `levi pr --approve <commit>` carry out exactly what was approved.
+- `levi editor` also writes a skill for Codex (`.agents/skills/levi/`), and the skill now covers the whole process. If you have an earlier one, use `--force`.
+- `levi secure --resume` refuses a plan that levi did not write on this machine.
+- The dependency gate has an agent read npm, PyPI and Cargo packages before you adopt them (`readPackages` in `.levi/dep-policy.yaml`: `new`, `unclear` or `off`). It is on by default, can only make a verdict stricter, and sends the public package's files to the agent's provider.
+- The gate sends names that look like a much more popular package to review.
+- `levi tooling` and `levi tooling approve`: approve skills, MCP servers and hooks by content; later changes are reported (`agents.not-approved`).
+- `levi scan` traces whether your code reaches high and critical vulnerabilities in packages, and sorts by it. Severities stay as they are. Turn it off with `triage.reachability: false`.
+- `levi incident <advisory or package>`: is or was it here, since when, which CI secrets could it read, and what to do.
+- `levi watch`: has a package you already use been reported as malware? `levi ci init --daily` runs it every day.
+- `levi ci review`: an agent follows secrets and outside input through your pipelines and writes a report.
+- `levi ci init --harden-runner`: StepSecurity's Harden-Runner in audit mode in the workflows levi writes. Off by default.
+- `levi scan` reports AI model files that can run code when loaded, and code that loads them unsafely (`model.*`). Turn it off with `scanners.modelFiles: false`.
+- `levi status` (what is open and what to do next), `levi undo` (delete one of levi's branches and close its draft pull request), `levi hook install` (look for secrets and check new packages before every commit) and `levi editor` (ask Claude Code or Cursor "is this safe to ship?").
+- `levi scan` finds common mistakes in web apps: open Supabase and Firebase rules, secret keys sent to the browser, and Next.js routes without a login check (`app.*`). Turn it off with `scanners.appChecks: false`.
+- `levi go`: check, fix and offer a draft pull request in one command, with at most three questions and results in plain words. It stops at a time limit and a budget.
+- `levi secure --apply` says when the agent reports no cost, so that `--budget` cannot stop it.
+- `levi ci init`: writes a GitHub Actions workflow that checks what a pull request adds, without an agent or secrets. Optional: GitHub's Security tab, and a weekly run that fixes and opens a draft pull request. Not yet tried on GitHub.
+- `levi scan --since <base>`: report and fail only on findings a branch added, with settings read from the base.
+- `levi scan --sarif <file>`. In GitHub Actions, findings also appear on the page of the run.
+- `levi pr [branch]`: push a branch levi made and open a draft pull request. It shows the commits and asks first.
+- With `--auto`, `secure`, `fix`, `deps`, `upgrade` and `dependabot` push their branch and open a draft pull request. `--no-pr` turns that off, also when `output.draftPr` is set.
+- `levi deps install <packages>`: add npm and PyPI packages (npm, pnpm, uv). They and everything they pull in pass the supply-chain gate before anything is installed, and install scripts do not run.
+- Optional live CVE triage, public exploits and vendor advisories for agents from [cve-mcp-server](https://github.com/mukul975/cve-mcp-server) (`knowledge.cveMcp`, off by default). Scores that rest on missing data are removed.
+- `--auto`: never ask, for every command. `levi secure --auto` checks, plans and carries the plan out on its own branch. It skips no check and does not approve commands from a repository's config.
+- `levi secure --apply` adds missing npm, pnpm and Yarn 4 protections itself, without an agent, and asks pnpm whether the lockfile still installs.
+- `levi deps diff <base>`: gate every package that a branch added or changed in a lockfile, for CI. Exits 3 on block and 2 on hold, and takes the policy from the base branch.
+- Dependency gate: updates that lose provenance, packages that are not on the public registry, and new or changed `.pth`, `setup.py`, `sitecustomize.py` and `build.rs` files go to review. `package_diff` also covers PyPI and Cargo.
+- Optional GuardDog evidence (`guarddog: true`) and updates applied through Aikido Safe Chain (`safeChain: true`) in `.levi/dep-policy.yaml`. Both are off by default, and neither has been tested with the real tool yet.
+- `levi scan` reports missing or weakened package-manager protections for npm, pnpm, yarn and uv (`ci.packages.*`).
+- `levi scan` inventories and checks what the repository makes coding agents load: MCP servers, skills, hooks, instruction files and editor tasks (`agents.*`). Turn it off with `scanners.agentTooling: false`.
+- `levi init` works out whether the system is public-facing or internal / behind a VPN, records why, and accepts `--exposure`. Entry points in the threat model say who can reach them.
+- Optional Cryptogrep scanner for a cryptography inventory (`scanners.cryptogrep`, off by default).
+- Optional gh-secure check of the repository's security settings on GitHub (`scanners.ghSecure`, off by default). levi only reads them. Not yet tested with the real tool.
+- `levi setup --trailofbits-skills`: install Trail of Bits' skills as guidance for levi's agents.
+- `levi chat`: formatted answers, time, cost and remaining context per answer, `/help`, and `exit` or `quit` without a slash.
+- Anonymous usage telemetry to the configured Tariff server, if there is one: version, command, OS, architecture and Node version. Turn it off with `LEVI_TELEMETRY=0` or `DO_NOT_TRACK=1`. If Tariff is down, commands carry on.
+- `levi scan --history`: look for secrets in every commit, including deleted and now-ignored files.
+- Vulnerabilities on CISA's known-exploited list are rated critical and marked in reports and plans. Turn it off with `scanners.kev: false`.
+- New checks in `levi scan`: no committed lockfile (`ci.packages.no-lockfile`), CI or Docker installs that can change the lockfile (`ci.unfrozen-install`), Python pins without hashes (`ci.packages.no-hashes`), risky package indexes (`ci.packages.index-confusion`), and images not pinned to a digest (`ci.image-unpinned`, `ci.gha.image-unpinned`).
+- Agent sandbox: on Linux with bubblewrap, the Claude Code, Codex, Cursor and opencode programs run without access to the rest of your home directory (`agents.sandbox`, on by default when available). `levi doctor` shows its state.
+- `levi deps search`: are we affected by a package? Searches all lockfiles and SBOMs offline, also in other directories. `levi deps sbom` compares two SBOMs, or one with the lockfiles.
+- Dependency gate: checks npm's signatures and verifies npm and PyPI attestations with `gh`; notes stale and one-person packages (`health`); licence rules (`licenses`); publisher changes for Cargo.
+- `levi scan --image <name>`: vulnerable packages and secrets in built container images, with trivy.
+- Dependency folders missing from `.gitignore` (such as `node_modules` or `.venv`, at any depth) are no longer scanned unless committed. `levi init` names them and offers to add them.
+- trivy no longer opens files excluded by `.gitignore`, also in submodules; before, only its findings in them were dropped.
+- `levi secure --apply` carries out the plan that `levi secure` just made instead of checking again. `--plan <file>` takes another plan, `--fresh` checks again. It now stops at once, not after the checks, when there is no git repository.
+- `levi secure`, also with `--apply`, works in a folder that holds several repositories: it asks which, then checks each one on its own, with its own `.levi/`, plan and branch. `--repo <dir...>` chooses without asking.
+- In a folder that holds several repositories, each one's `.gitignore` now applies. Before, agents could read ignored files there, such as `.env`, and `.next` was scanned.
+- `levi scan` reports publishing to npm, PyPI, crates.io or RubyGems with a stored token (`ci.publish.long-lived-token`).
+- Optional checks: required reviews, access, deploy keys and the workflow token on GitHub (`scanners.github`), and versions of your packages that you did not tag (`scanners.releases`).
+- `levi report` shows the time to fix; `--progress` adds dependency freshness and SBOM coverage.
+- `levi init` and `levi secure` name existing tools for build isolation and for monitoring between runs.
+- More lockfiles: `bun.lock`, `Pipfile.lock`, `pdm.lock`, `pylock.toml` and `gradle.lockfile` are gated and searched; `mix.lock`, `pubspec.lock`, `Podfile.lock` and `Package.resolved` are searched.
+- `levi deps search` takes version ranges: `'lodash@>=4 <4.17.21'`.
+- npm packages built on GitLab: their attestation is verified. `levi scan --image` checks who built an image.
+- `levi deps sbom-sign` and `sbom-verify`: sign an SBOM with an SSH key, and check it.
+- `levi doctor --package-settings`: package-manager settings in your home directory. Printed only, never stored.
+- Registry tokens stored in GitHub's settings (`scanners.github`), and the same checks for GitLab projects (`scanners.gitlab`, off by default).
+- Vulnerable packages say whether the code is called (Go) or imported (npm). The severity does not change.
+- `levi dependabot`: works through Dependabot's alerts and pull requests for one repository, several (`--repo`) or an organisation (`--org`). It asks first, then runs several agents at the same time, and makes one branch per repository.
+- Vulnerable packages that others pull in are updated in the lockfile when the ranges allow it (npm and pnpm).
+- Commits that levi makes end with its version, the agent that did the work and the one that reviewed it (`levi-version`, `levi-agent`, `levi-reviewer`). Turn it off with `output.commitDetails: false`.
+- `VERSION` and this file.
+
+### Changed
+
+- Findings and reports are kept in `.levi/private/`, which git ignores. An existing project is asked first, and nothing moves without a yes. `levi findings private` and `levi findings shared` move them.
+- Pull requests from `fix`, `deps`, `upgrade` and `secure --apply` have a short description instead of the full report, which stays in `.levi/reports/`.
+- `levi fix` says that your current branch is unchanged, and asks what to do with the fix branch: keep it, show the changes, or open a draft pull request. It never merges.
+- `levi chat` keeps one Claude Code session for the whole conversation.
+- Exposure is no longer guessed as "internet" from a web framework alone. It stays unknown until there is evidence or an answer, and an unknown web service is still rated as public.
+- Actions pinned in GitHub's `actions.lock` are not reported as unpinned.
+- Existing projects will see new findings from the checks above, and some vulnerabilities move up to critical. Several rules are medium, so a CI gate on `levi scan` can start failing; `levi scan --baseline` records what is open today.
+- `levi deps` no longer changes a pin in a requirements file that uses hashes, because the old hashes would no longer match. It says how to regenerate the file.
+- `levi deps diff` now holds a manifest that changed without its lockfile, and requirements that are not pinned, so a pull request that passed before can fail.
+- Updates with `uv` build source packages only in a sandbox, and are held without bubblewrap. Poetry updates always run in that sandbox, so without bubblewrap, or with Safe Chain on, they are all held. Updates in a project with `bun.lockb` are held, because levi cannot read that file.
+- `levi upgrade` installs from the lockfile (npm, pnpm, yarn, uv; no install scripts) before it runs the tests. If that fails, it says that nothing was tested.
+- Files that a test run writes or changes in one of levi's worktrees are put back, so they no longer end up in a commit.
+- More dependency updates may be held for a person, because of the new review signals.
+- An agent program that calls a helper elsewhere in your home directory may fail in the new sandbox. Add the path to `agents.sandbox.allowRead`, or set `agents.sandbox.mode: off`.
+
+### Fixed
+
+- A reviewer whose answer broke off counted as a rejection. levi asks once more now. Sending a fix back because it accepts values that start with `-` no longer uses up a retry.
+- A document that no agent could read was kept as read, so that adding it again did nothing.
+- `levi doctor` said opencode was available although levi withheld the key it needs. It now names the variable and the `backends.opencode.passEnv` line to add, and so does the error when a login fails. "Not authenticated" also makes levi try the next agent.
+- In the sandbox, opencode and Cursor did not find their settings when `XDG_CONFIG_HOME` or another XDG variable moves them.
+- `levi init` saved an empty threat model when the agent failed, and kept it from then on. It saves none now, and drafts again where an earlier version left an empty one.
+- `levi go` and `levi next` told you to wait a week with every held package. They now give the reason: too new, deprecated, licence, not checked, or needs a person's look.
+- When the smallest fixed npm version is deprecated (lodash 4.18.0), levi looks at the next supported one of the same major version (4.18.1).
+- Reports and pull requests said "reviewed by a second agent" also when the same model wrote and reviewed a fix, or when `fix.review` was off. They now say which it was.
+- The fixer and the reviewer check for values that a program would read as an option (a leading `-`), and levi sends a command-injection fix back once when its pattern accepts one.
+- `levi scan` read levi's own `.levi/sbom.cdx.json` as a second set of packages, so an updated package was reported as held, and plan items as only partly done.
+- Without a terminal, `levi secure` points coding agents to `levi next` instead of `--apply` and `--yes`, which skip its limits. Run `levi editor --force` to update the skill.
+- With Claude Code and opencode, an agent that repeats a search, or has used three quarters of its turns, is told so, so that it finishes with an answer.
+- `levi secure --apply` and `levi fix` sent findings in `package.json`, `pnpm-workspace.yaml`, `.npmrc`, CI and agent settings to a fix agent that may not change those files, so every attempt cost money and ended in `not_fixable`. They no longer reach an agent, and a failed plan item now says why.
+- `--json` and `--backend` did nothing after `levi deps check`, `diff`, `search` and `sbom`.
+- An agent in the sandbox kept waiting when levi's tool server had died.
+- What an update changed in `bun.lock` was not gated. It is now.
+- `levi doctor`, `levi deps check` and `levi deps diff` ignored your own `~/.config/levi/config.yaml` in a directory without `.levi/`, so they could use another agent than the one you chose. They follow it now.
+- `levi dependabot --repo` with the same repository in different upper and lower case worked on it twice, at the same time. It now does so once.
+- `levi doctor --package-settings` took `"${TOKEN}"` in `.yarnrc.yml` and empty passwords for stored logins.
+- `pnpm-lock.yaml` files with two documents, which newer pnpm versions write, could not be read. All packages in them are now checked, pnpm's own included.
+- When no version fits, uv's reason is shown instead of a part of its version list.
+- When a package manager picked another version than the one that passed the gate, that version was not checked. It is now, and reports name it.
+- `levi upgrade` could name a reviewer that had failed and been replaced by another.
+- The text levi writes into `AGENTS.md` and `SECURITY_CONTEXT.md` told agents to run `levi check`, which does not exist. It now says `levi deps check`. Run `levi context` to refresh it.
+
+## 0.1.0 (2026-12-23)
+
+First version, developed as `seccli` and renamed to levi. To move an older project over: `git mv .seccli .levi`.
+
+- `init`, `scan`, `fix`, `deps`, `report`, `doctor` and `mcp`: threat model, findings ledger with OWASP and ASVS mapping, fixes in a separate worktree with regression tests and blind review, and the supply-chain gate for dependency updates.
+- `secure` (with `--apply`), `upgrade`, `context`, `chat`, `setup` and `logs`.
+- Agent backends: Claude Code, Codex, Cursor, OpenCode, the Anthropic API and Ollama.
+- CI/CD security check, end-of-life checks, import of earlier security reports, and a baseline for legacy projects.
+- `.gitignore` as a boundary for agents and findings, and approval of risky settings in a repository's config.
+- Optional security knowledge from a Tariff server.
+- Evals against real CVEs in several languages.

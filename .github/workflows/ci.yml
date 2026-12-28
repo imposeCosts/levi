@@ -1,0 +1,65 @@
+# The checks of `pnpm run check`, and levi on its own changes. Runs no AI agent and needs no secret.
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: ${{ matrix.node }}
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Lint, types, tests and build
+        run: pnpm run check
+
+  levi:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - name: New and changed packages
+        run: node dist/cli.js deps diff "$BASE" --no-agent
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+      - name: Install the scanners # no token here
+        if: ${{ !cancelled() }}
+        run: |
+          node dist/cli.js setup --yes
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: New findings
+        if: ${{ !cancelled() }}
+        run: node dist/cli.js scan --since "$BASE" --no-verify
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
