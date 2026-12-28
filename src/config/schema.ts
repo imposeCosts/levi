@@ -105,10 +105,10 @@ export const Config = z.object({
       /** Pin a role to a backend, e.g. { fix: "claude-code", verify: "ollama" }. */
       roles: z.record(z.string(), BackendName).default({}),
       /**
-       * off: the role alone decides. rules: `levi fix` starts easy findings (such as cookie flags) on the
-       * lightModel, and an attempt that a check rejects is repeated by the strong model. See `levi doctor`.
+       * on: `levi fix` picks the model per finding. It starts easy ones (such as cookie flags) on the
+       * lightModel, and an attempt that a check rejects is repeated by the strong model. off: the role alone decides.
        */
-      routing: z.enum(["off", "rules"]).default("off"),
+      routing: z.union([z.enum(["on", "off"]), z.boolean().transform((b) => (b ? ("on" as const) : ("off" as const)))]).default("on"),
       /** Spread verifier votes over different backends when several are available. */
       spreadVotes: z.boolean().default(true),
       /** Retry once on the next backend after a rate-limit, auth or unavailable error. */

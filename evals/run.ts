@@ -68,7 +68,7 @@ if (opt.help) {
   --detect-only          init and scan only: did a scanner find the vulnerability? (no agent, no cost)
   --no-judge             skip the agent comparison with the upstream patch
   --with-tests           let levi's test-writer agent add regression tests (off: faster, cheaper)
-  --routing <off|rules>  run fixes as levi does without -b, with agents.routing set to this: to compare the two
+  --routing <on|off>     run fixes as levi does without -b, with agents.routing set to this: to compare the two
   --docker               run every case's tests in its Docker image, even if the toolchain is installed
   --keep                 keep the work repos (printed) instead of deleting them
   --fetch-only           download and verify sources, then stop
@@ -507,7 +507,17 @@ async function main(): Promise<number> {
   if (!opt.validate && !existsSync(CLI)) throw new Error("dist/cli.js is missing: run `pnpm run build` (pnpm eval does this)");
   if (opt.model && !BACKEND_CONFIG_KEY[opt.backend ?? ""]) throw new Error("--model needs -b <backend> (claude-code, codex, opencode, cursor, anthropic-api or ollama)");
 
-  if (opt.routing && (!opt.backend || !["off", "rules"].includes(opt.routing))) throw new Error("--routing is off or rules, and needs -b <backend>");
+  if (opt.routing && (!opt.backend || !["on", "off"].includes(opt.routing))) throw new Error("--routing is on or off, and needs -b <backend>");
+
+  const outDir = path.join(EVALS_DIR, "results");
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) + (opt.routing ? `-routing-${opt.routing}-${process.pid}` : "");
+  const save = (all: Result[]) => {
+    const md = report(all, opt.backend);
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(path.join(outDir, `${stamp}.md`), md);
+    writeFileSync(path.join(outDir, `${stamp}.json`), `${JSON.stringify(all, null, 2)}\n`);
+    return md;
+  };
 
   let failed = 0;
   const results: Result[] = [];
@@ -531,6 +541,7 @@ async function main(): Promise<number> {
     }
     const r = await evaluate(c, tc, opt.backend);
     results.push(r);
+    save(results); // a stopped run keeps what it paid for
     if (r.error) failed++;
     if (opt["detect-only"]) continue;
     say(
@@ -546,12 +557,7 @@ async function main(): Promise<number> {
     return failed ? 1 : 0;
   }
   if (!results.length) return 1;
-  const md = report(results, opt.backend);
-  const outDir = path.join(EVALS_DIR, "results");
-  mkdirSync(outDir, { recursive: true });
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19) + (opt.routing ? `-routing-${opt.routing}-${process.pid}` : "");
-  writeFileSync(path.join(outDir, `${stamp}.md`), md);
-  writeFileSync(path.join(outDir, `${stamp}.json`), `${JSON.stringify(results, null, 2)}\n`);
+  const md = save(results);
   console.log(`\n${md.split("\n").slice(4, 6 + results.length + 2).join("\n")}`);
   say(`\nreport: ${path.relative(process.cwd(), path.join(outDir, `${stamp}.md`))}`);
   return failed ? 1 : 0;

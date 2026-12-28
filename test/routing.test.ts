@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, symlinkSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentTask } from "../src/agents/backend.js";
@@ -10,7 +10,7 @@ import { fix } from "../src/commands/fix.js";
 import { runScan } from "../src/commands/scan.js";
 import { Config, type LedgerEntry } from "../src/config/schema.js";
 import type { ProjectState } from "../src/config/state.js";
-import { effectiveConfig, trustValue } from "../src/config/user.js";
+import { effectiveConfig } from "../src/config/user.js";
 import { reviewedBy } from "../src/fix/reviewed.js";
 import { agents } from "./agents.js";
 import { answers, asked, capture, git, isolate, levi, programs, ran, repo, sarif, saveFindings, tmp, write } from "./support.js";
@@ -46,7 +46,7 @@ describe("how hard a finding is", () => {
   });
 });
 
-const on = (agentsCfg: object = {}, backends: object = {}) => Config.parse({ agents: { routing: "rules", ...agentsCfg }, backends });
+const on = (agentsCfg: object = {}, backends: object = {}) => Config.parse({ agents: agentsCfg, backends });
 const names = async (role: "fix" | "test", cfg: Config, l: "easy" | "normal" | "hard") => (await ladder(role, cfg, l)).map((b) => b.name);
 
 describe("the steps", () => {
@@ -70,14 +70,20 @@ describe("the steps", () => {
     expect(await names("test", on({}, { order: ["ollama"] }), "normal")).toEqual(["ollama"]);
     expect(await names("test", on(), "normal")).toEqual(["ollama", "claude-code"]);
   });
-  it("are off by default, with -b and in single mode", () => {
-    expect(picksPerFinding(Config.parse({}))).toBe(false);
-    expect(picksPerFinding(on())).toBe(true);
+  it("are on by default, and off when you say so, with -b and in single mode", () => {
+    expect(picksPerFinding(Config.parse({}))).toBe(true);
+    for (const [routing, yes] of [["on", true], [true, true], ["off", false], [false, false]]) expect(picksPerFinding(on({ routing }))).toBe(yes);
+    expect(() => on({ routing: "maybe" })).toThrow();
     expect(picksPerFinding(on(), "codex")).toBe(false);
     expect(picksPerFinding(on({ mode: "single" }))).toBe(false);
   });
-  it("are not switched on by a repository", () => {
-    expect(effectiveConfig(tmp(), { agents: { routing: "rules" } }).agents.routing).toBe("off");
+  it("follow your own setting, whatever a repository says", () => {
+    const dir = path.join(process.env.XDG_CONFIG_HOME!, "levi");
+    for (const [mine, theirs] of [["off", "on"], ["on", "off"]] as const) {
+      write(dir, { "config.yaml": `agents:\n  routing: ${mine}\n` });
+      expect(effectiveConfig(tmp(), { agents: { routing: theirs } }).agents.routing).toBe(mine);
+    }
+    rmSync(path.join(dir, "config.yaml"));
   });
 });
 
@@ -106,8 +112,7 @@ let io: ReturnType<typeof capture>;
 
 async function start(cfg: object = {}, cwe = "CWE-1004") {
   root = repo({ "src/c.js": VULN });
-  state = levi(root, { scanners: only, fix: { regressionTests: { enabled: false } }, agents: { routing: "rules" }, backends: { claudeCode: { model: "opus" } }, ...cfg });
-  trustValue(root, "agents.routing", "rules");
+  state = levi(root, { scanners: only, fix: { regressionTests: { enabled: false } }, backends: { claudeCode: { model: "opus" } }, ...cfg });
   programs.set("opengrep", (_a: string[], o: { cwd?: string }) => sarif(readFileSync(path.join(o.cwd!, "src/c.js"), "utf8").includes("httpOnly") ? [] : [{ ruleId: "cookie", severity: "5.0", snippet: "r.cookie", file: "src/c.js" }]));
   await runScan(root, { minSeverity: "low", verify: false });
   const l = state.ledger();
@@ -123,7 +128,7 @@ beforeEach(() => {
   ran.length = answers.length = asked.length = 0;
 });
 
-describe("levi fix with agents.routing: rules", () => {
+describe("levi fix with agents.routing on", () => {
   it("lets the light model fix an easy one, and the strong one review it", async () => {
     await start();
     const a = agents({ "claude-code": (t) => (t.role === "review" ? ACCEPT : (edit(t), reply())) });

@@ -144,7 +144,7 @@ export async function backendsFor(role: Role, cfg: Config, n: number, o: RouteOp
 }
 
 /** Whether levi picks a model per finding. Not with one backend for everything. */
-export const picksPerFinding = (cfg: Config, override?: BackendName): boolean => cfg.agents.routing === "rules" && cfg.agents.mode === "auto" && !override;
+export const picksPerFinding = (cfg: Config, override?: BackendName): boolean => cfg.agents.routing === "on" && cfg.agents.mode === "auto" && !override;
 
 /**
  * Who tries a finding first, and who takes over when a check rejects the result: one or two steps.
