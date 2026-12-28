@@ -237,6 +237,55 @@ describe("fixing", () => {
     expect(a.codex.calls.map((c) => /src\/[ab]\.js/.exec(c.prompt)![0])).toEqual(["src/b.js", "src/a.js"]);
   });
 
+  it("pauses the fix run when every agent is out of usage", async () => {
+    const { root, state } = start();
+    saveFindings(state, [finding({ fingerprint: "a1", file: "src/a.js" }), finding({ fingerprint: "b1", file: "src/b.js" }), finding({ fingerprint: "c1", file: "src/a.js", line: 2 })]);
+    programs.set("opengrep", () => sarif([]));
+    // The CLI spent its limit and answered with the notice instead of work.
+    const a = agents({ codex: () => "You've hit your 5-hour limit · resets 5:40pm (Africa/Johannesburg)" });
+    expect(await fix(root, {})).toBe(1);
+    expect(a.codex.calls).toHaveLength(2); // paused after two: the third was never attempted
+    expect(io.err()).toContain("pausing: every agent backend is out of usage — 1 finding left, not attempted");
+  });
+
+  it("switches to another agent when one is out of usage", async () => {
+    const { root, state } = start();
+    saveFindings(state, two);
+    programs.set("opengrep", () => sarif([]));
+    const a = agents({
+      codex: () => {
+        throw new Error("You've hit your 5-hour limit · resets 5:40pm (Africa/Johannesburg)");
+      },
+      opencode: () => "<status>not_fixable</status>",
+    });
+    expect(await fix(root, {})).toBe(1);
+    expect(a.codex.calls).toHaveLength(2);
+    expect(a.opencode.calls).toHaveLength(2);
+  });
+
+  it("walks the whole list when the errors are not about usage", async () => {
+    const { root, state } = start();
+    saveFindings(state, [finding({ fingerprint: "a1", file: "src/a.js" }), finding({ fingerprint: "b1", file: "src/b.js" }), finding({ fingerprint: "c1", file: "src/a.js", line: 2 })]);
+    programs.set("opengrep", () => sarif([]));
+    const a = agents({ codex: () => { throw new Error("the model returned no JSON"); } });
+    expect(await fix(root, {})).toBe(1);
+    expect(a.codex.calls).toHaveLength(3);
+    expect(io.err()).not.toContain("pausing");
+  });
+
+  it("pauses the apply run when the agents run out of usage", async () => {
+    const { root } = start();
+    programs.set("opengrep", () => sarif([]));
+    const ref = (r: string, f: (typeof two)[number]) => ({ ref: r, kind: "finding", severity: "high", label: r, finding: f });
+    const item = (id: string, refs: string[]) => ({ id, title: id, priority: "now", kind: "code-fix", severity: "high", refs, threats: [], why: "", approach: "", effort: "S", risk: "", manualSteps: [], commands: [] });
+    const plan = { createdAt: "", backend: "t", project: "d", summary: "", items: [item("P1", ["F1", "F2"]), item("P2", ["F1"])], notInPlan: [], openQuestions: [], droppedRefs: [], context: { refs: [ref("F1", two[0]!), ref("F2", two[1]!)], stats: {} } } as unknown as Plan;
+    const a = agents({ codex: () => { throw new Error("You've hit your 5-hour limit · resets 5:40pm"); } });
+    expect(await applyPlan(root, plan, "p", { yes: true, rescan: false, context: false })).toBe(1);
+    expect(a.codex.calls).toHaveLength(2); // P1 paused the run: P2 never started
+    expect(io.err()).toContain("stopping: every agent backend is out of usage");
+    expect(io.err()).toContain("Continue later with `levi secure --apply --resume`");
+  });
+
   it("does not need other rule packs to check one of its own rules", async () => {
     const { root, state } = start({ scanners: { rules: ["builtin", "./extra.yml"], secrets: false, sca: false, trivy: false, ci: false, agentTooling: false, appChecks: false, modelFiles: false, eol: false } });
     write(root, { "extra.yml": "rules: []\n" });

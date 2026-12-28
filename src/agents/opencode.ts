@@ -58,7 +58,12 @@ export const opencodeBackend: Backend = {
     emitUsage(st);
     const text = finalText(st);
     const failed = (why: string) => new Error(classifyFailure(why) === "auth" ? `${why}\n${passEnvHint(cfg)}` : why);
-    if (st.error && !text) throw failed(`opencode failed: ${st.error}`);
+    if (st.error) {
+      const kind = classifyFailure(st.error);
+      // A rate limit or a login failure means the run never finished: text emitted
+      // before it is not an answer. Anything else only counts when there is no text.
+      if (!text || kind === "rate_limit" || kind === "auth") throw failed(`opencode failed: ${st.error}`);
+    }
     if (!text && r.exitCode !== 0) throw failed(`opencode run failed (exit ${r.exitCode}): ${(r.stderr || r.stdout).slice(-800)}`);
     return { text, backend: "opencode" };
   },

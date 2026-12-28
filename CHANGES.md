@@ -21,6 +21,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 ### Fixed
 
 - On Node 22, a very long path for temporary files made the agent sandbox listen on a shortened path. levi now refuses such a path and says so.
+- An agent that had used up its usage answered with a notice like "You've hit your 5-hour limit · resets …" as if it were the answer, and every finding was recorded as `not_fixable — agent made no changes`. levi reads these notices from Claude Code, Codex, Cursor and opencode (and the APIs' 429s and credits messages) as a rate limit now: it switches to another agent, and when no agent can run, `levi fix` and `levi secure --apply` pause and say to resume once the limit resets.
 
 ## 0.2.0 (2026-12-26)
 
