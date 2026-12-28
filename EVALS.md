@@ -167,7 +167,7 @@ reported any of these vulnerabilities. They are logic flaws inside libraries (pr
 missing type case, a missing depth limit, cookie name decoding), not the injection and secret patterns
 that pack targets. So every case is currently fixed from the seeded advisory.
 
-**Fixing** (Claude Code, one case so far):
+**Fixing** (Claude Code, minimist, before 0.3.0):
 
 | run | detected | patch | exploit blocked | regression ok | upstream hunks hit | size (patch/upstream) | judge | cost | time |
 |---|---|---|---|---|---|---|---|---|---|

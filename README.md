@@ -729,6 +729,21 @@ agents:
 
 `-b` and `agents.mode: single` also switch it off.
 
+**What it saves.** Measured on 2026-12-28 with Claude Code, `opus` as the strong model and `sonnet` as the light one, each run with a fix, a test and a review:
+
+| findings | runs each way | routing off | routing on | difference |
+|---|---|---|---|---|
+| easy (2 cases) | 6 | $3.00, about $0.50 a fix | $2.39, about $0.40 a fix | **20% less** |
+| hard (3 cases) | 3 | $1.44, about $0.48 a fix | $1.71, about $0.57 a fix | 19% more |
+
+- Every run fixed the vulnerability, with routing on and off.
+- On easy findings the fix agent alone cost about half ($0.11 instead of $0.22). The review costs the same either way, so the total falls less.
+- Hard findings cost more because the strong model also writes their test. In these runs that did not improve a result.
+- For everything else the first attempt costs the same as before; only a rejected test now goes to the strong model, which costs more.
+- So the saving depends on how many easy findings a project has, and that list is short. A project with mostly hard findings pays more with routing on.
+
+These are few and small cases, a first indication and not a promise. `levi doctor --routing` shows the numbers for your own project; details are in [EVALS.md](EVALS.md#results-so-far).
+
 levi says why it chose a model, and keeps the result of every fix and test attempt, with routing on or off, in `.levi/private/routing.jsonl`: weakness type, language, model, which check rejected it, cost and time. No code, paths or finding text, and nothing is sent. `levi doctor --routing` sums it up.
 
 Every agent step can run on any of six backends. They differ in who hosts the model, how you pay, and where your code goes.
@@ -1411,8 +1426,8 @@ In a folder that is not a repository but holds some (`~/projects`), each reposit
 
 ## Evals: real CVEs, graded against the real fix
 
-`evals/` holds one published vulnerability per supported language, each in a widely used library:
-minimist (JavaScript), idna (Python), golang-jwt (Go), jsoup (Java), yaml-rust (Rust), rack (Ruby),
+`evals/` holds published vulnerabilities in open-source libraries, at least one per supported language:
+minimist, passport, showdown and Twitter-Post-Fetcher (JavaScript), idna (Python), golang-jwt (Go), jsoup (Java), yaml-rust (Rust), rack (Ruby),
 parsedown (PHP) and Newtonsoft.Json (C#). Each case pins the upstream commit before the maintainers'
 fix. The eval runs `levi scan` (did a scanner find it where upstream fixed it?), then `levi fix`. If no
 scanner found it, the fix runs on a finding seeded from the advisory. The patch is then graded: a
@@ -1428,8 +1443,8 @@ pnpm eval -b opencode -m ollama/<model>     # a local model through opencode: no
 ```
 
 "Fixed" means the hidden exploit test is blocked and the regression test still passes. So far the
-scanners detect none of the first eight cases (all are fixed from the seeded advisory), and Claude Code fixed the
-one case run so far (minimist), with a one-line patch that blocks the same inputs as upstream's. Missing toolchains fall back to Docker (`--network none`). See
+scanners detect none of the first eight cases (all are fixed from the seeded advisory), and Claude Code fixed all five
+cases tried so far (minimist, go-jwt and the three newer JavaScript ones). Missing toolchains fall back to Docker (`--network none`). See
 [EVALS.md](EVALS.md) for the cases, grading, results, a local-model walkthrough and how to add a case.
 
 The supply-chain agents have test sets of their own: `pnpm eval:agents [malware|tooling|reachability|pipeline]`.
@@ -1448,7 +1463,7 @@ pnpm run build
 
 The linter's rules are in `.oxlintrc.json`: mistakes (promises nobody waits for, unused code, `any`), no style. It also refuses `child_process` in `src/`, because programs start through `run()` in `src/util/exec.ts`; the files that may do it are listed there.
 
-`.github/workflows/ci.yml` runs `pnpm run check` on Node 22 and 24 for every pull request and on `main`. For a pull request, levi also checks the packages it adds and scans what it changes. It needs no secret. It has not run on GitHub yet.
+`.github/workflows/ci.yml` runs `pnpm run check` on Node 22 and 24 for every pull request and on `main`. For a pull request, levi also checks the packages it adds and scans what it changes. It needs no secret.
 
 **Versions.** `VERSION` holds levi's version and [CHANGES.md](CHANGES.md) says what changed. To release: set the number in `VERSION` and `package.json`, and give the newest entry in `CHANGES.md` that number and the date. A test fails if the three disagree.
 
