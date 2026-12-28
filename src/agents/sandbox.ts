@@ -171,6 +171,11 @@ async function serve(mcp: McpCommand): Promise<{ dir: string; socket: string; cl
   // Under the system's temporary directory: a socket path may have only about 100 characters.
   const dir = mkdtempSync(path.join(os.tmpdir(), "levi-mcp-"));
   const socket = path.join(dir, "s");
+  // Node 22 cuts a longer path short without a word, and would listen somewhere else.
+  if (Buffer.byteLength(socket) > 103) {
+    rmSync(dir, { recursive: true, force: true });
+    throw new Error("the path of the temporary directory (TMPDIR) is too long for the sandbox's socket");
+  }
   const children = new Set<ChildProcess>();
   const server = net.createServer({ allowHalfOpen: true }, (conn) => {
     const child = spawn(mcp.command, mcp.args, { stdio: ["pipe", "pipe", "ignore"], env: strippedEnv(), shell: false });

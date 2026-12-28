@@ -1,5 +1,7 @@
 # levi
 
+[![ci](https://github.com/imposeCosts/levi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/imposeCosts/levi/actions/workflows/ci.yml)
+
 Part of [Toll](https://toll.dev): impose costs on attackers. Named after Levi, the biblical tax collector.
 
 A local security agent for one repository at a time. It:
