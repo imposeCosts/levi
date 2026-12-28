@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { readdirSync, chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { spawn } from "node:child_process";
 import net from "node:net";
 import path from "node:path";
@@ -115,7 +115,8 @@ describe("the sandbox", () => {
       mkdirSync(long);
       process.env.TMPDIR = long;
       try {
-        await expect(open("x")).rejects.toThrow(/listen|EINVAL|ENAMETOOLONG/);
+        await expect(open("x")).rejects.toThrow("too long for the sandbox's socket");
+        expect(readdirSync(long)).toEqual([]);
       } finally {
         if (saved === undefined) delete process.env.TMPDIR;
         else process.env.TMPDIR = saved;
