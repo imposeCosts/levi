@@ -1,0 +1,47 @@
+diff --git a/Src/Newtonsoft.Json/JsonReader.cs b/Src/Newtonsoft.Json/JsonReader.cs
+index 736ee0dfa..e9d920a73 100644
+--- a/Src/Newtonsoft.Json/JsonReader.cs
++++ b/Src/Newtonsoft.Json/JsonReader.cs
+@@ -227,6 +227,8 @@ public string? DateFormatString
+ 
+         /// <summary>
+         /// Gets or sets the maximum depth allowed when reading JSON. Reading past this depth will throw a <see cref="JsonReaderException"/>.
++        /// A null value means there is no maximum. 
++        /// The default value is <c>128</c>.
+         /// </summary>
+         public int? MaxDepth
+         {
+@@ -327,6 +329,7 @@ protected JsonReader()
+             _dateTimeZoneHandling = DateTimeZoneHandling.RoundtripKind;
+             _dateParseHandling = DateParseHandling.DateTime;
+             _floatParseHandling = FloatParseHandling.Double;
++            _maxDepth = 128;
+ 
+             CloseInput = true;
+         }
+diff --git a/Src/Newtonsoft.Json/JsonSerializerSettings.cs b/Src/Newtonsoft.Json/JsonSerializerSettings.cs
+index fa924c738..9c8563145 100644
+--- a/Src/Newtonsoft.Json/JsonSerializerSettings.cs
++++ b/Src/Newtonsoft.Json/JsonSerializerSettings.cs
+@@ -61,6 +61,7 @@ public class JsonSerializerSettings
+         internal static readonly CultureInfo DefaultCulture;
+         internal const bool DefaultCheckAdditionalContent = false;
+         internal const string DefaultDateFormatString = @"yyyy'-'MM'-'dd'T'HH':'mm':'ss.FFFFFFFK";
++        internal const int DefaultMaxDepth = 128;
+ 
+         internal Formatting? _formatting;
+         internal DateFormatHandling? _dateFormatHandling;
+@@ -325,11 +326,11 @@ public string DateFormatString
+         /// <summary>
+         /// Gets or sets the maximum depth allowed when reading JSON. Reading past this depth will throw a <see cref="JsonReaderException"/>.
+         /// A null value means there is no maximum.
+-        /// The default value is <c>null</c>.
++        /// The default value is <c>128</c>.
+         /// </summary>
+         public int? MaxDepth
+         {
+-            get => _maxDepth;
++            get => _maxDepthSet ? _maxDepth : DefaultMaxDepth;
+             set
+             {
+                 if (value <= 0)

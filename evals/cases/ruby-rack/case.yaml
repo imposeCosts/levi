@@ -1,0 +1,30 @@
+id: ruby-rack
+language: Ruby
+title: Percent-encoded cookie names can spoof __Host- and __Secure- cookies
+cve: CVE-2020-8184
+advisory: https://github.com/advisories/GHSA-j6w9-fv6q-3q52
+library: rack
+version: "2.1.3"
+cwe: [CWE-784, CWE-20]
+severity: high
+source:
+  repo: rack/rack
+  vulnerable: e7ba1b0557d3ad97af1ef113bbeb5f27417983fa
+  fix: a2435106dc1216d8785fcac68ef53030bb484b92
+  include: ["lib/**/*.rb", MIT-LICENSE, README.rdoc, rack.gemspec, SECURITY_POLICY.md]
+patchPaths: [lib/rack/utils.rb]
+finding:
+  file: lib/rack/utils.rb
+  line: 212
+  title: Cookie name spoofing through percent-encoded names
+  message: >-
+    Cookie headers are parsed so that "%5F%5FHost-id=evil" becomes a cookie named "__Host-id".
+    An attacker who can set a cookie from an insecure origin or a sibling subdomain can therefore
+    shadow a __Host- or __Secure- prefixed cookie, which browsers only let secure, host-only
+    responses set: the application reads the attacker's value as if it were the protected one.
+toolchain:
+  bins: [ruby]
+  image: ruby:3.3-alpine
+regression: [ruby, -Ilib, test/eval_regression.rb]
+exploit: [ruby, -Ilib, eval_exploit.rb]
+timeout: 60

@@ -1,0 +1,115 @@
+# levi built-in rules: a small, high-signal baseline that works with both
+# opengrep and semgrep (no registry access needed). Add your own packs in
+# .levi/config.yaml -> scanners.rules.
+rules:
+  - id: levi.js.sql-string-building
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      SQL text is built from a variable. If any part comes from a request, this is
+      SQL injection. Use parameterised queries (placeholders + a values array).
+    metadata:
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: $DB.$METHOD("..." + $X, ...)
+          - pattern: $DB.$METHOD($X + "...", ...)
+          - pattern: $DB.$METHOD(`...${$X}...`, ...)
+      - metavariable-regex:
+          metavariable: $METHOD
+          regex: ^(query|execute|exec|raw|run|all|get|prepare|\$queryRawUnsafe|\$executeRawUnsafe)$
+      - metavariable-regex:
+          metavariable: $DB
+          regex: (?i).*(db|sql|pool|conn|client|knex|sequelize|prisma|database|pg|mysql).*
+
+  - id: levi.js.child-process-injection
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      A shell command is built from a variable. Use execFile/spawn with an argument
+      array (no shell) and validate the input against an allow-list.
+    metadata:
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+    pattern-either:
+      - pattern: $CP.exec("..." + $X, ...)
+      - pattern: $CP.exec(`...${$X}...`, ...)
+      - pattern: $CP.execSync("..." + $X, ...)
+      - pattern: $CP.execSync(`...${$X}...`, ...)
+      - pattern: exec("..." + $X, ...)
+      - pattern: exec(`...${$X}...`, ...)
+      - pattern: execSync("..." + $X, ...)
+      - pattern: execSync(`...${$X}...`, ...)
+
+  - id: levi.js.eval-dynamic
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: Dynamic code evaluation with a non-literal argument. Remove eval/new Function or use a safe parser.
+    metadata:
+      cwe: ["CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: eval($X)
+          - pattern: new Function(..., $X)
+      - pattern-not: eval("...")
+      - pattern-not: new Function(..., "...")
+
+  - id: levi.python.sql-string-building
+    languages: [python]
+    severity: ERROR
+    message: >-
+      SQL text is built with an f-string, % or + formatting. Pass parameters to
+      execute() separately instead.
+    metadata:
+      cwe: ["CWE-89: Improper Neutralization of Special Elements used in an SQL Command"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+    pattern-either:
+      - pattern: $CUR.execute(f"...", ...)
+      - pattern: $CUR.execute("..." % $X, ...)
+      - pattern: $CUR.execute("..." + $X, ...)
+      - pattern: $CUR.execute("...".format(...), ...)
+      - pattern: $CUR.executemany(f"...", ...)
+
+  - id: levi.python.subprocess-shell
+    languages: [python]
+    severity: ERROR
+    message: subprocess with shell=True and a non-literal command. Pass an argument list and drop shell=True.
+    metadata:
+      cwe: ["CWE-78: Improper Neutralization of Special Elements used in an OS Command"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+    patterns:
+      - pattern-either:
+          - pattern: subprocess.$F($CMD, ..., shell=True, ...)
+          - pattern: os.system($CMD)
+          - pattern: os.popen($CMD, ...)
+      - pattern-not: subprocess.$F("...", ...)
+      - pattern-not: os.system("...")
+      - pattern-not: os.popen("...", ...)
+
+  - id: levi.python.unsafe-deserialization
+    languages: [python]
+    severity: ERROR
+    message: Deserialising untrusted data with pickle/yaml.load can execute code. Use json or yaml.safe_load.
+    metadata:
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      owasp: ["A08:2025 - Software or Data Integrity Failures"]
+      category: security
+      confidence: MEDIUM
+    pattern-either:
+      - pattern: pickle.loads(...)
+      - pattern: pickle.load(...)
+      - pattern: yaml.load($X)
+      - pattern: yaml.load($X, Loader=yaml.Loader)
+      - pattern: yaml.load($X, Loader=yaml.UnsafeLoader)

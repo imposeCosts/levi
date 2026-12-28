@@ -1,0 +1,38 @@
+id: csharp-newtonsoft
+language: C#
+title: Denial of service from unbounded nesting depth (no default MaxDepth)
+cve: CVE-2024-21907
+advisory: https://github.com/advisories/GHSA-5crp-9r3c-p9vr
+library: Newtonsoft.Json
+version: "12.0.3"
+cwe: [CWE-755, CWE-674]
+severity: high
+source:
+  repo: JamesNK/Newtonsoft.Json
+  vulnerable: 42139ea6cd8d500790bf27c9afc69fd66eab60ad
+  fix: 7e77bbe1beccceac4fc7b174b53abfefac278b66
+  include: ["Src/Newtonsoft.Json/**/*.cs", LICENSE.md, README.md]
+patchPaths: [Src/Newtonsoft.Json/JsonReader.cs, Src/Newtonsoft.Json/JsonSerializerSettings.cs]
+finding:
+  file: Src/Newtonsoft.Json/JsonReader.cs
+  line: 231
+  title: No default limit on JSON nesting depth
+  message: >-
+    Readers and serializers accept JSON nested to any depth unless the caller sets MaxDepth, which
+    almost no one does. Crafted input with thousands of nested arrays or objects drives deep recursion
+    while deserializing (stack exhaustion that .NET cannot catch) and high CPU/memory use: a remote
+    denial of service for any service that deserializes untrusted JSON.
+toolchain:
+  bins: [dotnet]
+  image: mcr.microsoft.com/dotnet/sdk:8.0
+  # As a non-root uid the SDK's first run fails on its NuGet-Migrations mutex.
+  root: true
+  env:
+    DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    DOTNET_NOLOGO: "1"
+    DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+    DOTNET_CLI_HOME: /tmp
+    NUGET_PACKAGES: /tmp/nuget
+regression: [dotnet, run, --project, eval, -c, Release, --, regression]
+exploit: [dotnet, run, --project, eval, -c, Release, --, exploit]
+timeout: 600

@@ -1,0 +1,32 @@
+id: java-jsoup
+language: Java
+title: "Cross-site scripting through javascript: URLs with control characters when preserveRelativeLinks is on"
+cve: CVE-2022-36033
+advisory: https://github.com/advisories/GHSA-gp7f-rwcx-9369
+library: jsoup
+version: "1.15.2"
+cwe: [CWE-79]
+severity: medium
+source:
+  repo: jhy/jsoup
+  vulnerable: 985f1fe13aa0b1d37c6f6f17a948fc240a03dcef
+  fix: 4ea768d96b3d232e63edef9594766d44597b3882
+  include: ["src/main/java/**/*.java", LICENSE, README.md]
+patchPaths: [src/main/java/org/jsoup/internal/StringUtil.java]
+finding:
+  file: src/main/java/org/jsoup/safety/Safelist.java
+  line: 545
+  title: "Cleaner keeps javascript: URLs when preserveRelativeLinks is enabled"
+  message: >-
+    With the non-default Safelist.preserveRelativeLinks(true) option, HTML containing javascript: URLs
+    crafted with control characters (tabs, CR/LF, NUL entities inside the scheme) is not sanitized:
+    the link survives Jsoup.clean() and runs script when a reader clicks it (XSS).
+toolchain:
+  # Java 22+ runs multi-file programs from source, so no javac or build tool is needed.
+  bins: [java]
+  versionCheck: [java, -version]
+  versionPattern: 'version "(2[2-9]|[3-9][0-9])'
+  image: eclipse-temurin:25-jdk-alpine
+regression: [java, src/main/java/org/jsoup/eval/EvalRegression.java]
+exploit: [java, src/main/java/org/jsoup/eval/EvalExploit.java]
+timeout: 300

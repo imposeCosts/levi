@@ -1,0 +1,30 @@
+id: python-idna
+language: Python
+title: Denial of service in idna.encode() from quadratic joiner-context checks
+cve: CVE-2024-3651
+advisory: https://github.com/advisories/GHSA-jjg7-2v4v-x38h
+library: idna
+version: "3.6"
+cwe: [CWE-1333, CWE-400]
+severity: medium
+source:
+  repo: kjd/idna
+  vulnerable: 1b121483ed04d9576a1291758f537e1318cddc8b
+  fix: 5beb28b9dd77912c0dd656d8b0fdba3eb80222e7
+  include: [idna/*.py, idna/py.typed, LICENSE.md, README.rst, pyproject.toml]
+# The fix commit also regenerated idna/idnadata.py; only the code change is the security fix.
+patchPaths: [idna/core.py]
+finding:
+  file: idna/core.py
+  line: 139
+  title: Uncontrolled resource consumption in idna.encode() (CONTEXTJ check)
+  message: >-
+    A specially crafted argument to idna.encode() can take an exceptionally long time to process:
+    validating the contextual rules for joiner code points (U+200C, U+200D) costs time that grows
+    quadratically with the label length, so untrusted host names can tie up a worker (denial of service).
+toolchain:
+  bins: [python3]
+  image: python:3.12-alpine
+regression: [python3, eval_regression.py]
+exploit: [python3, eval_exploit.py]
+timeout: 120

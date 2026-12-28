@@ -1,0 +1,31 @@
+id: php-parsedown
+language: PHP
+title: Class-name injection through fenced code block info strings (safe mode)
+cve: CVE-2019-10905
+advisory: https://github.com/advisories/GHSA-xx5v-xqhf-h2c7
+library: erusev/parsedown
+version: "1.7.1"
+cwe: [CWE-79]
+severity: high
+source:
+  repo: erusev/parsedown
+  vulnerable: 92e9c27ba0e74b8b028b111d1b6f956a15c01fc1
+  fix: bc003952fcbed63be7489e19e4a2710ae978866e
+  include: [Parsedown.php, LICENSE.txt, README.md, composer.json]
+patchPaths: [Parsedown.php]
+finding:
+  file: Parsedown.php
+  line: 421
+  title: Attacker-controlled class names on fenced code blocks
+  message: >-
+    In safe mode with HTML markup disabled, a fenced code block's info string is copied into the
+    class attribute with any spaces it contains, so "```js anything" gives the <code> element extra,
+    attacker-chosen class names besides the single intended language-* class. Pages whose scripts
+    act on elements by class (e.g. run or render the contents of a given class) can be driven to
+    execute attacker-supplied content (XSS).
+toolchain:
+  bins: [php]
+  image: php:8.3-cli-alpine
+regression: [php, test/eval_regression.php]
+exploit: [php, eval_exploit.php]
+timeout: 60
