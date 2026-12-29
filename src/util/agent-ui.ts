@@ -19,6 +19,7 @@ const LOOKS: Record<string, Look> = {
   codex: { icon: "◎", name: "Codex", paint: cyan },
   opencode: { icon: "▣", name: "opencode", paint: magenta },
   cursor: { icon: "⬢", name: "Cursor", paint: blue },
+  grok: { icon: "◇", name: "Grok", paint: blue },
   ollama: { icon: "◉", name: "Ollama", paint: green },
 };
 
@@ -45,6 +46,8 @@ export function agentTarget(backend: string, cfg?: Config): { model?: string; wh
       return { model: b?.codex.model, where: "OpenAI", local: false };
     case "cursor":
       return { model: b?.cursor.model, where: "Cursor", local: false };
+    case "grok":
+      return { model: b?.grok.model, where: "xAI", local: false };
     case "ollama": {
       const host = b?.ollama.host ?? "";
       const local = !host || LOCAL_HOST.test(host);

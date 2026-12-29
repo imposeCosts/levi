@@ -10,6 +10,8 @@ export interface TurnUsage {
   cachedReadTokens?: number;
   cachedWriteTokens?: number;
   thoughtTokens?: number;
+  turns?: number;
+  costUsd?: number;
 }
 
 const hasInput = (v: unknown) => !!v && typeof v === "object" && Object.keys(v).length > 0;
@@ -20,6 +22,7 @@ export class Turn {
   private readonly parts: string[] = [""];
   private thinking = "";
   private readonly tools = new Map<string, { name: string; input?: unknown; logged: boolean }>();
+  private message?: string | null;
   private cost?: number;
   private context?: { used: number; size: number };
   private readonly log: boolean;
@@ -33,6 +36,9 @@ export class Turn {
     switch (u.sessionUpdate) {
       case "agent_message_chunk":
         this.endThinking();
+        // A new message: Codex, for one, puts its own warnings before the answer.
+        if (u.messageId !== this.message) this.endText();
+        this.message = u.messageId;
         if (u.content.type === "text") this.parts[this.parts.length - 1] += u.content.text;
         break;
       case "agent_thought_chunk":
@@ -91,10 +97,11 @@ export class Turn {
     const u = o.usage;
     // The cost is a total of the session: after a resume it holds what earlier runs already counted.
     // Free models and those without a known price report 0, which is not a price either.
-    const cost = o.resumed ? undefined : this.cost || undefined;
+    const cost = u?.costUsd ?? (o.resumed ? undefined : this.cost || undefined);
     // Nothing reported: say nothing, so the summary shows "usage not reported" rather than zeros.
     if (!u && cost === undefined) return;
     emit("agent.usage", {
+      ...(u?.turns !== undefined ? { turns: u.turns } : {}),
       ...(u
         ? {
             input_tokens: (u.inputTokens ?? 0) + (u.cachedWriteTokens ?? 0),

@@ -1,5 +1,3 @@
-import { mkdirSync } from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { compareVersions } from "../../deps/candidates.js";
@@ -10,6 +8,7 @@ import { mcpServerCommand } from "../mcp-config.js";
 import { openAgentBox } from "../sandbox.js";
 import { limitNotice } from "../usage-limit.js";
 import { runAcp } from "./client.js";
+import { sessionDir } from "./session-dir.js";
 
 /** minimumClaudeCodeVersion of the pinned adapter: older ones do not take its settings. */
 export const MIN_CLAUDE = "2.1.327";
@@ -20,18 +19,6 @@ async function tooOld(): Promise<string | null> {
   const version = /\d+\.\d+\.\d+/.exec((await versionOf("claude")) ?? "")?.[0];
   if (!version) return "`claude --version` gave no version";
   return compareVersions(version, MIN_CLAUDE) < 0 ? `Claude Code ${version} is too old: it needs ${MIN_CLAUDE} (claude update)` : null;
-}
-
-/**
- * An empty directory outside every project, always the same one because Claude Code files its
- * sessions by directory. The adapter reads the settings of the session's directory by itself,
- * whatever `settingSources` says, so that must never be the repository.
- */
-function sessionDir(): string {
-  const base = process.env.XDG_CACHE_HOME;
-  const dir = path.join(base && path.isAbsolute(base) ? base : path.join(os.homedir(), ".cache"), "levi", "acp-session");
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  return dir;
 }
 
 /** The same limits as claudeCodeArgs(), as Agent SDK options. The adapter applies them over its own defaults. */

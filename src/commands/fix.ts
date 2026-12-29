@@ -327,8 +327,8 @@ async function fixOne(
     try {
       run = await backend.run({
         role: "fix",
-        // Every backend but Codex edits through levi's edit_file.
-        system: fixSystem(backend.name !== "codex" && backend.name !== "cursor", separateTests),
+        // Every backend but Cursor edits through levi's edit_file.
+        system: fixSystem(backend.name !== "cursor", separateTests),
         prompt: fixPrompt(f, env.context, feedback),
         ctx,
         stateRoot: env.stateRoot,

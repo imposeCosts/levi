@@ -261,7 +261,7 @@ export async function adaptCode(
     try {
       ({ text, backend: wrote } = await backend.run({
         role: "upgrade",
-        system: upgradeSystem(backend.name !== "codex" && backend.name !== "cursor"),
+        system: upgradeSystem(backend.name !== "cursor"),
         prompt: upgradePrompt(what, bumpDiff.slice(0, 8000), failure, feedback),
         ctx,
         stateRoot: state.root,

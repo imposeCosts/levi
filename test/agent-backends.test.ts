@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentTask } from "../src/agents/backend.js";
 import { getBackend, selectBackend, setTestBackend } from "../src/agents/backend.js";
+import { deleteCodexSession } from "../src/agents/codex.js";
 import { mcpServerCommand, writeMcpConfig } from "../src/agents/mcp-config.js";
 import { Config, DepPolicy } from "../src/config/schema.js";
 import type { Role } from "../src/tools/registry.js";
@@ -59,11 +60,25 @@ describe("MCP server command", () => {
 describe("choosing a backend", () => {
   it("says which programs are missing", async () => {
     const cfg = Config.parse({});
-    for (const [name, bin] of [["claude-code", "claude"], ["codex", "codex"], ["cursor", "cursor-agent"], ["opencode", "opencode"]] as const) {
+    for (const [name, bin] of [["claude-code", "claude"], ["codex", "codex"], ["cursor", "cursor-agent"], ["opencode", "opencode"], ["grok", "grok"]] as const) {
       expect(await (await getBackend(name)).unavailable(cfg)).toBe(`\`${bin}\` not on PATH`);
-      programs.set(bin, () => "");
+      programs.set(bin, () => `${bin} 1.0.118`);
       expect(await (await getBackend(name)).unavailable(cfg)).toBeNull();
     }
+  });
+
+  it("does not use a Codex or Grok whose limits were not checked", async () => {
+    const why = async (name: "codex" | "grok", version: string) => {
+      programs.set(name, () => version);
+      return (await getBackend(name)).unavailable(Config.parse({}));
+    };
+    expect(await why("codex", "codex-cli 0.177.9")).toContain("too old: levi needs 0.178.0");
+    expect(await why("codex", "codex-cli 0.178.0")).toBeNull();
+    expect(await why("codex", "")).toContain("gave no version");
+    expect(await why("grok", "grok 1.0.117 (abc)")).toContain("too old");
+    expect(await why("grok", "grok 1.4.0 (abc)")).toBeNull();
+    expect(await why("grok", "grok 2.0.0")).toContain("not supported yet");
+    expect(await why("grok", "?")).toContain("gave no version");
   });
 
   it("takes the first available one, or the override", async () => {
@@ -153,29 +168,110 @@ describe("Claude Code", () => {
 });
 
 describe("Codex", () => {
-  it("shows it only files git does not ignore, and reads its last message", async () => {
-    let seen: { env: boolean; code: boolean } | undefined;
-    programs.set("codex", (args) => {
-      const cd = args[args.indexOf("--cd") + 1]!;
-      seen = { env: existsSync(path.join(cd, ".env")), code: existsSync(path.join(cd, "src/a.js")) };
-      writeFileSync(args[args.indexOf("--output-last-message") + 1]!, "done");
-      return "";
-    });
-    const r = await (await getBackend("codex")).run(task("verify", {}, Config.parse({ backends: { codex: { model: "gpt" } } })));
+  const codex = (exec: (args: string[], o: { input?: string }) => ReturnType<NonNullable<ReturnType<typeof programs.get>>>, servers: unknown = [{ name: "github" }, { name: "levi" }]) =>
+    programs.set("codex", (args, o) => (args[0] === "mcp" ? (typeof servers === "string" ? servers : JSON.stringify(servers)) : exec(args, o)));
+  const flags = () => {
+    const { args } = ran.find((x) => x.cmd === "codex" && x.args[0] === "exec")!;
+    return { args, set: args.filter((_, i) => args[i - 1] === "-c") };
+  };
+
+  it("gets none of its own tools, not the user's MCP servers, and an empty directory", async () => {
+    codex(() =>
+      jsonl(
+        "banner",
+        "{broken",
+        { type: "item.completed", item: { type: "reasoning", text: "hmm" } },
+        { type: "item.completed", item: { type: "agent_message", text: "let me look" } },
+        { type: "item.started", item: { type: "mcp_tool_call", server: "levi", tool: "read_file", arguments: { path: "a" } } },
+        { type: "item.completed", item: { type: "agent_message", text: "done" } },
+        { type: "turn.completed", usage: { input_tokens: 100, cached_input_tokens: 40, output_tokens: 7 } },
+      ),
+    );
+    const r = await (await getBackend("codex")).run(task("fix", {}, Config.parse({ backends: { codex: { model: "gpt" } } })));
     expect(r).toMatchObject({ text: "done", backend: "codex" });
-    expect(seen).toEqual({ env: false, code: true });
-    const { args } = ran.find((x) => x.cmd === "codex")!;
+    const { args, set } = flags();
+    // Read-only for the fixer too: it edits through levi's tools.
     expect(args[args.indexOf("--sandbox") + 1]).toBe("read-only");
-    expect(args).toContain("gpt");
-    expect(args.at(-1)).toMatch(/^SYSTEM[\s\S]*---\n\nPROMPT$/);
+    expect(args).toEqual(expect.arrayContaining(["--ephemeral", "gpt"]));
+    const cd = args[args.indexOf("--cd") + 1]!;
+    expect(cd.startsWith(root)).toBe(false);
+    expect(readdirSync(cd)).toEqual([]);
+    for (const f of ["shell_tool", "unified_exec", "view_image", "multi_agent", "plugins", "hooks", "apps"]) expect(set).toContain(`features.${f}=false`);
+    expect(set).toEqual(expect.arrayContaining(['approval_policy="never"', 'web_search="disabled"', "mcp_servers.github.enabled=false", "mcp_servers.levi.enabled=true", 'mcp_servers.levi.default_tools_approval_mode="approve"']));
+    expect(set.find((x) => x.startsWith("mcp_servers.levi.args="))).toContain('"--role","fix","--root"');
+    expect(ran.find((x) => x.args[0] === "exec")!.opts.input).toMatch(/^SYSTEM[\s\S]*---\n\nPROMPT$/);
+    expect(events("agent.usage")[0]).toMatchObject({ input_tokens: 60, cache_read_tokens: 40, output_tokens: 7 });
+    expect(events("agent.tool_use")[0]).toMatchObject({ tool: "levi: read_file", input: { path: "a" } });
+    expect(events("agent.thinking")).toHaveLength(1);
   });
 
-  it("lets the fixer write in the worktree and reports failures", async () => {
-    programs.set("codex", () => ({ exitCode: 2, stdout: "boom" }));
-    await expect((await getBackend("codex")).run(task("fix"))).rejects.toThrow("codex exec failed (exit 2): boom");
-    const { args } = ran.find((x) => x.cmd === "codex")!;
-    expect(args[args.indexOf("--sandbox") + 1]).toBe("workspace-write");
-    expect(args[args.indexOf("--cd") + 1]).toBe(root);
+  it("does not start when it cannot switch off the user's MCP servers", async () => {
+    const b = await getBackend("codex");
+    for (const servers of ["no such command", { a: 1 }, [{ name: "a.b" }], [{}, { name: "x y" }]]) {
+      codex(() => "", servers);
+      await expect(b.run(task())).rejects.toThrow("codex is not available");
+    }
+    expect(ran.some((x) => x.args[0] === "exec")).toBe(false);
+  });
+
+  it("reports failures", async () => {
+    const b = await getBackend("codex");
+    codex(() => ({ exitCode: 2, stderr: "boom" }));
+    await expect(b.run(task())).rejects.toThrow("codex exec failed (exit 2): boom");
+    codex(() => ({ exitCode: 1, stdout: jsonl({ type: "turn.failed", error: { message: "quota exceeded" } }) }));
+    await expect(b.run(task())).rejects.toThrow("codex exec failed: quota exceeded");
+    codex(() => jsonl({ type: "turn.failed" }));
+    await expect(b.run(task())).rejects.toThrow("unknown error");
+  });
+
+  it("deletes only a session of its own, by its id", async () => {
+    codex(() => "");
+    await deleteCodexSession("--all", root);
+    expect(ran).toHaveLength(0);
+    await deleteCodexSession("01a2c150-b5cf-76c3-b726-2d37986da567", root);
+    expect(ran[0]!.args).toEqual(["delete", "--force", "01a2c150-b5cf-76c3-b726-2d37986da567"]);
+  });
+});
+
+describe("Grok", () => {
+  const answer = { result: "the answer", is_error: false, num_turns: 3, total_cost_usd: 0.2, usage: { input_tokens: 60, cache_read_input_tokens: 40, output_tokens: 7 } };
+
+  it("gets a home without the user's settings, none of its own tools, and only levi's server", async () => {
+    let seen: Record<string, string> = {};
+    let dir = "";
+    programs.set("grok", (args, o) => {
+      dir = o.env!.HOME!;
+      const text = (f: string) => readFileSync(f, "utf8");
+      seen = { config: text(path.join(o.env!.GROK_HOME!, "config.toml")), claude: text(path.join(dir, ".claude", "settings.json")), profile: text(args[args.indexOf("--agent") + 1]!), prompt: text(args[args.indexOf("--prompt-file") + 1]!) };
+      return JSON.stringify(answer);
+    });
+    const r = await (await getBackend("grok")).run(task("fix", {}, Config.parse({ backends: { grok: { model: "m", passEnv: ["MY_TOKEN"] } } })));
+    expect(r).toMatchObject({ text: "the answer", backend: "grok" });
+    const { args, opts } = ran.find((x) => x.cmd === "grok")!;
+    expect(dir).not.toBe(home);
+    expect(existsSync(dir)).toBe(false); // gone again
+    expect(opts.env).toMatchObject({ GROK_AUTH_PATH: path.join(home, ".grok", "auth.json"), GROK_CLAUDE_MCPS_ENABLED: "0", GROK_CURSOR_HOOKS_ENABLED: "0", GROK_TELEMETRY_TRACE_UPLOAD: "0" });
+    expect(opts.keepEnv).toEqual(["XAI_API_KEY", "MY_TOKEN"]);
+    expect(opts.cwd!.startsWith(root)).toBe(false);
+    expect(seen.profile).toContain("\ntools: search_tool, use_tool\n");
+    expect(JSON.parse(seen.claude!)).toEqual({ permissions: { defaultMode: "dontAsk" } });
+    expect(seen.config!.match(/^\[.*\]$/gm)).toEqual(["[mcp_servers.levi]"]);
+    expect(seen.config).toContain('"--role","fix"');
+    expect(seen.prompt).toMatch(/^SYSTEM[\s\S]*---\n\nPROMPT$/);
+    expect(args.join(" ")).toContain("--deny Bash --deny Edit --deny Read(**) --deny WebFetch --deny WebSearch --allow MCPTool(levi__*) --permission-mode dontAsk");
+    expect(args).toContain("m");
+    expect(events("agent.usage")[0]).toMatchObject({ turns: 3, input_tokens: 60, cache_read_tokens: 40, output_tokens: 7, cost_usd: 0.2 });
+  });
+
+  it("reports failures, and cleans up after them", async () => {
+    const b = await getBackend("grok");
+    programs.set("grok", () => ({ exitCode: 1, stderr: "not logged in" }));
+    await expect(b.run(task())).rejects.toThrow("grok failed (exit 1): not logged in");
+    programs.set("grok", () => JSON.stringify({ is_error: true, result: "quota" }));
+    await expect(b.run(task())).rejects.toThrow("quota");
+    programs.set("grok", () => JSON.stringify({ result: "You've hit your 5-hour limit · resets 5:40pm" }));
+    await expect(b.run(task())).rejects.toThrow("5-hour limit");
+    expect(readdirSync(path.join(root, ".levi", ".work")).filter((f) => f.startsWith("grok-"))).toEqual([]);
   });
 });
 

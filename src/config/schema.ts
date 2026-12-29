@@ -9,7 +9,7 @@ export type Severity = z.infer<typeof Severity>;
 export const SEVERITY_ORDER: Severity[] = ["critical", "high", "medium", "low", "info"];
 export const severityRank = (s: Severity) => SEVERITY_ORDER.length - SEVERITY_ORDER.indexOf(s);
 
-export const BackendName = z.enum(["claude-code", "codex", "opencode", "cursor", "anthropic-api", "ollama"]);
+export const BackendName = z.enum(["claude-code", "codex", "opencode", "cursor", "grok", "anthropic-api", "ollama"]);
 export type BackendName = z.infer<typeof BackendName>;
 
 export const EcosystemId = z.enum([
@@ -51,11 +51,11 @@ export const Config = z.object({
   backends: z.object({
     /**
      * How levi talks to an agent's program. acp: the Agent Client Protocol, with its command line
-     * as the backup when that cannot start; cli: only the command line. Codex and Cursor always use cli.
+     * as the backup when that cannot start; cli: only the command line. Cursor always uses cli.
      */
     transport: z.enum(["acp", "cli"]).default("acp"),
     /** Tried in order; the first one that is installed/configured is used. */
-    // cursor is left out until chosen (-b cursor, or add it here): see the README.
+    // cursor and grok are left out until chosen (-b cursor, or add them here): see the README.
     order: z.array(BackendName).default(["claude-code", "codex", "anthropic-api", "ollama", "opencode"]),
     anthropic: z
       .object({
@@ -82,6 +82,10 @@ export const Config = z.object({
       .prefault({}),
     /** `cursor-agent -p`; uses your Cursor login or CURSOR_API_KEY. */
     cursor: z
+      .object({ model: z.string().optional(), lightModel: z.string().optional(), passEnv: z.array(z.string()).default([]) })
+      .prefault({}),
+    /** `grok` (Grok Build); uses your Grok login or XAI_API_KEY. */
+    grok: z
       .object({ model: z.string().optional(), lightModel: z.string().optional(), passEnv: z.array(z.string()).default([]) })
       .prefault({}),
     ollama: z

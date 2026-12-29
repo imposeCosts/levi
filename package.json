@@ -37,6 +37,7 @@
   },
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.119.0",
+    "@agentclientprotocol/codex-acp": "2.16.1",
     "@agentclientprotocol/sdk": "2.15.0",
     "@anthropic-ai/sdk": "^1.21.0",
     "@inquirer/prompts": "^10.0.0",

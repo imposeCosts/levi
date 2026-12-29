@@ -15,7 +15,7 @@ A local security agent for one repository at a time. It:
 - leaves a security context for people and coding agents (`.levi/SECURITY_CONTEXT.md`, an `AGENTS.md` / `CLAUDE.md` section, an SBOM);
 - handles legacy code: baselines, end-of-life runtimes and frameworks, gated upgrades (`levi upgrade`), monorepos.
 
-**Bring your own agent for local work.** levi ships no model of its own: the work runs through whichever agents you already have — **Claude Code**, **Codex**, **opencode**, **Cursor**, the **Anthropic API**, or a local **Ollama** model. levi picks one per task and `levi doctor` shows the choice; [Choosing a backend](#choosing-a-backend) explains the tiers, the fallbacks and where each one sends your code.
+**Bring your own agent for local work.** levi ships no model of its own: the work runs through whichever agents you already have — **Claude Code**, **Codex**, **opencode**, **Cursor**, **Grok**, the **Anthropic API**, or a local **Ollama** model. levi picks one per task and `levi doctor` shows the choice; [Choosing a backend](#choosing-a-backend) explains the tiers, the fallbacks and where each one sends your code.
 
 ```
 secure = init ──► scan + verify ──► deps gate ──► CI/CD + earlier reports ──► plan agent ──► plan for you to review
@@ -110,6 +110,7 @@ Pick one or more (see [Choosing a backend](#choosing-a-backend)):
 | Claude Code | `curl -fsSL https://claude.ai/install.sh \| bash` or `npm i -g @anthropic-ai/claude-code` | same | run `claude` once and log in |
 | Codex | `npm i -g @openai/codex` | same | run `codex` once and log in |
 | opencode | `curl -fsSL https://opencode.ai/install \| bash` or `brew install sst/tap/opencode` | `curl -fsSL https://opencode.ai/install \| bash` | `opencode auth login` for your provider, then set `backends.opencode.model` (e.g. `anthropic/claude-opus-5-5`, `ollama/qwen3.8:27b`) |
+| Grok | `npm i -g @xai-official/grok` | same | `grok login` (or `XAI_API_KEY`) |
 | Cursor | `curl https://cursor.com/install -fsS \| bash` | same | `cursor-agent login` (or `CURSOR_API_KEY`) |
 | Anthropic API | `brew install anthropics/tap/ant` | see the [ant CLI quickstart](https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart) | `ant auth login` (or set `ANTHROPIC_API_KEY`) |
 | Ollama | `brew install ollama` | `curl -fsSL https://ollama.com/install.sh \| sh` | `ollama pull qwen3-coder` |
@@ -125,7 +126,7 @@ Keys are read from the environment only. They are never written to `.levi/`, nev
 - anything ending in `_KEY`, `_TOKEN`, `_SECRET`, `_PASSWORD`, `_PASSPHRASE` or `_CREDENTIALS`;
 - AWS profile and credential-file variables, npm auth config, and `SSH_AUTH_SOCK` (kept only for `git push`).
 
-An agent CLI keeps its own login variables (`ANTHROPIC_*`/`CLAUDE_*`, `OPENAI_*`/`CODEX_*`, `OPENCODE_*`, `CURSOR_*`).
+An agent CLI keeps its own login variables (`ANTHROPIC_*`/`CLAUDE_*`, `OPENAI_*`/`CODEX_*`, `OPENCODE_*`, `CURSOR_*`, `XAI_API_KEY` for Grok).
 
 If opencode reads a provider key from the environment (for example `OPENROUTER_API_KEY`) instead of `opencode auth login`, list it in `backends.opencode.passEnv` in your own `~/.config/levi/config.yaml`. When your opencode settings name such a variable for the chosen model (`{env:NAME}`) and levi would withhold it, `levi doctor` shows opencode as not ready and prints the line to add; levi reads those settings for the names only.
 
@@ -179,7 +180,7 @@ levi secure --auto --budget 5 --max-minutes 60   # all of it without a question,
 
 `--apply` asks once, then works through the plan on one worktree and branch. Your checkout is not touched, and nothing is pushed unless you pass `--pr` or `--auto`, or set `output.draftPr: true`.
 
-**It costs agent tokens without a limit** unless you add `--budget <usd>` and `--max-minutes <n>`. A budget only works with agents that report a cost, which the Anthropic API, Codex and Ollama do not: use `--max-minutes` for those.
+**It costs agent tokens without a limit** unless you add `--budget <usd>` and `--max-minutes <n>`. A budget only works with agents that report a cost, which the Anthropic API, Codex and Ollama do not, and Grok only sometimes: use `--max-minutes` for those.
 
 `--auto` works with every command: levi asks nothing, and `secure`, `fix`, `deps`, `upgrade` and `dependabot` also **push their branch and open a draft pull request**, unless you add `--no-pr`. It skips no check.
 
@@ -267,10 +268,11 @@ levi picks an agent per task: your strongest one for fixes, reviews, the threat 
 | `codex` | OpenAI's API | your ChatGPT plan, or the key that CLI uses |
 | `opencode` | the provider of the model you pick; nowhere with an `ollama/…` model | that provider |
 | `cursor` | Cursor's servers | your Cursor account |
+| `grok` | xAI's API | your Grok plan, or your xAI key |
 | `anthropic-api` | Anthropic's API | per token, on your Console organisation |
 | `ollama` | stays on the machine | free (your hardware) |
 
-`-b <name>` forces one backend for a single command, and `agents: { roles: { verify: ollama, fix: codex } }` in your own config pins a role. Cursor is used only when you choose it with `-b cursor` or add it to `backends.order`.
+`-b <name>` forces one backend for a single command, and `agents: { roles: { verify: ollama, fix: codex } }` in your own config pins a role. Cursor and Grok are used only when you choose them with `-b cursor` or `-b grok`, or add them to `backends.order`. The Cursor desktop app is now called Grok Build; `cursor` here is still `cursor-agent`, and `grok` is the new tool ([details](docs/backends.md#grok)).
 
 The safety properties are the same on every backend: deterministic gates decide, and agents only propose. A weaker model just gets more patches rejected.
 
@@ -381,11 +383,11 @@ levi reads untrusted code, scanner output, package metadata and READMEs, and pas
 
 ### Agent sandbox
 
-Claude Code, Codex, Cursor and opencode are programs with access to your whole account, even when levi asks them only to read. With [bubblewrap](https://github.com/containers/bubblewrap) installed (`apt install bubblewrap`), levi starts them in a sandbox that contains:
+Claude Code, Codex, Cursor, Grok and opencode are programs with access to your whole account, even when levi asks them only to read. With [bubblewrap](https://github.com/containers/bubblewrap) installed (`apt install bubblewrap`), levi starts them in a sandbox that contains:
 
 - the operating system and the agent's own program, read-only;
-- the agent's own settings and login (`~/.claude`, `~/.codex`, `~/.cursor`, opencode's directories), writable, because it renews its login there;
-- the working directory: empty for Claude Code and opencode, which reach the project only through levi's tools, read-only for Codex and Cursor, and writable for their `fix` role.
+- the agent's own settings and login (`~/.claude`, `~/.codex`, `~/.cursor`, `~/.grok`, opencode's directories), writable, because it renews its login there;
+- the working directory: empty for Claude Code, Codex, Grok and opencode, which reach the project only through levi's tools, read-only for Cursor, and writable for its `fix` role.
 
 The rest of your home directory (`~/.ssh`, `~/.aws`, other projects) and sockets such as Docker's are not there. levi's own tools run outside, behind one socket.
 
@@ -413,9 +415,9 @@ Ignored files are where local secrets live (`.env`, `*.local`, credentials, note
 | stack detection (`init`), threat-model prompt | built from tracked and untracked-but-not-ignored files only (`git ls-files -co --exclude-standard`) |
 | scanners | gitleaks, trivy and cryptogrep get a copy without ignored files; opengrep, semgrep and osv-scanner read `.gitignore` themselves; levi's own checks list files with git. Findings in ignored files are also dropped before the ledger, so their snippets never reach a prompt or report. The exception is `scan --history`: a file that was once committed is reported by path and commit, without its content, even if it is ignored now. `scanners.respectGitignore: false` keeps them (your ledger only; agents still can't open the files) |
 | `fix` / `deps` worktrees | checked out from `HEAD`, so ignored files are not there at all |
-| Claude Code backend | no built-in tools (`--tools ""`): levi's tools are the only way in |
+| Claude Code, Codex, Grok and opencode backends | their own tools for files and commands are switched off: levi's tools are the only way in |
 | Anthropic API / Ollama backends | only levi's tools exist |
-| Codex backend | read-only roles run in a copy with only non-ignored regular files (no symlinks). Codex's own sandbox still allows reading outside that copy; levi's agent sandbox does not. Without it (macOS, no bubblewrap) this is not a hard wall |
+| Cursor backend | read-only roles run in a copy with only non-ignored regular files (no symlinks). Its own tools could still read outside that copy; levi's agent sandbox does not let them. Without it (macOS, no bubblewrap) this is not a hard wall |
 
 **Dependency folders nobody ignored.** Untracked files in `node_modules`, `bower_components`, `.venv`, `venv`, `__pycache__`, `.tox`, `.terraform` and `.next` count as ignored for listing and scanning, at any depth (`apps/web/node_modules` too). `levi init` names the folders that are missing from `.gitignore`; at a terminal, unless in auto mode, it offers to add them. Files you committed there are part of the repo: only the code scanner skips them, through `scanners.exclude`.
 
@@ -426,7 +428,7 @@ In a folder that is not a repository but holds some (`~/projects`), each reposit
 The ones to know before you rely on levi:
 
 - **A scan without findings is not proof that the code is sound.** Agents that read your code miss bugs, and two runs can find different ones. This part was tested with stand-in agents only, not yet with a real model.
-- **Claude Code is the best-tested backend.** Codex support is written from its documentation and was not tested against an installed `codex`; Cursor is experimental and was not checked in a signed-in run.
+- **Claude Code is the best-tested backend.** Codex and Grok were tested with the real programs but a scripted model, not yet with a login; Cursor is experimental and was not checked in a signed-in run.
 - **The agent sandbox needs Linux and bubblewrap.** macOS has none yet. The network stays open inside it, so an agent can still send away what it is shown.
 - **The supply-chain agents** were tried on small test sets written for levi. Real attacks are better hidden.
 - **CI/CD rules** are line-based pattern checks and miss indirect cases. zizmor is the deeper option for GitHub Actions.

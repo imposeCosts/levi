@@ -18,6 +18,7 @@ allowBuilds:
   esbuild: false
 
 # The Claude adapter's SDK brings a copy of Claude Code per platform (over 200 MB each).
-# levi uses the `claude` you installed.
+# levi uses the `claude` you installed. The same for the Codex adapter and `codex`.
 ignoredOptionalDependencies:
   - "@anthropic-ai/claude-agent-sdk-*"
+  - "@openai/codex-*"

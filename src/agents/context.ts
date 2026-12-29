@@ -21,7 +21,7 @@ import { type RunInfo, runContext } from "./prompts.js";
  */
 
 /** Backends whose own read/search tools stay on: levi serves them only the tools they lack. */
-const OWN_TOOLS: BackendName[] = ["codex", "cursor"];
+const OWN_TOOLS: BackendName[] = ["cursor"];
 
 export function safe(s: string, max = 40): string {
   return s

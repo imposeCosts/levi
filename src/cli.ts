@@ -518,7 +518,7 @@ program
 
 program
   .command("mcp")
-  .description("run the levi MCP server for one agent role (used by the claude-code, codex, opencode and cursor backends)")
+  .description("run the levi MCP server for one agent role (used by the claude-code, codex, opencode, cursor and grok backends)")
   .addOption(new Option("--role <role>").choices(Role.options).makeOptionMandatory())
   .option("--root <dir>", "directory the agent works in", process.cwd())
   .option("--state <dir>", "repo holding .levi/ (defaults to --root)")
