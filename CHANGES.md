@@ -10,7 +10,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 - `agents.routing: on | off` switches it. Your own setting wins over a project's.
 - `levi doctor --routing`: which model solved how many fixes in this project, what stopped it and what an attempt cost. The record is `.levi/private/routing.jsonl`, on your machine only, without code, paths or finding text.
 - Three eval cases (passport, showdown, Twitter-Post-Fetcher), and `pnpm eval --routing on|off` to compare.
-- Being tried, off by default: `backends.transport: acp` in your own config runs Claude Code over the Agent Client Protocol instead of its command line. It needs `claude` 2.1.327 or newer and has not been tried with a real model yet ([docs/backends.md](docs/backends.md)).
+- Being tried, off by default: `backends.transport: acp` in your own config runs Claude Code over the Agent Client Protocol instead of its command line. It needs `claude` 2.1.327 or newer and has not been compared with the command line on real fixes yet ([docs/backends.md](docs/backends.md)).
 
 ### Changed
 

@@ -64,6 +64,20 @@ describe("Claude Code over ACP", () => {
     expect(runUsage().cost_usd).toBe(0.5);
   });
 
+  it("asks for the configured model, not that of the user's settings, also when it continues a session", async () => {
+    write(home, { ".claude/settings.json": JSON.stringify({ model: "default" }) });
+    const session: { id?: string } = {};
+    await run({ session });
+    const first = session.id;
+    writeFileSync(record, "");
+    await run({ session, resumePrompt: "MORE" });
+    expect(session.id).toBe(first);
+    expect(seen().find((x) => x.argv).argv.join(" ")).toContain(`--resume`);
+    expect(requests("set_model").at(-1)).toMatchObject({ model: "sonnet" });
+    const order = seen().map((x) => (x.got?.request?.subtype === "set_model" ? "model" : x.got?.type === "user" ? "prompt" : "")).filter(Boolean);
+    expect(order.at(-1)).toBe("prompt");
+  });
+
   it("gives the notice of a spent limit to the router", async () => {
     writeFileSync(`${record}.reply`, JSON.stringify({ result: "You've hit your 5-hour limit · resets 5:40pm", is_error: true }));
     await expect(run()).rejects.toThrow("You've hit your 5-hour limit · resets 5:40pm");

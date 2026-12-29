@@ -84,6 +84,8 @@ export async function runClaudeAcp(task: AgentTask): Promise<AgentResult> {
       // The adapter starts in "auto", where a classifier may approve what is not on the allow-list.
       // In "default" that becomes a permission request, which levi refuses.
       mode: "default",
+      // Also in `meta`, but a continued session goes back to the model of the user's own settings.
+      model,
       title: `levi ${task.role}`,
       meta: claudeMeta({ system: task.system, tools: claudeTools(task), maxTurns, model }),
       timeoutMs,
