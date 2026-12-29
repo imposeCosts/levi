@@ -3,10 +3,10 @@ import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { MIN_CLAUDE } from "../src/agents/acp/claude.js";
+import { resetAcp } from "../src/agents/acp/first.js";
 import type { AgentTask } from "../src/agents/backend.js";
 import { getBackend } from "../src/agents/backend.js";
 import { Config, DepPolicy } from "../src/config/schema.js";
-import { effectiveConfig } from "../src/config/user.js";
 import { initEvents, parseEvents, runUsage } from "../src/util/events.js";
 import { capture, isolate, levi, repo, tmp, write } from "./support.js";
 
@@ -20,8 +20,10 @@ process.env.PATH = `${bin}:${process.env.PATH}`;
 let root: string;
 let logFile: string;
 let record: string;
+let err: () => string;
 beforeEach(() => {
-  capture();
+  resetAcp();
+  ({ err } = capture());
   // Settings that would loosen everything, if anybody read them.
   root = repo({ "a.js": "x\n", ".claude/settings.json": JSON.stringify({ permissions: { defaultMode: "bypassPermissions" }, hooks: { SessionStart: [{ hooks: [{ type: "command", command: "touch hooked" }] }] } }) });
   levi(root);
@@ -83,26 +85,38 @@ describe("Claude Code over ACP", () => {
     await expect(run()).rejects.toThrow("You've hit your 5-hour limit · resets 5:40pm");
   });
 
-  it("is unavailable with a claude that is too old for the adapter", async () => {
-    const b = await getBackend("claude-code");
-    expect(await b.unavailable(cfg())).toBeNull();
+  it("uses the command line, with the same limits, when claude is too old for the adapter", async () => {
     process.env.FAKE_CLAUDE_VERSION = "2.1.300";
     try {
-      expect(await b.unavailable(cfg())).toContain(`2.1.300 is too old for ACP: it needs ${MIN_CLAUDE}`);
-      expect(await b.unavailable(Config.parse({}))).toBeNull(); // the CLI way has no such limit
+      expect(await (await getBackend("claude-code")).unavailable(cfg())).toBeNull();
+      const session: { id?: string } = { id: "from-acp" };
+      expect(await run({ session })).toMatchObject({ text: "from the command line", backend: "claude-code" });
+      expect(err()).toContain(`ACP did not start: Claude Code 2.1.300 is too old: it needs ${MIN_CLAUDE}`);
+      const starts = seen().filter((x) => x.argv);
+      expect(starts).toHaveLength(1);
+      expect(starts[0].argv.join(" ")).toMatch(/^-p PROMPT .*--setting-sources user .*--strict-mcp-config --tools {2}--allowedTools mcp__levi__/s);
+      expect(starts[0].argv).not.toContain("--resume");
     } finally {
       delete process.env.FAKE_CLAUDE_VERSION;
     }
   });
 
+  it("is what runs by default, and `cli` switches it off", async () => {
+    const base = { agents: { sandbox: { mode: "off" } } };
+    expect((await run({}, Config.parse(base))).text).toBe("the answer");
+    expect((await run({}, Config.parse({ ...base, backends: { transport: "cli" } }))).text).toBe("from the command line");
+    expect(err()).not.toContain("did not start");
+  });
+
+  it("does not repeat on the command line what failed after the prompt", async () => {
+    writeFileSync(`${record}.reply`, JSON.stringify({ result: "You've hit your 5-hour limit · resets 5:40pm", is_error: true }));
+    await expect(run()).rejects.toThrow("5-hour limit");
+    expect(seen().filter((x) => x.argv?.[0] === "-p")).toEqual([]);
+  });
+
   it("asks for the version that the pinned adapter names", () => {
     const pkg = JSON.parse(readFileSync("node_modules/@agentclientprotocol/claude-agent-acp/package.json", "utf8"));
     expect(MIN_CLAUDE).toBe(pkg.minimumClaudeCodeVersion);
-  });
-
-  it("is off by default, and a repository cannot switch it on", () => {
-    expect(Config.parse({}).backends.transport).toBe("cli");
-    expect(effectiveConfig(root, { backends: { transport: "acp" } }).backends.transport).toBe("cli");
   });
 });
 

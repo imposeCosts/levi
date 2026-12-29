@@ -112,14 +112,16 @@ levi fix -b claude-code         # or leave -b out: claude-code is first in backe
 
 For each agent step, levi runs `claude -p` with a role-specific system prompt, `--tools ""` (no built-in Read, Grep, Edit or Bash), `--strict-mcp-config` pointing at `levi mcp --role <role> --all`, an allow-list of that role's tools, and `--max-turns`. Every file the agent touches goes through levi's tools, which honour `.gitignore`. Set `backends.claudeCode.model` to pin a model.
 
-**Over ACP (being tried).** levi can also talk to Claude Code and opencode over the [Agent Client Protocol](https://agentclientprotocol.com): to opencode directly (`opencode acp`), to Claude Code through the pinned adapter `@agentclientprotocol/claude-agent-acp`, which starts your own `claude` (2.1.327 or newer). In your own config, `~/.config/levi/config.yaml`:
+**ACP first, the command line as backup.** levi talks to Claude Code and opencode over the [Agent Client Protocol](https://agentclientprotocol.com): to opencode directly (`opencode acp`), to Claude Code through the pinned adapter `@agentclientprotocol/claude-agent-acp`, which starts your own `claude` (2.1.327 or newer). When ACP cannot start, for example because the program is too old, levi says so and uses the command line described above for the rest of the run. Once the agent has been given its task, a failure is not repeated that way: it may have changed files already, so it is treated like any other failure of an agent (see the top of this page).
+
+The limits are the same both ways: no built-in tools, only levi's MCP server, none of the project's settings, the same sandbox. Over ACP levi also refuses every permission request and offers the agent no file access or terminal. Codex and Cursor always use their command line. With opencode, levi deletes its session afterwards, and the number of turns is not reported. To use only the command line, in `~/.config/levi/config.yaml`:
 
 ```yaml
 backends:
-  transport: acp      # default: cli
+  transport: cli      # default: acp
 ```
 
-The limits are the same: no built-in tools, only levi's MCP server, none of the project's settings, the same sandbox. levi also refuses every permission request and offers the agent no file access or terminal. Codex and Cursor ignore the setting and keep using their command line. With opencode, levi deletes its session afterwards, and the number of turns is not reported. A repository cannot switch it on without your approval. See [Limitations](limitations.md#agents-backends-and-fixes).
+See [Limitations](limitations.md#agents-backends-and-fixes).
 
 **2. levi calls the Claude API directly.** No Claude Code needed:
 

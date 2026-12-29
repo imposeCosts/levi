@@ -25,6 +25,8 @@ export interface AcpTask {
   /** levi's MCP server, unless the agent gets it another way. */
   mcp?: McpCommand;
   prompt: string;
+  /** Called right before the prompt is sent: until then nothing has happened that cannot be tried another way. */
+  onPrompt?: () => void;
   /** Continue this session, with a shorter prompt. Starts a new one when that fails. */
   resume?: { id: string; prompt: string };
   /** Extra settings for the session, in the agent's own terms. */
@@ -108,6 +110,7 @@ export async function runAcp(t: AcpTask): Promise<AcpResult> {
       discard = !!t.discard && canDelete;
     }));
     listening = true;
+    t.onPrompt?.();
     const answer = agent.request(methods.agent.session.prompt, { sessionId: id, prompt: [{ type: "text", text: resumed ? t.resume!.prompt : t.prompt }] });
     const r = await within(t.timeoutMs, `${t.name} timed out`, answer, async () => {
       // Ask it to stop first, so that it can save its session and end its own programs.

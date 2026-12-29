@@ -10,7 +10,7 @@ import { runAcp } from "./client.js";
  * `opencode acp`, with the same inline config as `opencode run`. It serves the session in its own
  * process, so that config applies and the user's background service is not involved.
  */
-export async function runOpencodeAcp(task: AgentTask): Promise<AgentResult> {
+export async function runOpencodeAcp(task: AgentTask, onPrompt?: () => void): Promise<AgentResult> {
   const { cfg, root } = task.ctx;
   const oc = cfg.backends.opencode;
   const box = await openAgentBox(cfg, "opencode", mcpServerCommand(task.role, root, task.stateRoot, { all: true, maxTurns: oc.maxSteps }));
@@ -31,7 +31,7 @@ export async function runOpencodeAcp(task: AgentTask): Promise<AgentResult> {
       { cwd: root, access: "hidden" },
     );
     // levi's MCP server is in the config, where the policies name it.
-    const r = await runAcp({ name: "opencode", proc, cwd: root, prompt: task.prompt, mode: "levi", model: oc.model, discard: true, timeoutMs });
+    const r = await runAcp({ name: "opencode", proc, cwd: root, prompt: task.prompt, onPrompt, mode: "levi", model: oc.model, discard: true, timeoutMs });
     return { text: r.text, backend: "opencode" };
   } catch (e) {
     const why = (e as Error).message;

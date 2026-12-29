@@ -96,7 +96,6 @@ export const SINKS: Sink[] = [
   { key: "fix.worktreeDir", does: "creates git worktrees in this directory", risky: (v, root) => typeof v === "string" && outside(root, v) },
   { key: "agents.sandbox.mode", does: "decides whether agents run in a sandbox", risky: (v) => v !== "require" && v !== "auto" },
   { key: "agents.sandbox.allowRead", does: "lets sandboxed agents read these paths", risky: (v) => Array.isArray(v) && v.length > 0 },
-  { key: "backends.transport", does: "talks to agents over a protocol that is still being tried", risky: (v) => v !== "cli" },
   { key: "backends.ollama.host", does: "sends your code to this Ollama host", risky: (v) => typeof v === "string" && !LOCAL_HOST.test(v) },
   { key: "backends.opencode.passEnv", does: "passes these environment variables (possibly secrets) to opencode", risky: (v) => Array.isArray(v) && v.length > 0 },
   { key: "backends.cursor.passEnv", does: "passes these environment variables (possibly secrets) to Cursor", risky: (v) => Array.isArray(v) && v.length > 0 },

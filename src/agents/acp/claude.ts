@@ -16,10 +16,10 @@ export const MIN_CLAUDE = "2.1.327";
 
 const adapter = () => path.join(path.dirname(fileURLToPath(import.meta.resolve("@agentclientprotocol/claude-agent-acp/package.json"))), "dist", "index.js");
 
-export async function claudeAcpUnavailable(): Promise<string | null> {
+async function tooOld(): Promise<string | null> {
   const version = /\d+\.\d+\.\d+/.exec((await versionOf("claude")) ?? "")?.[0];
   if (!version) return "`claude --version` gave no version";
-  return compareVersions(version, MIN_CLAUDE) < 0 ? `Claude Code ${version} is too old for ACP: it needs ${MIN_CLAUDE} (claude update)` : null;
+  return compareVersions(version, MIN_CLAUDE) < 0 ? `Claude Code ${version} is too old: it needs ${MIN_CLAUDE} (claude update)` : null;
 }
 
 /**
@@ -56,11 +56,13 @@ export function claudeMeta(o: { system: string; tools: string[]; maxTurns: numbe
 }
 
 /** Claude Code through its ACP adapter, which runs the user's own `claude`. */
-export async function runClaudeAcp(task: AgentTask): Promise<AgentResult> {
+export async function runClaudeAcp(task: AgentTask, onPrompt?: () => void): Promise<AgentResult> {
   const { cfg } = task.ctx;
   const { maxTurns, model } = cfg.backends.claudeCode;
   const claude = await which("claude");
   if (!claude) throw new Error("claude is not available: not on PATH");
+  const old = await tooOld();
+  if (old) throw new Error(old);
   const script = adapter();
   const cwd = sessionDir();
   let used = 0;
@@ -80,6 +82,7 @@ export async function runClaudeAcp(task: AgentTask): Promise<AgentResult> {
       cwd,
       mcp: box.mcp,
       prompt: task.prompt,
+      onPrompt,
       resume: task.session?.id ? { id: task.session.id, prompt: task.resumePrompt ?? task.prompt } : undefined,
       // The adapter starts in "auto", where a classifier may approve what is not on the allow-list.
       // In "default" that becomes a permission request, which levi refuses.

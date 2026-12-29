@@ -1,7 +1,8 @@
 import { toolsFor } from "../tools/registry.js";
 import { emit } from "../util/events.js";
 import { which } from "../util/exec.js";
-import type { AgentTask, Backend } from "./backend.js";
+import { acpFirst } from "./acp/first.js";
+import type { AgentResult, AgentTask, Backend } from "./backend.js";
 import { mcpServerCommand, writeMcpConfig } from "./mcp-config.js";
 import { openAgentBox } from "./sandbox.js";
 import { limitNotice } from "./usage-limit.js";
@@ -74,73 +75,74 @@ export function endSession(task: AgentTask, id: string | undefined, result: Stre
 export const claudeCodeBackend: Backend = {
   name: "claude-code",
 
-  async unavailable(cfg) {
-    if (!(await which("claude"))) return "`claude` not on PATH";
-    return cfg.backends.transport === "acp" ? (await import("./acp/claude.js")).claudeAcpUnavailable() : null;
+  async unavailable() {
+    return (await which("claude")) ? null : "`claude` not on PATH";
   },
 
-  async run(task) {
-    if (task.ctx.cfg.backends.transport === "acp") return (await import("./acp/claude.js")).runClaudeAcp(task);
-    const { cfg } = task.ctx;
-    const resume = task.session?.id;
-    let used = 0;
-    let result: StreamEvent | null = null;
-    const box = await openAgentBox(cfg, "claude", mcpServerCommand(task.role, task.ctx.root, task.stateRoot, { all: true, maxTurns: cfg.backends.claudeCode.maxTurns }));
-    const mcp = writeMcpConfig(task.ctx.workDir, box.mcp);
-    try {
-      const args = claudeCodeArgs({
-        prompt: resume ? (task.resumePrompt ?? task.prompt) : task.prompt,
-        resume,
-        system: task.system,
-        mcpFile: mcp.file,
-        tools: claudeTools(task),
-        maxTurns: cfg.backends.claudeCode.maxTurns,
-        model: cfg.backends.claudeCode.model,
-      });
-      const r = await box.run(args, {
-        cwd: task.ctx.root,
-        timeoutMs: 45 * 60_000,
-        keepEnv: claudeEnv(),
-        onStdoutLine: (line) => {
-          const ev = parseStreamLine(line);
-          if (ev) {
-            if (ev.type === "result") result = ev;
-            used = tokensUsed(ev) ?? used;
-            logStreamEvent(ev);
-          }
-        },
-        // Its own tools are off, so it needs no files: the project is reached through levi's tools.
-      }, { cwd: task.ctx.root, access: "hidden", scratch: [mcp.dir] });
-      if (!result) {
-        // Older claude versions, or a crash before the result line: look for it in the buffered output.
-        for (const line of r.stdout.split("\n").reverse()) {
-          const ev = parseStreamLine(line);
-          if (ev?.type === "result") {
-            result = ev;
-            break;
-          }
+  run: (task) => acpFirst("claude", task, async (prompted) => (await import("./acp/claude.js")).runClaudeAcp(task, prompted), () => runCli(task)),
+};
+
+/** `claude -p`, for when ACP cannot be used or `backends.transport` is `cli`. */
+async function runCli(task: AgentTask): Promise<AgentResult> {
+  const { cfg } = task.ctx;
+  const resume = task.session?.id;
+  let used = 0;
+  let result: StreamEvent | null = null;
+  const box = await openAgentBox(cfg, "claude", mcpServerCommand(task.role, task.ctx.root, task.stateRoot, { all: true, maxTurns: cfg.backends.claudeCode.maxTurns }));
+  const mcp = writeMcpConfig(task.ctx.workDir, box.mcp);
+  try {
+    const args = claudeCodeArgs({
+      prompt: resume ? (task.resumePrompt ?? task.prompt) : task.prompt,
+      resume,
+      system: task.system,
+      mcpFile: mcp.file,
+      tools: claudeTools(task),
+      maxTurns: cfg.backends.claudeCode.maxTurns,
+      model: cfg.backends.claudeCode.model,
+    });
+    const r = await box.run(args, {
+      cwd: task.ctx.root,
+      timeoutMs: 45 * 60_000,
+      keepEnv: claudeEnv(),
+      onStdoutLine: (line) => {
+        const ev = parseStreamLine(line);
+        if (ev) {
+          if (ev.type === "result") result = ev;
+          used = tokensUsed(ev) ?? used;
+          logStreamEvent(ev);
+        }
+      },
+      // Its own tools are off, so it needs no files: the project is reached through levi's tools.
+    }, { cwd: task.ctx.root, access: "hidden", scratch: [mcp.dir] });
+    if (!result) {
+      // Older claude versions, or a crash before the result line: look for it in the buffered output.
+      for (const line of r.stdout.split("\n").reverse()) {
+        const ev = parseStreamLine(line);
+        if (ev?.type === "result") {
+          result = ev;
+          break;
         }
       }
-      // The session can no longer be resumed (deleted, expired): start a new one with the full prompt.
-      if (resume && (!result || (result.is_error && !result.result))) {
-        task.session!.id = task.session!.contextLeft = undefined;
-        return await claudeCodeBackend.run(task);
-      }
-      if (!result) throw new Error(`claude returned no result (exit ${r.exitCode}): ${(r.stderr || r.stdout).slice(-800)}`);
-      if (result.is_error && !result.result) throw new Error(`claude failed: ${result.subtype ?? "error"}`);
-      // A spent usage limit arrives as a successful result whose whole text is the notice
-      // ("You've hit your 5-hour limit · resets …"): throw it so the router falls back
-      // instead of the notice being taken for the agent's answer.
-      const notice = limitNotice(result.result ?? "");
-      if (notice) throw new Error(notice);
-      endSession(task, result.session_id, result, used);
-      return { text: result.result ?? "", backend: "claude-code" };
-    } finally {
-      box.close();
-      mcp.cleanup();
     }
-  },
-};
+    // The session can no longer be resumed (deleted, expired): start a new one with the full prompt.
+    if (resume && (!result || (result.is_error && !result.result))) {
+      task.session!.id = task.session!.contextLeft = undefined;
+      return await runCli(task);
+    }
+    if (!result) throw new Error(`claude returned no result (exit ${r.exitCode}): ${(r.stderr || r.stdout).slice(-800)}`);
+    if (result.is_error && !result.result) throw new Error(`claude failed: ${result.subtype ?? "error"}`);
+    // A spent usage limit arrives as a successful result whose whole text is the notice
+    // ("You've hit your 5-hour limit · resets …"): throw it so the router falls back
+    // instead of the notice being taken for the agent's answer.
+    const notice = limitNotice(result.result ?? "");
+    if (notice) throw new Error(notice);
+    endSession(task, result.session_id, result, used);
+    return { text: result.result ?? "", backend: "claude-code" };
+  } finally {
+    box.close();
+    mcp.cleanup();
+  }
+}
 
 export interface StreamEvent {
   type: string;

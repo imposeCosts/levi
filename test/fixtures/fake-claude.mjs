@@ -19,6 +19,11 @@ const arg = (n) => process.argv[process.argv.indexOf(n) + 1];
 const id = process.argv.includes("--session-id") ? arg("--session-id") : process.argv.includes("--resume") ? arg("--resume") : "11111111-1111-4111-8111-111111111111";
 const usage = { input_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 150 };
 record({ argv: process.argv.slice(2), cwd: process.cwd() });
+// The command line, without the adapter.
+if (process.argv[2] === "-p") {
+  send({ type: "result", subtype: "success", session_id: id, num_turns: 1, result: "from the command line", usage, modelUsage: {} });
+  process.exit(0);
+}
 
 createInterface({ input: process.stdin }).on("line", (line) => {
   const m = JSON.parse(line);
