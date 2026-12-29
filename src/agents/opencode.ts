@@ -3,9 +3,11 @@ import { toolsFor } from "../tools/registry.js";
 import { emit } from "../util/events.js";
 import { which } from "../util/exec.js";
 import { log } from "../util/log.js";
-import type { Backend } from "./backend.js";
+import type { AgentResult, AgentTask, Backend } from "./backend.js";
 import { mcpServerCommand } from "./mcp-config.js";
 import { classifyFailure } from "./router.js";
+import { acpFirst } from "./acp/first.js";
+import { runOpencodeAcp } from "./acp/opencode.js";
 import { missingKeys, passEnvHint } from "./opencode-keys.js";
 import { openAgentBox } from "./sandbox.js";
 
@@ -36,38 +38,41 @@ export const opencodeBackend: Backend = {
     return keys.length ? `installed, but its login would fail. ${passEnvHint(cfg, keys)}` : null;
   },
 
-  async run(task) {
-    const { cfg } = task.ctx;
-    const oc = cfg.backends.opencode;
-    const box = await openAgentBox(cfg, "opencode", mcpServerCommand(task.role, task.ctx.root, task.stateRoot, { all: true, maxTurns: oc.maxSteps }));
-    const config = opencodeConfig(task.role, task.system, box.mcp, oc.maxSteps, cfg);
-    const args = ["run", "--standalone", "--format", "json", "--agent", "levi", "--archived", "--title", `levi ${task.role}`];
-    if (oc.model) args.push("--model", oc.model);
-    args.push(task.prompt);
-
-    const st = newStreamState();
-    const r = await box.run(args, {
-      cwd: task.ctx.root,
-      timeoutMs: 45 * 60_000,
-      keepEnv: [...Object.keys(process.env).filter((k) => k.startsWith("OPENCODE_")), ...oc.passEnv],
-      env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(config), OPENCODE_DISABLE_PROJECT_CONFIG: "1" },
-      onStdoutLine: (line) => handleOpencodeLine(line, st),
-      // Its own tools are off, so it needs no files: the project is reached through levi's tools.
-    }, { cwd: task.ctx.root, access: "hidden" }).finally(() => box.close());
-    if (!st.seen) for (const line of r.stdout.split("\n")) handleOpencodeLine(line, st);
-    emitUsage(st);
-    const text = finalText(st);
-    const failed = (why: string) => new Error(classifyFailure(why) === "auth" ? `${why}\n${passEnvHint(cfg)}` : why);
-    if (st.error) {
-      const kind = classifyFailure(st.error);
-      // A rate limit or a login failure means the run never finished: text emitted
-      // before it is not an answer. Anything else only counts when there is no text.
-      if (!text || kind === "rate_limit" || kind === "auth") throw failed(`opencode failed: ${st.error}`);
-    }
-    if (!text && r.exitCode !== 0) throw failed(`opencode run failed (exit ${r.exitCode}): ${(r.stderr || r.stdout).slice(-800)}`);
-    return { text, backend: "opencode" };
-  },
+  run: (task) => acpFirst("opencode", task, (prompted) => runOpencodeAcp(task, prompted), () => runCli(task)),
 };
+
+/** `opencode run`, for when ACP cannot be used or `backends.transport` is `cli`. */
+async function runCli(task: AgentTask): Promise<AgentResult> {
+  const { cfg } = task.ctx;
+  const oc = cfg.backends.opencode;
+  const box = await openAgentBox(cfg, "opencode", mcpServerCommand(task.role, task.ctx.root, task.stateRoot, { all: true, maxTurns: oc.maxSteps }));
+  const config = opencodeConfig(task.role, task.system, box.mcp, oc.maxSteps, cfg);
+  const args = ["run", "--standalone", "--format", "json", "--agent", "levi", "--archived", "--title", `levi ${task.role}`];
+  if (oc.model) args.push("--model", oc.model);
+  args.push(task.prompt);
+
+  const st = newStreamState();
+  const r = await box.run(args, {
+    cwd: task.ctx.root,
+    timeoutMs: 45 * 60_000,
+    keepEnv: [...Object.keys(process.env).filter((k) => k.startsWith("OPENCODE_")), ...oc.passEnv],
+    env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(config), OPENCODE_DISABLE_PROJECT_CONFIG: "1" },
+    onStdoutLine: (line) => handleOpencodeLine(line, st),
+    // Its own tools are off, so it needs no files: the project is reached through levi's tools.
+  }, { cwd: task.ctx.root, access: "hidden" }).finally(() => box.close());
+  if (!st.seen) for (const line of r.stdout.split("\n")) handleOpencodeLine(line, st);
+  emitUsage(st);
+  const text = finalText(st);
+  const failed = (why: string) => new Error(classifyFailure(why) === "auth" ? `${why}\n${passEnvHint(cfg)}` : why);
+  if (st.error) {
+    const kind = classifyFailure(st.error);
+    // A rate limit or a login failure means the run never finished: text emitted
+    // before it is not an answer. Anything else only counts when there is no text.
+    if (!text || kind === "rate_limit" || kind === "auth") throw failed(`opencode failed: ${st.error}`);
+  }
+  if (!text && r.exitCode !== 0) throw failed(`opencode run failed (exit ${r.exitCode}): ${(r.stderr || r.stdout).slice(-800)}`);
+  return { text, backend: "opencode" };
+}
 
 export function opencodeConfig(role: Parameters<typeof toolsFor>[0], system: string, mcp: { command: string; args: string[] }, maxSteps: number, cfg?: Config) {
   const tools = toolsFor(role, { cfg }).map((t) => `levi_${t.name}`);

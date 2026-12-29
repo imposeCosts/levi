@@ -40,7 +40,12 @@ export function fakeExec(real: typeof Exec): typeof Exec {
     return r;
   };
   const versionOf: typeof Exec.versionOf = async (cmd, args = ["--version"]) => ((await which(cmd)) ? ((await run(cmd, args)).stdout.split("\n")[0]?.trim() ?? null) : null);
-  return { ...real, which, run, versionOf };
+  // Scripted programs answer once and speak no ACP, so levi uses their command line.
+  const open: typeof Exec.open = (cmd, args, opts) => {
+    if (programs.has(cmd) || !(REAL.has(cmd) || path.isAbsolute(cmd))) throw new Error(`${cmd}: no ACP in this test`);
+    return real.open(cmd, args, opts);
+  };
+  return { ...real, which, run, open, versionOf };
 }
 
 /** `gh` with these pull requests on GitHub; `pr create` answers with `url`. */

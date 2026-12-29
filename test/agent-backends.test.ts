@@ -106,7 +106,7 @@ describe("Claude Code", () => {
     delete process.env.ANTHROPIC_API_KEY;
     expect(r).toMatchObject({ text: "the answer", backend: "claude-code" });
     expect(session).toEqual({ id: "s1", contextLeft: 75 });
-    const { args, opts } = ran.find((x) => x.cmd === "claude")!;
+    const { args, opts } = ran.find((x) => x.cmd === "claude" && x.args[0] === "-p")!;
     expect(args[args.indexOf("--tools") + 1]).toBe("");
     expect(args[args.indexOf("--allowedTools") + 1]).toContain("mcp__levi__read_file");
     expect(args[args.indexOf("--model") + 1]).toBe("opus");

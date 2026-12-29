@@ -65,6 +65,7 @@ levi's own dependencies are under the same supply-chain rules it applies to your
 | `minimumReleaseAgeStrict` | `true` | fail instead of falling back to a younger version |
 | `minimumReleaseAgeIgnoreMissingTime` | `false` | fail closed when the registry has no publish time |
 | `strictDepBuilds` + `allowBuilds` | `true`, `esbuild: false` | no dependency install script runs unless listed with `true` (none are) |
+| `ignoredOptionalDependencies` | `@anthropic-ai/claude-agent-sdk-*` | the Claude Code programs bundled with the ACP adapter are not installed; levi uses your own `claude` |
 
 `pnpm install --frozen-lockfile` installs exactly `pnpm-lock.yaml`. When you update a dependency, pnpm picks the newest version that is at least 7 days old.
 
