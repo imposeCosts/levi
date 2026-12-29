@@ -16,3 +16,8 @@ allowBuilds:
   # tsx's esbuild ships its binary as an optional platform package; its
   # postinstall only re-checks that binary, so it is not needed.
   esbuild: false
+
+# The Claude adapter's SDK brings a copy of Claude Code per platform (over 200 MB each).
+# levi uses the `claude` you installed.
+ignoredOptionalDependencies:
+  - "@anthropic-ai/claude-agent-sdk-*"

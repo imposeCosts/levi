@@ -4,7 +4,7 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import type { Config } from "../config/schema.js";
-import { run, type RunOptions, type RunResult, strippedEnv, which } from "../util/exec.js";
+import { open, type OpenProcess, run, type RunOptions, type RunResult, strippedEnv, which } from "../util/exec.js";
 import { log } from "../util/log.js";
 
 /**
@@ -57,11 +57,25 @@ export interface McpCommand {
   args: string[];
 }
 
+/** An agent that is started through another program, such as an ACP adapter. */
+export interface AgentProgram {
+  /** Whose login and settings it may use: a key of AGENT_HOME. */
+  login: string;
+  /** The program to start: a name on PATH or an absolute path. */
+  file: string;
+  /** Arguments that always come first, e.g. the adapter's script. */
+  args?: string[];
+  /** Other programs and scripts it needs, as absolute paths. */
+  needs?: string[];
+}
+
 export interface AgentBox {
   /** How the agent starts levi's MCP server. */
   mcp: McpCommand;
   sandboxed: boolean;
   run(args: string[], opts: RunOptions, mounts: SandboxMounts): Promise<RunResult>;
+  /** Like run(), for an agent levi talks to while it runs. */
+  open(args: string[], opts: RunOptions, mounts: SandboxMounts): OpenProcess;
   close(): void;
 }
 
@@ -132,7 +146,7 @@ function programMounts(file: string): string[] {
   return out;
 }
 
-export function bwrapArgs(bin: string, program: string, m: SandboxMounts, o: { socketDir?: string; allowRead?: string[]; env?: NodeJS.ProcessEnv } = {}): string[] {
+export function bwrapArgs(bin: string, program: string, m: SandboxMounts, o: { socketDir?: string; allowRead?: string[]; env?: NodeJS.ProcessEnv; needs?: string[] } = {}): string[] {
   const home = os.homedir();
   const env = o.env ?? process.env;
   const a = ["--die-with-parent", "--new-session", "--unshare-user", "--unshare-pid", "--unshare-ipc", "--unshare-uts", "--unshare-cgroup-try"];
@@ -145,7 +159,7 @@ export function bwrapArgs(bin: string, program: string, m: SandboxMounts, o: { s
   const resolv = existsSync("/etc/resolv.conf") ? realpathSync("/etc/resolv.conf") : "";
   if (resolv && !inSystem(resolv)) a.push("--ro-bind", resolv, resolv);
 
-  a.push(...programMounts(program), ...programMounts(process.execPath));
+  for (const p of new Set([program, process.execPath, ...(o.needs ?? [])])) a.push(...programMounts(p));
   const own = [...(AGENT_HOME[bin] ?? []).map((p) => agentDir(p, home, env)), ...AGENT_HOME_ENV.map((k) => env[k]).filter((p): p is string => !!p && path.isAbsolute(p))];
   for (const p of own) a.push("--bind-try", p, p);
   if (env.NODE_EXTRA_CA_CERTS) a.push("--ro-bind-try", env.NODE_EXTRA_CA_CERTS, env.NODE_EXTRA_CA_CERTS);
@@ -211,12 +225,19 @@ async function serve(mcp: McpCommand): Promise<{ dir: string; socket: string; cl
 }
 
 /** Prepare to run `bin` for one agent task, sandboxed as the configuration asks. Always close() it. */
-export async function openAgentBox(cfg: Config, bin: string, mcp: McpCommand): Promise<AgentBox> {
+export async function openAgentBox(cfg: Config, agent: string | AgentProgram, mcp: McpCommand): Promise<AgentBox> {
   const { mode, allowRead } = cfg.agents.sandbox;
-  const plain: AgentBox = { mcp, sandboxed: false, run: (args, opts) => run(bin, args, opts), close: () => {} };
+  const { login, file: bin, args: first = [], needs }: AgentProgram = typeof agent === "string" ? { login: agent, file: agent } : agent;
+  const plain: AgentBox = {
+    mcp,
+    sandboxed: false,
+    run: (args, opts) => run(bin, [...first, ...args], opts),
+    open: (args, opts) => open(bin, [...first, ...args], opts),
+    close: () => {},
+  };
   if (mode === "off") return plain;
   const why = await sandboxUnavailable();
-  const program = why ? null : await which(bin);
+  const program = why ? null : path.isAbsolute(bin) ? bin : await which(bin);
   if (why || !program) {
     if (mode === "require") throw new Error(`agents.sandbox.mode is "require", but ${why ?? `${bin} was not found`}`);
     if (!warned) log.warn(`agents run without a sandbox: ${why ?? `${bin} was not found`}. They could read files outside the project (see "Agent sandbox" in the README)`);
@@ -224,10 +245,12 @@ export async function openAgentBox(cfg: Config, bin: string, mcp: McpCommand): P
     return plain;
   }
   const server = await serve(mcp);
+  const boxed = (args: string[], mounts: SandboxMounts) => [...bwrapArgs(login, program, mounts, { socketDir: server.dir, allowRead, needs }), ...first, ...args];
   return {
     mcp: { command: process.execPath, args: ["-e", BRIDGE, server.socket] },
     sandboxed: true,
-    run: (args, opts, mounts) => run("bwrap", [...bwrapArgs(bin, program, mounts, { socketDir: server.dir, allowRead }), ...args], opts),
+    run: (args, opts, mounts) => run("bwrap", boxed(args, mounts), opts),
+    open: (args, opts, mounts) => open("bwrap", boxed(args, mounts), opts),
     close: server.close,
   };
 }

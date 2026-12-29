@@ -36,6 +36,8 @@
     "eval:fetch": "node evals/run.ts --fetch-only"
   },
   "dependencies": {
+    "@agentclientprotocol/claude-agent-acp": "0.119.0",
+    "@agentclientprotocol/sdk": "2.15.0",
     "@anthropic-ai/sdk": "^1.21.0",
     "@inquirer/prompts": "^10.0.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
