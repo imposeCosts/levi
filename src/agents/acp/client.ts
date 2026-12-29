@@ -1,5 +1,5 @@
 import { Readable, Writable } from "node:stream";
-import { client, type ClientContext, type InitializeResponse, type McpServer, methods, ndJsonStream, type NewSessionRequest, type NewSessionResponse, PROTOCOL_VERSION, RequestError, type RequestPermissionRequest, type RequestPermissionResponse } from "@agentclientprotocol/sdk";
+import { client, type ClientContext, type InitializeResponse, type McpServer, methods, ndJsonStream, type NewSessionRequest, type NewSessionResponse, type PromptResponse, PROTOCOL_VERSION, RequestError, type RequestPermissionRequest, type RequestPermissionResponse } from "@agentclientprotocol/sdk";
 import type { OpenProcess } from "../../util/exec.js";
 import { log } from "../../util/log.js";
 import { VERSION } from "../../util/version.js";
@@ -38,11 +38,17 @@ export interface AcpTask {
   title?: string;
   /** Delete the session afterwards, where the agent can: levi will not continue it, and it would fill the user's history. */
   discard?: boolean;
+  /** Called with the session's id once the agent is gone, however the turn ended. */
+  onGone?: (sessionId: string) => Promise<void>;
   timeoutMs: number;
   /** After a timeout, how long the agent gets to end its turn before it is stopped. */
   cancelMs?: number;
   /** Messages in the agent's own format. When set, they are logged in place of the ACP updates. */
   raw?: { method: string; on: (params: unknown) => void };
+  /** Wait for this notification before the prompt: some agents answer while levi's MCP server is still starting. */
+  ready?: { method: string; when: (params: unknown) => boolean; timeoutMs?: number };
+  /** Where the agent reports usage, when that is not in the usual place. */
+  usage?: (result: PromptResponse) => TurnUsage | undefined;
 }
 
 export interface AcpResult {
@@ -54,6 +60,7 @@ export interface AcpResult {
 
 /** Starting an agent and its MCP servers. */
 const SETUP_MS = 2 * 60_000;
+const READY_MS = 60_000;
 const CANCEL_MS = 10_000;
 const DISCARD_MS = 5_000;
 const AUTH_REQUIRED = -32000;
@@ -101,6 +108,14 @@ export async function runAcp(t: AcpTask): Promise<AcpResult> {
     const { method, on } = t.raw;
     app.onNotification(method, (p: unknown) => p, ({ params }) => on(params));
   }
+  let isReady = () => {};
+  const ready = new Promise<void>((r) => (isReady = r));
+  if (t.ready) {
+    const { method, when } = t.ready;
+    app.onNotification(method, (p: unknown) => p, ({ params }) => {
+      if (when(params)) isReady();
+    });
+  }
 
   const conn = app.connect(ndJsonStream(Writable.toWeb(t.proc.stdin) as WritableStream<Uint8Array>, Readable.toWeb(t.proc.stdout) as ReadableStream<Uint8Array>));
   const agent = conn.agent;
@@ -109,6 +124,7 @@ export async function runAcp(t: AcpTask): Promise<AcpResult> {
       session = s;
       discard = !!t.discard && canDelete;
     }));
+    if (t.ready) await within(t.ready.timeoutMs ?? READY_MS, `${t.name} is not available: it did not start levi's tools`, ready);
     listening = true;
     t.onPrompt?.();
     const answer = agent.request(methods.agent.session.prompt, { sessionId: id, prompt: [{ type: "text", text: resumed ? t.resume!.prompt : t.prompt }] });
@@ -117,7 +133,7 @@ export async function runAcp(t: AcpTask): Promise<AcpResult> {
       await agent.notify(methods.agent.session.cancel, { sessionId: id }).catch(() => {});
       await Promise.race([answer.catch(() => {}), later(t.cancelMs ?? CANCEL_MS)]);
     });
-    turn.end({ stopReason: r.stopReason, usage: (r as { usage?: TurnUsage | null }).usage, refused, resumed });
+    turn.end({ stopReason: r.stopReason, usage: t.usage ? t.usage(r) : (r as { usage?: TurnUsage | null }).usage, refused, resumed });
     const text = turn.text;
     const notice = limitNotice(text);
     if (notice) throw new Error(notice);
@@ -133,6 +149,7 @@ export async function runAcp(t: AcpTask): Promise<AcpResult> {
     if (discard) await Promise.race([agent.request(methods.agent.session.delete, { sessionId: session! }).catch((e: unknown) => log.debug(`${t.name}: session not deleted: ${(e as Error).message}`)), later(DISCARD_MS)]);
     conn.close();
     await t.proc.stop();
+    if (session) await t.onGone?.(session);
   }
 }
 

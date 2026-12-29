@@ -10,6 +10,7 @@ const MODEL_KEY = {
   codex: "codex",
   opencode: "opencode",
   cursor: "cursor",
+  grok: "grok",
   ollama: "ollama",
 } as const;
 

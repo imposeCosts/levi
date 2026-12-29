@@ -58,6 +58,16 @@ describe("ACP client", () => {
     expect(events("agent.usage")).toEqual([]);
   });
 
+  it("sends no prompt before levi's tools are there", async () => {
+    const ready = { method: "_x.ai/mcp/server_status", when: (p: unknown) => (p as { name: string }).name === "levi" };
+    expect((await go("mcp-late", { ready })).text).toBe("the answer");
+    const before = sent("session/prompt").length;
+    const gone: string[] = [];
+    await expect(go("mcp-never", { ready: { ...ready, timeoutMs: 300 }, onGone: async (id) => void gone.push(id) })).rejects.toThrow("did not start levi's tools");
+    expect(sent("session/prompt")).toHaveLength(before);
+    expect(gone).toEqual(["s1"]);
+  });
+
   it("refuses every permission request, whatever the agent calls it", async () => {
     expect((await go("ask")).text).toBe('outcome {"outcome":"selected","optionId":"no"}');
     // Without a plain "no" it cancels: "never" could be stored as a rule.

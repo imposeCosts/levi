@@ -199,7 +199,7 @@ export async function nextStep(root: string, o: Pick<NextOptions, "withoutScanne
   };
 }
 
-const WHERE: Record<string, string> = { "claude-code": "Anthropic", "anthropic-api": "Anthropic", codex: "OpenAI", cursor: "Cursor", opencode: "the provider set in opencode" };
+const WHERE: Record<string, string> = { "claude-code": "Anthropic", "anthropic-api": "Anthropic", codex: "OpenAI", cursor: "Cursor", grok: "xAI", opencode: "the provider set in opencode" };
 
 function safePlan(root: string, run: RunFile): Plan | null {
   try {

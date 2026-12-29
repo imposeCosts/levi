@@ -9,12 +9,15 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 - A model per finding, for `levi fix` and the code fixes of `levi secure`. Easy findings, such as cookie flags, start on the light model; the strong one takes over when a check rejects the result. Plain code decides, and says why.
 - `agents.routing: on | off` switches it. Your own setting wins over a project's.
 - `levi doctor --routing`: which model solved how many fixes in this project, what stopped it and what an attempt cost. The record is `.levi/private/routing.jsonl`, on your machine only, without code, paths or finding text.
+- **Grok as a backend** (`-b grok`, `backends.grok`), over the Agent Client Protocol with `grok -p` as the backup. It has none of its own tools and gets a temporary home directory, because Grok otherwise starts the MCP servers and hooks from your Claude Code and Cursor settings. levi uses it only when you choose it. `cursor` stays as it is, although the Cursor app is now called Grok Build.
 - Three eval cases (passport, showdown, Twitter-Post-Fetcher), and `pnpm eval --routing on|off` to compare.
 
 ### Changed
 
 - The README is much shorter and starts with a quick start. It keeps the install, the main commands, the config, what is sent where and the security design. The rest moved to `docs/*.md`, linked from the README: all commands and exit codes, scanning, `levi secure`, pull requests, backends, optional tools, editor and commit hook, legacy projects, all limitations, the architecture, GitHub Actions, earlier security testing and CI/CD, debugging, how a fix gets committed, and the dependency gate. Working on levi itself is in `CONTRIBUTING.md`.
 - **levi talks to Claude Code and opencode over the Agent Client Protocol.** When that cannot start, for example with a `claude` older than 2.1.327, it uses their command line as before and says so. `backends.transport: cli` uses only the command line. Five eval cases with Claude Code were fixed both ways at a similar cost ([docs/limitations.md](docs/limitations.md#agents-backends-and-fixes)).
+- **Codex runs over the Agent Client Protocol**, with `codex exec` as the backup. It no longer has a shell or other tools of its own, and no longer gets a copy of the project: it reads and edits through levi's tools only, as Claude Code does. levi now needs Codex 0.178.0 or newer, and reports its tokens.
+- levi switches off the MCP servers in your own Codex settings while it runs Codex. Before, they were available to it.
 - **Routing is on by default.** In a small comparison with Claude Code, easy cases cost 20% less with it and hard cases 19% more, and every run fixed the vulnerability ([EVALS.md](EVALS.md#results-so-far)). `agents.routing: off` brings back the behaviour of 0.2.0.
 - Tests for hard findings (login, access control, cryptography, race conditions, deserialization, critical severity) are written by the strong model.
 - A review by the same program counts as a second model when both models are known and differ, for example a fix by `sonnet` reviewed by `opus`.

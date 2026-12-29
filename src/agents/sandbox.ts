@@ -26,9 +26,10 @@ const AGENT_HOME: Record<string, string[]> = {
   codex: [".codex"],
   opencode: [".config/opencode", ".local/share/opencode", ".local/state/opencode", ".cache/opencode"],
   "cursor-agent": [".cursor", ".config/cursor"],
+  grok: [".grok"],
 };
 /** Variables that move those directories. */
-const AGENT_HOME_ENV = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"];
+const AGENT_HOME_ENV = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME"];
 const XDG: Array<[string, string]> = [[".config/", "XDG_CONFIG_HOME"], [".local/share/", "XDG_DATA_HOME"], [".local/state/", "XDG_STATE_HOME"], [".cache/", "XDG_CACHE_HOME"]];
 
 /** Where the agent looks for one of its directories: the XDG variables move them, one by one. */

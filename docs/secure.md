@@ -77,7 +77,7 @@ levi secure --apply --resume           # continue a run that stopped at its budg
 | `levi pr` | pushes the branch and opens the draft PR without asking (`--yes`) |
 | `levi fix`, `levi context` and others | leave out their questions |
 
-It costs agent tokens without a limit, so add `--budget <usd>` and `--max-minutes <n>` to `secure` and `dependabot`. A budget only works with agents that report a cost, which the Anthropic API, Codex and Ollama do not. `--auto` skips no check: the supply-chain gate, the reviews and the agent sandbox stay. It does not approve commands, hosts or paths from a repository's config (add `--trust-repo-config`); those are left out with a warning. `levi chat` still takes your questions.
+It costs agent tokens without a limit, so add `--budget <usd>` and `--max-minutes <n>` to `secure` and `dependabot`. A budget only works with agents that report a cost, which the Anthropic API, Codex and Ollama do not, and Grok only sometimes. `--auto` skips no check: the supply-chain gate, the reviews and the agent sandbox stay. It does not approve commands, hosts or paths from a repository's config (add `--trust-repo-config`); those are left out with a warning. `levi chat` still takes your questions.
 
 With `--auto`, `secure`, `fix`, `deps`, `upgrade` and `dependabot` also **push their branch to `origin` and open a draft pull request** (`dependabot`: only branches whose tests pass). Add `--no-pr` to push nothing. Without `gh` or a remote, levi warns and the branch stays on your computer.
 

@@ -15,11 +15,19 @@ const state = {
   configOptions: [...(has("levi") ? [{ id: "how", name: "Mode", category: "mode", type: "select", currentValue: "build", options: [{ value: "build", name: "Build" }, { value: "levi", name: "levi" }] }] : []), { id: "llm", name: "Model", category: "model", type: "select", currentValue: "a", options: [{ value: "a", name: "A" }, { value: "b", name: "B" }] }],
 };
 let prompting;
+let ready = false;
 
 const on = {
   initialize: (id) =>
     send({ id, result: { protocolVersion: has("v9") ? 9 : 1, agentCapabilities: { loadSession: has("load"), sessionCapabilities: { ...(has("resume") ? { resume: {} } : {}), ...(has("delete") ? { delete: {} } : {}) } } } }),
-  "session/new": (id) => (has("auth") ? fail(id, -32000, "Authentication required") : has("hang-start") ? undefined : send({ id, result: { sessionId: "s1", ...(has("bare") ? {} : state) } })),
+  "session/new": (id) => {
+    // As Grok does it: the session is there before its MCP servers are.
+    const status = (name, s) => send({ method: "_x.ai/mcp/server_status", params: { name, status: s } });
+    if (has("mcp-late") || has("mcp-never")) status("other", "ready");
+    if (has("mcp-late")) setTimeout(() => ((ready = true), status("levi", "ready")), 150);
+    on.new(id);
+  },
+  new: (id) => (has("auth") ? fail(id, -32000, "Authentication required") : has("hang-start") ? undefined : send({ id, result: { sessionId: "s1", ...(has("bare") ? {} : state) } })),
   "session/resume": (id) => (has("gone") ? fail(id, -32002, "Resource not found") : send({ id, result: state })),
   "session/load": (id) => {
     say("an old answer");
@@ -36,6 +44,7 @@ const on = {
   },
   "session/prompt": (id) => {
     prompting = id;
+    if (has("mcp-late") && !ready) return fail(id, -32603, "prompted before levi's tools were there");
     if (has("hang")) return;
     if (has("crash")) {
       process.stderr.write("boom: out of cheese\n");
@@ -64,6 +73,7 @@ const on = {
     say("the ");
     say("answer");
     if (!has("silent")) update({ sessionUpdate: "usage_update", used: 250, size: 1000, cost: { amount: 0.5, currency: "USD" } });
+    if (has("grok-usage")) return send({ id, result: { stopReason: "end_turn", _meta: { usage: { inputTokens: 100, cachedReadTokens: 40, outputTokens: 7, numTurns: 3, costUsdTicks: 25_000_000_000, ...(has("partial") ? { costIsPartial: true } : {}) } } } });
     send({ id, result: { stopReason: "end_turn", ...(has("silent") ? {} : { usage: { totalTokens: 21, inputTokens: 10, outputTokens: 5, cachedReadTokens: 4, cachedWriteTokens: 2 } }) } });
   },
 };

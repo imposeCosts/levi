@@ -51,6 +51,7 @@ const loaders: Record<BackendName, () => Promise<Backend>> = {
   codex: async () => (await import("./codex.js")).codexBackend,
   opencode: async () => (await import("./opencode.js")).opencodeBackend,
   cursor: async () => (await import("./cursor.js")).cursorBackend,
+  grok: async () => (await import("./grok.js")).grokBackend,
   "anthropic-api": async () => (await import("./anthropic-api.js")).anthropicBackend,
   ollama: async () => (await import("./ollama.js")).ollamaBackend,
 };

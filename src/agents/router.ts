@@ -33,12 +33,13 @@ export const ROLE_TIER: Record<Role, Tier> = {
 const EDITING = new Set<Role>(["fix", "test", "upgrade"]);
 
 /** Per-backend config key holding its model settings. */
-const MODEL_KEY: Partial<Record<BackendName, "claudeCode" | "anthropic" | "codex" | "opencode" | "cursor">> = {
+const MODEL_KEY: Partial<Record<BackendName, "claudeCode" | "anthropic" | "codex" | "opencode" | "cursor" | "grok">> = {
   "claude-code": "claudeCode",
   "anthropic-api": "anthropic",
   codex: "codex",
   opencode: "opencode",
   cursor: "cursor",
+  grok: "grok",
 };
 
 const isLocal = (name: BackendName, cfg: Config) => agentTarget(name, cfg).local;

@@ -6,7 +6,7 @@ Part of the [levi README](../README.md).
 
 | tier | roles | picks |
 |---|---|---|
-| deep | fix, review, threat-model, plan, upgrade | the first available in `agents.deep` (default: claude-code, codex, anthropic-api, cursor, opencode, ollama) |
+| deep | fix, review, threat-model, plan, upgrade | the first available in `agents.deep` (default: claude-code, codex, anthropic-api, cursor, opencode, ollama; `grok` only when you add it) |
 | light | verify, deps, test | a local model first when one is available (`agents.preferLocal`), then the deep backend's cheaper `lightModel` (Claude Code `sonnet`, API `claude-sonnet-5-6`) |
 
 On top of that:
@@ -63,19 +63,19 @@ These are few and small cases, a first indication and not a promise. `levi docto
 
 levi says why it chose a model, and keeps the result of every fix and test attempt, with routing on or off, in `.levi/private/routing.jsonl`: weakness type, language, model, which check rejected it, cost and time. No code, paths or finding text, and nothing is sent. `levi doctor --routing` sums it up.
 
-## The six backends
+## The seven backends
 
-Every agent step can run on any of six backends. They differ in who hosts the model, how you pay, and where your code goes.
+Every agent step can run on any of seven backends. They differ in who hosts the model, how you pay, and where your code goes.
 
-| | **Existing agent CLI**: `claude-code`, `codex` (and `opencode`, `cursor`: [see below](#opencode-and-cursor)) | **API key / sign-in**: `anthropic-api` | **Local model**: `ollama` |
+| | **Existing agent CLI**: `claude-code`, `codex` (and `opencode`, `cursor`, `grok`: see [opencode and Cursor](#opencode-and-cursor) and [Grok](#grok)) | **API key / sign-in**: `anthropic-api` | **Local model**: `ollama` |
 |---|---|---|---|
 | Model | whatever your CLI uses (`backends.claudeCode.model` / `backends.codex.model` to override) | `claude-opus-5-5` by default (`backends.anthropic.model`, `.effort`) | any tool-calling model you pulled (`backends.ollama.model`, `.host`) |
 | Auth | your existing `claude` / `codex` login; levi never sees a key | `ant auth login` profile or `ANTHROPIC_API_KEY` | none |
 | Billing | your Claude / ChatGPT plan or the key that CLI uses | per token, on your Console organisation | free (your hardware) |
 | Where code goes | that vendor's API | Anthropic's API | stays on the machine |
-| Tools reach the agent via | the `levi mcp` server, started by the CLI per role. Claude Code gets no built-in tools at all; Codex keeps its own shell | in-process tool runner (SDK) | in-process tool loop |
-| Sandbox | Claude Code: levi's tools only, no Bash or web. Codex: `read-only`, or `workspace-write` for `fix`, working on a copy that holds only non-ignored files | levi's own tools only | levi's own tools only |
-| `.gitignore` enforced | Claude Code: yes, on every file access. Codex: ignored files are kept out of its working copy, but its shell could still read other paths | yes | yes |
+| Tools reach the agent via | the `levi mcp` server, started by the CLI per role. they get no built-in tools for files, commands or the web | in-process tool runner (SDK) | in-process tool loop |
+| Sandbox | levi's tools only, no shell or web. Codex also runs in its own `read-only` sandbox, in an empty directory, for `fix` too | levi's own tools only | levi's own tools only |
+| `.gitignore` enforced | yes, on every file access | yes | yes |
 | Best for | everyday use on a dev machine, if you already have the CLI | CI and servers, or when you want effort, caching and refusal fallbacks under your control | air-gapped or sensitive code, cheap triage. Smaller models write weaker patches, but every patch still has to pass the same gates |
 
 The safety properties are the same on every backend: deterministic gates decide, and agents only propose. A weaker model just gets more patches rejected.
@@ -88,7 +88,7 @@ The safety properties are the same on every backend: deterministic gates decide,
 | Auth | your opencode provider logins (`opencode auth login`) | your Cursor login or `CURSOR_API_KEY` |
 | Where code goes | the provider of the model you pick; nowhere with an `ollama/…` model | Cursor's servers |
 | Tools | levi's MCP tools only: opencode's own read, edit, shell, web, subagent and question tools are denied, and only the levi MCP server is started, not the ones in your own opencode config | Cursor's own read/search tools plus levi's MCP tools; shell is never auto-approved |
-| `.gitignore` enforced | yes, on every file access, as with Claude Code | ignored files are kept out of its working copy, as with Codex |
+| `.gitignore` enforced | yes, on every file access, as with Claude Code | ignored files are kept out of its working copy |
 | Repository config | ignored (`OPENCODE_DISABLE_PROJECT_CONFIG`): a repo's own `opencode.json` or `.opencode/` plugins could otherwise loosen permissions or run code | the repo's `.cursor/` (hooks, rules, permissions, MCP servers) is moved aside for the run and put back afterwards |
 | Usage | tokens per step, cost when the provider reports one | whatever Cursor reports; "usage not reported" otherwise |
 
@@ -112,9 +112,9 @@ levi fix -b claude-code         # or leave -b out: claude-code is first in backe
 
 For each agent step, levi runs `claude -p` with a role-specific system prompt, `--tools ""` (no built-in Read, Grep, Edit or Bash), `--strict-mcp-config` pointing at `levi mcp --role <role> --all`, an allow-list of that role's tools, and `--max-turns`. Every file the agent touches goes through levi's tools, which honour `.gitignore`. Set `backends.claudeCode.model` to pin a model.
 
-**ACP first, the command line as backup.** levi talks to Claude Code and opencode over the [Agent Client Protocol](https://agentclientprotocol.com): to opencode directly (`opencode acp`), to Claude Code through the pinned adapter `@agentclientprotocol/claude-agent-acp`, which starts your own `claude` (2.1.327 or newer). When ACP cannot start, for example because the program is too old, levi says so and uses the command line described above for the rest of the run. Once the agent has been given its task, a failure is not repeated that way: it may have changed files already, so it is treated like any other failure of an agent (see the top of this page).
+**ACP first, the command line as backup.** levi talks to Claude Code, Codex, opencode and Grok over the [Agent Client Protocol](https://agentclientprotocol.com): to opencode and Grok directly (`opencode acp`, `grok agent stdio`), to Claude Code and Codex through the pinned adapters `@agentclientprotocol/claude-agent-acp` and `@agentclientprotocol/codex-acp`, which start your own `claude` (2.1.327 or newer) and `codex` (0.178.0 or newer). When ACP cannot start, for example because the program is too old, levi says so and uses the command line (`claude -p`, `codex exec`, `opencode run`, `grok -p`) for the rest of the run. Once the agent has been given its task, a failure is not repeated that way: it may have changed files already, so it is treated like any other failure of an agent (see the top of this page).
 
-The limits are the same both ways: no built-in tools, only levi's MCP server, none of the project's settings, the same sandbox. Over ACP levi also refuses every permission request and offers the agent no file access or terminal. Codex and Cursor always use their command line. With opencode, levi deletes its session afterwards, and the number of turns is not reported. To use only the command line, in `~/.config/levi/config.yaml`:
+The limits are the same both ways: no built-in tools, only levi's MCP server, none of the project's settings, the same sandbox. Over ACP levi also refuses every permission request and offers the agent no file access or terminal. Cursor always uses its command line. levi deletes the sessions it made in opencode and Codex. Neither reports the number of turns. To use only the command line, in `~/.config/levi/config.yaml`:
 
 ```yaml
 backends:
@@ -140,10 +140,31 @@ claude mcp add levi -- levi mcp --role verify --root "$PWD" --state "$PWD"
 
 `--role` picks the tool set (`verify`, `fix`, `test`, `review`, `deps`, `threat-model`, `plan`), and `--all` also exposes tools that duplicate Claude Code's own. In an interactive session Claude Code still has its own Read/Grep/Bash, which levi cannot restrict, so ignored files are protected only on the levi side there. Use Claude Code's own permission rules (e.g. `"deny": ["Read(./.env)"]`) for those.
 
-## Codex and Ollama
+## Codex
 
 ```bash
-levi fix -b codex               # uses your codex login; read-only sandbox except for the fix role
+levi fix -b codex               # uses your codex login
+```
+
+levi needs Codex 0.178.0 or newer: the switches for its own tools were checked with that version, and an older one is reported as not available. For each run levi switches off Codex's shell, image viewer, web search, sub-agents, plugins and hooks, and each MCP server in your own Codex settings, by name. Codex works in an empty directory, so a repository's `.codex/` and `AGENTS.md` are not read, and it reads and edits the project only through levi's tools. Your model, provider and login stay as you set them.
+
+With only `CODEX_API_KEY` and no `codex login`, the ACP adapter asks for a login. levi then uses `codex exec` and says so.
+
+## Grok
+
+```bash
+npm i -g @xai-official/grok
+grok login                      # or export XAI_API_KEY=…
+levi fix -b grok
+```
+
+`grok` is the command-line tool of Grok Build, the new name of the Cursor desktop app. It is a separate backend: `cursor` still means `cursor-agent`, with your Cursor login. levi uses Grok only when you choose it with `-b grok` or add it to `agents.deep` or `backends.order`. Your code goes to xAI. It needs version 1.0.118 or a later 1.x.
+
+Grok normally reads your whole Claude Code and Cursor setup, starts the MCP servers in it and runs its hooks. So levi gives it a temporary home directory with levi's settings only, and of your own files just the login (`~/.grok/auth.json`). The consequence is that custom models and other settings in your `~/.grok/config.toml` are not used; set the model with `backends.grok.model`. If your login needs an environment variable other than `XAI_API_KEY`, list it in `backends.grok.passEnv`. Grok gets no tools of its own, only levi's. levi also switches off Grok's telemetry and the upload of session traces. Grok still makes one or two small calls to its own model to name the session.
+
+## Ollama
+
+```bash
 ollama serve & ollama pull qwen3-coder
 levi scan -b ollama            # nothing leaves the machine
 ```
