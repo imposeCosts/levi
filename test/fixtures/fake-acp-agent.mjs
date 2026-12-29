@@ -11,21 +11,26 @@ const say = (text, sessionId) => update({ sessionUpdate: "agent_message_chunk", 
 const fail = (id, code, message, data) => send({ id, error: { code, message, data } });
 const state = {
   modes: { currentModeId: "agent", availableModes: [{ id: "agent", name: "Agent" }, { id: "ask", name: "Ask" }] },
-  configOptions: [{ id: "llm", name: "Model", category: "model", type: "select", currentValue: "a", options: [{ value: "a", name: "A" }, { value: "b", name: "B" }] }],
+  // As opencode does it: modes only as a config option.
+  configOptions: [...(has("levi") ? [{ id: "how", name: "Mode", category: "mode", type: "select", currentValue: "build", options: [{ value: "build", name: "Build" }, { value: "levi", name: "levi" }] }] : []), { id: "llm", name: "Model", category: "model", type: "select", currentValue: "a", options: [{ value: "a", name: "A" }, { value: "b", name: "B" }] }],
 };
 let prompting;
 
 const on = {
   initialize: (id) =>
-    send({ id, result: { protocolVersion: has("v9") ? 9 : 1, agentCapabilities: { loadSession: has("load"), sessionCapabilities: has("resume") ? { resume: {} } : {} } } }),
+    send({ id, result: { protocolVersion: has("v9") ? 9 : 1, agentCapabilities: { loadSession: has("load"), sessionCapabilities: { ...(has("resume") ? { resume: {} } : {}), ...(has("delete") ? { delete: {} } : {}) } } } }),
   "session/new": (id) => (has("auth") ? fail(id, -32000, "Authentication required") : has("hang-start") ? undefined : send({ id, result: { sessionId: "s1", ...(has("bare") ? {} : state) } })),
   "session/resume": (id) => (has("gone") ? fail(id, -32002, "Resource not found") : send({ id, result: state })),
   "session/load": (id) => {
     say("an old answer");
     send({ id, result: state });
   },
+  "session/delete": (id) => send({ id, result: {} }),
   "session/set_mode": (id) => send({ id, result: {} }),
-  "session/set_config_option": (id) => send({ id, result: { configOptions: state.configOptions } }),
+  "session/set_config_option": (id, p) => {
+    if (!has("deaf")) state.configOptions.find((o) => o.id === p.configId).currentValue = p.value;
+    send({ id, result: { configOptions: state.configOptions } });
+  },
   "session/cancel": () => {
     if (!has("stubborn")) send({ id: prompting, result: { stopReason: "cancelled" } });
   },
@@ -70,7 +75,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     say(`outcome ${JSON.stringify(m.result.outcome)}`);
     return send({ id: prompting, result: { stopReason: "end_turn" } });
   }
-  on[m.method]?.(m.id);
+  on[m.method]?.(m.id, m.params);
 });
 // A stubborn agent stays when its input closes, and ignores SIGTERM.
 if (has("stubborn")) {

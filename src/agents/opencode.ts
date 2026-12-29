@@ -6,6 +6,7 @@ import { log } from "../util/log.js";
 import type { Backend } from "./backend.js";
 import { mcpServerCommand } from "./mcp-config.js";
 import { classifyFailure } from "./router.js";
+import { runOpencodeAcp } from "./acp/opencode.js";
 import { missingKeys, passEnvHint } from "./opencode-keys.js";
 import { openAgentBox } from "./sandbox.js";
 
@@ -38,6 +39,7 @@ export const opencodeBackend: Backend = {
 
   async run(task) {
     const { cfg } = task.ctx;
+    if (cfg.backends.transport === "acp") return runOpencodeAcp(task);
     const oc = cfg.backends.opencode;
     const box = await openAgentBox(cfg, "opencode", mcpServerCommand(task.role, task.ctx.root, task.stateRoot, { all: true, maxTurns: oc.maxSteps }));
     const config = opencodeConfig(task.role, task.system, box.mcp, oc.maxSteps, cfg);

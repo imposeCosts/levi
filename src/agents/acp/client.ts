@@ -34,6 +34,8 @@ export interface AcpTask {
   model?: string;
   /** The session's title in the agent's history. Without one, some agents ask a model for it. */
   title?: string;
+  /** Delete the session afterwards, where the agent can: levi will not continue it, and it would fill the user's history. */
+  discard?: boolean;
   timeoutMs: number;
   /** After a timeout, how long the agent gets to end its turn before it is stopped. */
   cancelMs?: number;
@@ -51,6 +53,7 @@ export interface AcpResult {
 /** Starting an agent and its MCP servers. */
 const SETUP_MS = 2 * 60_000;
 const CANCEL_MS = 10_000;
+const DISCARD_MS = 5_000;
 const AUTH_REQUIRED = -32000;
 
 export function refusal(p: RequestPermissionRequest): RequestPermissionResponse {
@@ -79,6 +82,7 @@ export async function runAcp(t: AcpTask): Promise<AcpResult> {
   const refused: string[] = [];
   let session: string | undefined;
   let listening = false;
+  let discard = false;
 
   const app = client({ name: "levi" })
     .onNotification(methods.client.session.update, ({ params }) => {
@@ -99,8 +103,10 @@ export async function runAcp(t: AcpTask): Promise<AcpResult> {
   const conn = app.connect(ndJsonStream(Writable.toWeb(t.proc.stdin) as WritableStream<Uint8Array>, Readable.toWeb(t.proc.stdout) as ReadableStream<Uint8Array>));
   const agent = conn.agent;
   try {
-    const { id, resumed } = await within(SETUP_MS, `${t.name} timed out while starting`, setup(agent, t, (s) => (session = s)));
-    session = id;
+    const { id, resumed } = await within(SETUP_MS, `${t.name} timed out while starting`, setup(agent, t, (s, canDelete) => {
+      session = s;
+      discard = !!t.discard && canDelete;
+    }));
     listening = true;
     const answer = agent.request(methods.agent.session.prompt, { sessionId: id, prompt: [{ type: "text", text: resumed ? t.resume!.prompt : t.prompt }] });
     const r = await within(t.timeoutMs, `${t.name} timed out`, answer, async () => {
@@ -121,12 +127,13 @@ export async function runAcp(t: AcpTask): Promise<AcpResult> {
     if (end && !(e instanceof TimeoutError)) throw new Error(`${t.name} ended early (exit ${end.exitCode}): ${t.proc.stderrTail().trim().slice(-800) || (e as Error).message}`, { cause: e });
     throw e;
   } finally {
+    if (discard) await Promise.race([agent.request(methods.agent.session.delete, { sessionId: session! }).catch((e: unknown) => log.debug(`${t.name}: session not deleted: ${(e as Error).message}`)), later(DISCARD_MS)]);
     conn.close();
     await t.proc.stop();
   }
 }
 
-async function setup(agent: ClientContext, t: AcpTask, started: (id: string) => void): Promise<{ id: string; resumed: boolean }> {
+async function setup(agent: ClientContext, t: AcpTask, started: (id: string, canDelete: boolean) => void): Promise<{ id: string; resumed: boolean }> {
   const init = await agent.request(methods.agent.initialize, {
     protocolVersion: PROTOCOL_VERSION,
     clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
@@ -144,12 +151,9 @@ async function setup(agent: ClientContext, t: AcpTask, started: (id: string) => 
     id = fresh.sessionId;
     s = fresh;
   }
-  started(id!);
+  started(id!, !!init.agentCapabilities?.sessionCapabilities?.delete);
 
-  if (t.mode && s.modes?.currentModeId !== t.mode) {
-    if (!s.modes?.availableModes.some((m) => m.id === t.mode)) throw new Error(`${t.name} is not available: it has no "${t.mode}" mode, which levi needs to limit it`);
-    await agent.request(methods.agent.session.setMode, { sessionId: id!, modeId: t.mode });
-  }
+  if (t.mode) await setMode(agent, t.name, id!, s, t.mode);
   if (t.model) {
     const option = s.configOptions?.find((o) => o.category === "model");
     if (!option) throw new Error(`${t.name} does not let levi choose a model (asked for ${t.model})`);
@@ -157,6 +161,19 @@ async function setup(agent: ClientContext, t: AcpTask, started: (id: string) => 
   }
   if (t.title && !old && init.agentCapabilities?.sessionCapabilities?.title) await agent.request(methods.agent.session.setTitle, { sessionId: id!, title: t.title });
   return { id: id!, resumed: !!old };
+}
+
+/** Agents offer their modes as such, or as a config option of the category "mode" (opencode). */
+async function setMode(agent: ClientContext, name: string, sessionId: string, s: Pick<NewSessionResponse, "modes" | "configOptions">, mode: string): Promise<void> {
+  const fail = (why: string) => new Error(`${name} is not available: it ${why} "${mode}" mode, which levi needs to limit it`);
+  if (s.modes?.availableModes.some((m) => m.id === mode)) {
+    if (s.modes.currentModeId !== mode) await agent.request(methods.agent.session.setMode, { sessionId, modeId: mode });
+    return;
+  }
+  const option = s.configOptions?.find((o) => o.category === "mode" && o.type === "select" && o.options.some((x) => ("options" in x ? x.options : [x]).some((v) => v.value === mode)));
+  if (!option) throw fail("has no");
+  const r = await agent.request(methods.agent.session.setConfigOption, { sessionId, configId: option.id, value: mode });
+  if (r.configOptions.find((o) => o.id === option.id)?.currentValue !== mode) throw fail("did not switch to the");
 }
 
 /** undefined when the session cannot be continued (deleted, expired, or the agent cannot do it). */

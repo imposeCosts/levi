@@ -90,7 +90,8 @@ export class Turn {
     if (!this.log) return;
     const u = o.usage;
     // The cost is a total of the session: after a resume it holds what earlier runs already counted.
-    const cost = o.resumed ? undefined : this.cost;
+    // Free models and those without a known price report 0, which is not a price either.
+    const cost = o.resumed ? undefined : this.cost || undefined;
     // Nothing reported: say nothing, so the summary shows "usage not reported" rather than zeros.
     if (!u && cost === undefined) return;
     emit("agent.usage", {
