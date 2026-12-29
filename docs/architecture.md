@@ -65,6 +65,7 @@ levi is a deterministic pipeline that calls an LLM only at specific steps. Scann
 | `src/deps/sbom.ts`, `src/deps/sbom-sign.ts`, `src/deps/inventory.ts` | reads, compares and signs SBOMs; every package the lockfiles name |
 | `src/deps/more-locks.ts`, `src/deps/ranges.ts`, `src/deps/manifests.ts` | more lockfile formats; version ranges; manifests that changed without their lockfile |
 | `src/deps/usage.ts`, `src/deps/build-lock.ts` | is a vulnerable package used?; uv and Poetry updates in a sandbox when they may build packages |
+| `src/agents/acp/` | talks to agents over the Agent Client Protocol: `client.ts` runs one task, `events.ts` turns updates into levi's events, `claude.ts` is Claude Code through its adapter (opt-in) |
 | `src/agents/difficulty.ts`, `src/agents/outcomes.ts` | how hard a finding is; what each attempt came to |
 | `src/detect/home-packages.ts` | `levi doctor --package-settings` |
 | `src/deps/dependabot.ts`, `src/deps/fleet.ts` | reads Dependabot's alerts and pull requests; works through them, one branch per repository |

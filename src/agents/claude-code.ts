@@ -1,13 +1,13 @@
 import { toolsFor } from "../tools/registry.js";
 import { emit } from "../util/events.js";
 import { which } from "../util/exec.js";
-import type { Backend } from "./backend.js";
+import type { AgentTask, Backend } from "./backend.js";
 import { mcpServerCommand, writeMcpConfig } from "./mcp-config.js";
 import { openAgentBox } from "./sandbox.js";
 import { limitNotice } from "./usage-limit.js";
 
 // Belt and braces: `--tools ""` already removes every built-in tool.
-const DENIED = ["Bash", "Read", "Grep", "Glob", "LS", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent"];
+export const DENIED = ["Bash", "Read", "Grep", "Glob", "LS", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent"];
 
 /**
  * Arguments for `claude -p`. `--setting-sources user` keeps the user's own
@@ -44,6 +44,26 @@ export function claudeCodeArgs(o: { prompt: string; system: string; mcpFile: str
   return args;
 }
 
+/** The role's levi tools, as Claude Code names them. */
+export const claudeTools = (task: AgentTask) => toolsFor(task.role, { cfg: task.ctx.cfg }).map((t) => `mcp__levi__${t.name}`);
+
+/** Whatever auth the user's claude already uses. */
+export const claudeEnv = () => Object.keys(process.env).filter((k) => k.startsWith("ANTHROPIC_") || k.startsWith("CLAUDE_"));
+
+/** Tokens in the context window after this message. */
+export function tokensUsed(ev: StreamEvent): number | undefined {
+  const u = ev.type === "assistant" ? ev.message?.usage : undefined;
+  return u && (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.output_tokens ?? 0);
+}
+
+/** Remember the session for the next run, and how much room it has left. */
+export function endSession(task: AgentTask, id: string | undefined, result: StreamEvent | null | undefined, used: number): void {
+  if (!task.session) return;
+  task.session.id = id;
+  const window = Math.max(0, ...Object.values(result?.modelUsage ?? {}).map((m) => m.contextWindow ?? 0));
+  task.session.contextLeft = window && used ? Math.max(0, Math.floor((1 - used / window) * 100)) : undefined;
+}
+
 /**
  * Shells out to the user's own `claude` CLI (their existing login) in
  * non-interactive mode with NO built-in tools (`--tools ""`): every file read,
@@ -54,16 +74,17 @@ export function claudeCodeArgs(o: { prompt: string; system: string; mcpFile: str
 export const claudeCodeBackend: Backend = {
   name: "claude-code",
 
-  async unavailable() {
-    return (await which("claude")) ? null : "`claude` not on PATH";
+  async unavailable(cfg) {
+    if (!(await which("claude"))) return "`claude` not on PATH";
+    return cfg.backends.transport === "acp" ? (await import("./acp/claude.js")).claudeAcpUnavailable() : null;
   },
 
   async run(task) {
+    if (task.ctx.cfg.backends.transport === "acp") return (await import("./acp/claude.js")).runClaudeAcp(task);
     const { cfg } = task.ctx;
     const resume = task.session?.id;
     let used = 0;
     let result: StreamEvent | null = null;
-    const tools = toolsFor(task.role, { cfg: task.ctx.cfg }).map((t) => `mcp__levi__${t.name}`);
     const box = await openAgentBox(cfg, "claude", mcpServerCommand(task.role, task.ctx.root, task.stateRoot, { all: true, maxTurns: cfg.backends.claudeCode.maxTurns }));
     const mcp = writeMcpConfig(task.ctx.workDir, box.mcp);
     try {
@@ -72,21 +93,19 @@ export const claudeCodeBackend: Backend = {
         resume,
         system: task.system,
         mcpFile: mcp.file,
-        tools,
+        tools: claudeTools(task),
         maxTurns: cfg.backends.claudeCode.maxTurns,
         model: cfg.backends.claudeCode.model,
       });
       const r = await box.run(args, {
         cwd: task.ctx.root,
         timeoutMs: 45 * 60_000,
-        // Keep whatever auth the user's claude already uses.
-        keepEnv: Object.keys(process.env).filter((k) => k.startsWith("ANTHROPIC_") || k.startsWith("CLAUDE_")),
+        keepEnv: claudeEnv(),
         onStdoutLine: (line) => {
           const ev = parseStreamLine(line);
           if (ev) {
             if (ev.type === "result") result = ev;
-            const u = ev.type === "assistant" ? ev.message?.usage : undefined;
-            if (u) used = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.output_tokens ?? 0);
+            used = tokensUsed(ev) ?? used;
             logStreamEvent(ev);
           }
         },
@@ -114,11 +133,7 @@ export const claudeCodeBackend: Backend = {
       // instead of the notice being taken for the agent's answer.
       const notice = limitNotice(result.result ?? "");
       if (notice) throw new Error(notice);
-      if (task.session) {
-        task.session.id = result.session_id;
-        const window = Math.max(0, ...Object.values(result.modelUsage ?? {}).map((m) => m.contextWindow ?? 0));
-        task.session.contextLeft = window && used ? Math.max(0, Math.floor((1 - used / window) * 100)) : undefined;
-      }
+      endSession(task, result.session_id, result, used);
       return { text: result.result ?? "", backend: "claude-code" };
     } finally {
       box.close();
@@ -127,7 +142,7 @@ export const claudeCodeBackend: Backend = {
   },
 };
 
-interface StreamEvent {
+export interface StreamEvent {
   type: string;
   subtype?: string;
   model?: string;

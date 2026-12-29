@@ -49,6 +49,11 @@ export type CveMcpExtraTool = z.infer<typeof CveMcpExtraTool>;
 export const Config = z.object({
   version: z.literal(1).default(1),
   backends: z.object({
+    /**
+     * How levi talks to an agent's program. acp: the Agent Client Protocol, so far for Claude Code
+     * only and still being tried; the other agents always use cli.
+     */
+    transport: z.enum(["cli", "acp"]).default("cli"),
     /** Tried in order; the first one that is installed/configured is used. */
     // cursor is left out until chosen (-b cursor, or add it here): see the README.
     order: z.array(BackendName).default(["claude-code", "codex", "anthropic-api", "ollama", "opencode"]),
