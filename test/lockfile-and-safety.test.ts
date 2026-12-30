@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { extractJson, field, tag } from "../src/agents/parse.js";
+import { extractJson, extractJsonRepair, field, tag } from "../src/agents/parse.js";
 import { Config, type Finding, Suppressions } from "../src/config/schema.js";
 import { fromPurl, toPurl } from "../src/deps/ecosystems.js";
 import { LOCKFILES, lockDiff } from "../src/deps/lockfile.js";
@@ -117,6 +117,29 @@ describe("agent output parsing", () => {
     expect(field(t, "REVIEW")).toBe("ACCEPT");
     expect(extractJson('blah ```json\n{"verdict":"hold"}\n``` done')).toEqual({ verdict: "hold" });
     expect(extractJson('reasoning... {"verdict": "allow", "reasons": ["a {b}"]}')).toEqual({ verdict: "allow", reasons: ["a {b}"] });
+  });
+
+  it("keeps the findings that parse when one quote is unescaped", () => {
+    // A PHP line copied into a string without escaping its quotes: the whole answer stops being JSON.
+    const broken = '```json\n{"read": ["a.php", "b.php"], "findings": [\n  {"file": "a.php", "line": 41, "quote": "$id = $_REQUEST["id"];", "cwe": "CWE-89", "title": "SQLi"},\n  {"file": "b.php", "line": 20, "quote": "print $name;", "cwe": "CWE-79", "title": "XSS"},\n  {"file": "b.php", "line": 33, "quote": "echo $x;", "cwe": "CWE-79", "title": "XSS2"}\n]}\n```';
+    const r = extractJsonRepair(broken);
+    expect(r.partial).toBe(true);
+    expect(r.kept).toBe(2); // the two that parse; only the broken one is lost
+    expect((r.value as { read: string[] }).read).toEqual(["a.php", "b.php"]);
+    expect((r.value as { findings: Array<{ title: string }> }).findings.map((f) => f.title)).toEqual(["XSS", "XSS2"]);
+    expect(r.tail).toContain("findings"); // enough to show the model what to resend
+  });
+
+  it("leaves a valid answer untouched", () => {
+    const good = '```json\n{"read": ["a"], "findings": [{"file": "a", "line": 1, "quote": "q", "cwe": "CWE-89", "title": "t"}]}\n```';
+    const r = extractJsonRepair(good);
+    expect(r.partial).toBe(false);
+    expect(r.kept).toBe(0);
+    expect((r.value as { findings: unknown[] }).findings).toHaveLength(1);
+  });
+
+  it("throws only when nothing parses", () => {
+    expect(() => extractJsonRepair("I looked, all fine")).toThrow(/no JSON object/);
   });
 });
 

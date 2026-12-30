@@ -116,6 +116,24 @@ describe("what was read", () => {
     expect(out.err()).toContain("not read: src/api.js");
   });
 
+  it("keeps the findings that parse when a quote is unescaped, and asks for the rest", async () => {
+    // The answer copies a line with unescaped quotes: one finding is lost, one is kept, and levi
+    // asks the model again for the part that broke instead of throwing the whole batch away.
+    const broken = '```json\n{"read": ["src/api.js"], "findings": [\n  {"file": "src/api.js", "line": 3, "quote": "return db.invoice("id");", "cwe": "CWE-639", "severity": "high", "title": "Broken quote finding"},\n  {"file": "src/api.js", "line": 3, "quote": "return db.invoice(id);", "cwe": "CWE-639", "severity": "high", "title": "Kept finding"}\n]}\n```';
+    const fixed = answer([claim()], ["src/api.js"]);
+    let n = 0;
+    const a = agents({ "claude-code": by({ hunt: () => (n++ === 0 ? broken : fixed) }) });
+    await scan();
+    // The kept finding is reported; the batch is not thrown away.
+    expect(st.ledger().findings).toMatchObject([{ tool: HUNT_TOOL, title: "Kept finding" }]);
+    // levi logged a real error naming the file and what happened, not just "[".
+    expect(out.err()).toContain("src/api.js: the answer held a quote the model did not escape");
+    expect(out.err()).not.toContain(": [ (");
+    // It asked the model again (a second hunt call) to send the part that broke.
+    expect(a["claude-code"].calls.filter((c) => c.role === "hunt")).toHaveLength(2);
+    expect(a["claude-code"].calls[1]!.prompt).toContain("without escaping");
+  });
+
   it("is limited per scan, and the rest is named", async () => {
     write(root, Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`src/f${i}.js`, `export const a${i} = 1;\n`])));
     levi(root, { triage: { hunt: { maxBatches: 1 } } });

@@ -9,8 +9,10 @@ import { threatContext, verifyPrompt, verifySystem } from "../agents/prompts.js"
 import type { BackendName, LedgerEntry, Severity } from "../config/schema.js";
 import { severityRank } from "../config/schema.js";
 import { ProjectState } from "../config/state.js";
+import { decisionSettings } from "../decisions/client.js";
+import { dropStaleEstimates, estimateFindings } from "../decisions/scan.js";
 import { runStamp } from "../git/worktree.js";
-import { ledgerReport } from "../report/markdown.js";
+import { ledgerReport, riskSection } from "../report/markdown.js";
 import { scanRepo } from "../scanners/run.js";
 import { hunt, recheckHunted } from "../triage/hunt.js";
 import { checkReachability } from "../triage/reachability.js";
@@ -86,8 +88,13 @@ export async function runScan(root: string, opts: ScanOptions): Promise<{ exitCo
     const n = markBaseline(ledger);
     log.ok(`baseline: ${n} open finding(s) recorded as known debt; from now on scans fail only on new findings (--include-baseline to count them)`);
   }
+  dropStaleEstimates(root, ledger.findings);
   state.saveLedger(ledger);
   hunted?.commit();
+  if (opts.verify !== false && decisionSettings()) {
+    await estimateFindings(root, openFindings(ledger).filter((f) => severityRank(f.severity) >= severityRank(opts.minSeverity)));
+    state.saveLedger(ledger);
+  }
 
   // On by default: skipped with --no-verify, or triage.verifiers: 0 in config.
   if (opts.verify !== false) {
@@ -98,7 +105,7 @@ export async function runScan(root: string, opts: ScanOptions): Promise<{ exitCo
   else log.info("no agent read the code or checked the findings (--no-verify)");
 
   const final = state.ledger();
-  const reportPath = state.writeReport(`scan-${runStamp()}.md`, ledgerReport(final, `levi scan — ${project.name}`));
+  const reportPath = state.writeReport(`scan-${runStamp()}.md`, ledgerReport(final, `levi scan — ${project.name}`, riskSection(hunted?.risk ?? [])));
   log.ok(`report: ${reportPath}`);
 
   const open = failingFindings(final, (f) => severityRank(f.severity) >= severityRank(opts.minSeverity), opts.includeBaseline);
@@ -122,10 +129,13 @@ async function verifyFindings(root: string, state: ProjectState, opts: ScanOptio
   }
   const n = cfg.triage.verifiers;
   const ledger = state.ledger();
+  // Within a severity only, and what has no estimate in the middle.
+  const byEstimate = decisionSettings()?.order === true;
+  const likely = (f: LedgerEntry) => f.estimate?.p ?? 0.5;
   const pending = openFindings(ledger)
     .filter((f) => f.status !== "triaged" && !f.verification && f.file && !f.packageName)
     .filter((f) => severityRank(f.severity) >= severityRank(opts.minSeverity))
-    .sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
+    .sort((a, b) => severityRank(b.severity) - severityRank(a.severity) || (byEstimate ? likely(b) - likely(a) : 0));
   const targets = pending.slice(0, MAX_VERIFY_PER_SCAN);
   if (targets.length === 0) {
     log.info("no new code findings to verify");

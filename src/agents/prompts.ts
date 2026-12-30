@@ -215,6 +215,20 @@ export function huntPrompt(files: Array<{ file: string; lines: number }>, leads:
   ].filter(Boolean).join("\n\n");
 }
 
+/**
+ * Asks the model to send again the part of its answer that did not parse, because it copied a line
+ * of code with its quotes unescaped. Shows the answer it already has (wrapped as data) and the part
+ * that broke, and asks for the same JSON with every quote inside a string escaped.
+ */
+export function huntRetryPrompt(files: Array<{ file: string; lines: number }>, kept: unknown, brokenTail: string): string {
+  return [
+    `Your last answer to read ${wrapUntrusted(files.map((f) => f.file).join(", "), "file names")} was not valid JSON: it copied a line of code into a string without escaping the quotes in it.`,
+    `What I could read of it:\n${wrapUntrusted(JSON.stringify(kept, null, 1), "your earlier answer")}`,
+    `The part that broke off:\n${wrapUntrusted(brokenTail, "the rest of your answer")}`,
+    `Send the whole answer again as one \`\`\`json block, with the same "read" list and every finding. Escape each " and \\ inside a string as \\" and \\\\, so a line of code like $_REQUEST["id"] is written as $_REQUEST[\\"id\\"]. Return only the JSON object.`,
+  ].join("\n\n");
+}
+
 // ---------------------------------------------------------------------------
 // Fix
 // ---------------------------------------------------------------------------

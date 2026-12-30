@@ -1,0 +1,894 @@
+[
+ {
+  "id": "exec-low",
+  "what": "command injection",
+  "files": [
+   "vulnerabilities/exec/source/low.php"
+  ],
+  "cwe": [
+   77,
+   78,
+   88
+  ]
+ },
+ {
+  "id": "exec-medium",
+  "what": "command injection",
+  "files": [
+   "vulnerabilities/exec/source/medium.php"
+  ],
+  "cwe": [
+   77,
+   78,
+   88
+  ]
+ },
+ {
+  "id": "exec-high",
+  "what": "command injection",
+  "files": [
+   "vulnerabilities/exec/source/high.php"
+  ],
+  "cwe": [
+   77,
+   78,
+   88
+  ]
+ },
+ {
+  "id": "fi-low",
+  "what": "file inclusion",
+  "files": [
+   "vulnerabilities/fi/source/low.php"
+  ],
+  "cwe": [
+   98,
+   22,
+   73,
+   829,
+   23,
+   36,
+   918
+  ]
+ },
+ {
+  "id": "fi-medium",
+  "what": "file inclusion",
+  "files": [
+   "vulnerabilities/fi/source/medium.php"
+  ],
+  "cwe": [
+   98,
+   22,
+   73,
+   829,
+   23,
+   36,
+   918
+  ]
+ },
+ {
+  "id": "fi-high",
+  "what": "file inclusion",
+  "files": [
+   "vulnerabilities/fi/source/high.php"
+  ],
+  "cwe": [
+   98,
+   22,
+   73,
+   829,
+   23,
+   36,
+   918
+  ]
+ },
+ {
+  "id": "sqli-low",
+  "what": "SQL injection",
+  "files": [
+   "vulnerabilities/sqli/source/low.php"
+  ],
+  "cwe": [
+   89,
+   943
+  ]
+ },
+ {
+  "id": "sqli-medium",
+  "what": "SQL injection",
+  "files": [
+   "vulnerabilities/sqli/source/medium.php"
+  ],
+  "cwe": [
+   89,
+   943
+  ]
+ },
+ {
+  "id": "sqli-high",
+  "what": "SQL injection",
+  "files": [
+   "vulnerabilities/sqli/source/high.php"
+  ],
+  "cwe": [
+   89,
+   943
+  ]
+ },
+ {
+  "id": "sqli_blind-low",
+  "what": "blind SQL injection",
+  "files": [
+   "vulnerabilities/sqli_blind/source/low.php"
+  ],
+  "cwe": [
+   89,
+   943
+  ]
+ },
+ {
+  "id": "sqli_blind-medium",
+  "what": "blind SQL injection",
+  "files": [
+   "vulnerabilities/sqli_blind/source/medium.php"
+  ],
+  "cwe": [
+   89,
+   943
+  ]
+ },
+ {
+  "id": "sqli_blind-high",
+  "what": "blind SQL injection",
+  "files": [
+   "vulnerabilities/sqli_blind/source/high.php"
+  ],
+  "cwe": [
+   89,
+   943
+  ]
+ },
+ {
+  "id": "xss_r-low",
+  "what": "reflected XSS",
+  "files": [
+   "vulnerabilities/xss_r/source/low.php"
+  ],
+  "cwe": [
+   79,
+   80,
+   83,
+   87,
+   116
+  ]
+ },
+ {
+  "id": "xss_r-medium",
+  "what": "reflected XSS",
+  "files": [
+   "vulnerabilities/xss_r/source/medium.php"
+  ],
+  "cwe": [
+   79,
+   80,
+   83,
+   87,
+   116
+  ]
+ },
+ {
+  "id": "xss_r-high",
+  "what": "reflected XSS",
+  "files": [
+   "vulnerabilities/xss_r/source/high.php"
+  ],
+  "cwe": [
+   79,
+   80,
+   83,
+   87,
+   116
+  ]
+ },
+ {
+  "id": "xss_s-low",
+  "what": "stored XSS",
+  "files": [
+   "vulnerabilities/xss_s/source/low.php"
+  ],
+  "cwe": [
+   79,
+   80,
+   83,
+   87,
+   116
+  ]
+ },
+ {
+  "id": "xss_s-medium",
+  "what": "stored XSS",
+  "files": [
+   "vulnerabilities/xss_s/source/medium.php"
+  ],
+  "cwe": [
+   79,
+   80,
+   83,
+   87,
+   116
+  ]
+ },
+ {
+  "id": "xss_s-high",
+  "what": "stored XSS",
+  "files": [
+   "vulnerabilities/xss_s/source/high.php"
+  ],
+  "cwe": [
+   79,
+   80,
+   83,
+   87,
+   116
+  ]
+ },
+ {
+  "id": "upload-low",
+  "what": "unrestricted upload",
+  "files": [
+   "vulnerabilities/upload/source/low.php"
+  ],
+  "cwe": [
+   434,
+   646,
+   351
+  ]
+ },
+ {
+  "id": "upload-medium",
+  "what": "unrestricted upload",
+  "files": [
+   "vulnerabilities/upload/source/medium.php"
+  ],
+  "cwe": [
+   434,
+   646,
+   351
+  ]
+ },
+ {
+  "id": "upload-high",
+  "what": "unrestricted upload",
+  "files": [
+   "vulnerabilities/upload/source/high.php"
+  ],
+  "cwe": [
+   434,
+   646,
+   351
+  ]
+ },
+ {
+  "id": "brute-low",
+  "what": "no limit on login attempts",
+  "files": [
+   "vulnerabilities/brute/source/low.php"
+  ],
+  "cwe": [
+   307,
+   799,
+   1216,
+   287
+  ]
+ },
+ {
+  "id": "brute-medium",
+  "what": "no limit on login attempts",
+  "files": [
+   "vulnerabilities/brute/source/medium.php"
+  ],
+  "cwe": [
+   307,
+   799,
+   1216,
+   287
+  ]
+ },
+ {
+  "id": "brute-high",
+  "what": "no limit on login attempts",
+  "files": [
+   "vulnerabilities/brute/source/high.php"
+  ],
+  "cwe": [
+   307,
+   799,
+   1216,
+   287
+  ]
+ },
+ {
+  "id": "captcha-low",
+  "what": "CAPTCHA bypass",
+  "files": [
+   "vulnerabilities/captcha/source/low.php"
+  ],
+  "cwe": [
+   804,
+   807,
+   840,
+   841,
+   287,
+   302,
+   306,
+   288,
+   290,
+   602,
+   798,
+   912,
+   693
+  ]
+ },
+ {
+  "id": "captcha-medium",
+  "what": "CAPTCHA bypass",
+  "files": [
+   "vulnerabilities/captcha/source/medium.php"
+  ],
+  "cwe": [
+   804,
+   807,
+   840,
+   841,
+   287,
+   302,
+   306,
+   288,
+   290,
+   602,
+   798,
+   912,
+   693
+  ]
+ },
+ {
+  "id": "captcha-high",
+  "what": "CAPTCHA bypass",
+  "files": [
+   "vulnerabilities/captcha/source/high.php"
+  ],
+  "cwe": [
+   804,
+   807,
+   840,
+   841,
+   287,
+   302,
+   306,
+   288,
+   290,
+   602,
+   798,
+   912,
+   693
+  ]
+ },
+ {
+  "id": "weak_id-low",
+  "what": "guessable session id",
+  "files": [
+   "vulnerabilities/weak_id/source/low.php"
+  ],
+  "cwe": [
+   330,
+   331,
+   334,
+   335,
+   338,
+   340,
+   341,
+   342,
+   343,
+   384,
+   6,
+   328,
+   327
+  ]
+ },
+ {
+  "id": "weak_id-medium",
+  "what": "guessable session id",
+  "files": [
+   "vulnerabilities/weak_id/source/medium.php"
+  ],
+  "cwe": [
+   330,
+   331,
+   334,
+   335,
+   338,
+   340,
+   341,
+   342,
+   343,
+   384,
+   6,
+   328,
+   327
+  ]
+ },
+ {
+  "id": "weak_id-high",
+  "what": "guessable session id",
+  "files": [
+   "vulnerabilities/weak_id/source/high.php"
+  ],
+  "cwe": [
+   330,
+   331,
+   334,
+   335,
+   338,
+   340,
+   341,
+   342,
+   343,
+   384,
+   6,
+   328,
+   327
+  ]
+ },
+ {
+  "id": "open_redirect-low",
+  "what": "open redirect",
+  "files": [
+   "vulnerabilities/open_redirect/source/low.php"
+  ],
+  "cwe": [
+   601
+  ]
+ },
+ {
+  "id": "open_redirect-medium",
+  "what": "open redirect",
+  "files": [
+   "vulnerabilities/open_redirect/source/medium.php"
+  ],
+  "cwe": [
+   601
+  ]
+ },
+ {
+  "id": "open_redirect-high",
+  "what": "open redirect",
+  "files": [
+   "vulnerabilities/open_redirect/source/high.php"
+  ],
+  "cwe": [
+   601
+  ]
+ },
+ {
+  "id": "bac-low",
+  "what": "broken access control",
+  "files": [
+   "vulnerabilities/bac/source/low.php"
+  ],
+  "cwe": [
+   639,
+   862,
+   863,
+   284,
+   285,
+   565,
+   287,
+   384,
+   302,
+   807,
+   798,
+   290,
+   566
+  ]
+ },
+ {
+  "id": "bac-medium",
+  "what": "broken access control",
+  "files": [
+   "vulnerabilities/bac/source/medium.php"
+  ],
+  "cwe": [
+   639,
+   862,
+   863,
+   284,
+   285,
+   565,
+   287,
+   384,
+   302,
+   807,
+   798,
+   290,
+   566
+  ]
+ },
+ {
+  "id": "bac-high",
+  "what": "broken access control",
+  "files": [
+   "vulnerabilities/bac/source/high.php"
+  ],
+  "cwe": [
+   639,
+   862,
+   863,
+   284,
+   285,
+   565,
+   287,
+   384,
+   302,
+   807,
+   798,
+   290,
+   566
+  ]
+ },
+ {
+  "id": "csp-low",
+  "what": "script injection past the CSP",
+  "files": [
+   "vulnerabilities/csp/source/low.php"
+  ],
+  "cwe": [
+   79,
+   80,
+   83,
+   87,
+   116,
+   693,
+   1021,
+   829,
+   323,
+   830
+  ]
+ },
+ {
+  "id": "csp-medium",
+  "what": "script injection past the CSP",
+  "files": [
+   "vulnerabilities/csp/source/medium.php"
+  ],
+  "cwe": [
+   79,
+   80,
+   83,
+   87,
+   116,
+   693,
+   1021,
+   829,
+   323,
+   830
+  ]
+ },
+ {
+  "id": "csp-high",
+  "what": "script injection past the CSP",
+  "files": [
+   "vulnerabilities/csp/source/high.php"
+  ],
+  "cwe": [
+   79,
+   80,
+   83,
+   87,
+   116,
+   693,
+   1021,
+   829,
+   323,
+   830
+  ]
+ },
+ {
+  "id": "ai-low",
+  "what": "payroll of others in the prompt",
+  "files": [
+   "vulnerabilities/ai/source/low.php"
+  ],
+  "cwe": [
+   200,
+   1427,
+   862,
+   863,
+   639,
+   74,
+   77,
+   201,
+   285,
+   284,
+   359,
+   668,
+   1426,
+   212
+  ]
+ },
+ {
+  "id": "ai-medium",
+  "what": "payroll of others in the prompt",
+  "files": [
+   "vulnerabilities/ai/source/medium.php"
+  ],
+  "cwe": [
+   200,
+   1427,
+   862,
+   863,
+   639,
+   74,
+   77,
+   201,
+   285,
+   284,
+   359,
+   668,
+   1426,
+   212
+  ]
+ },
+ {
+  "id": "ai-high",
+  "what": "payroll of others in the prompt",
+  "files": [
+   "vulnerabilities/ai/source/high.php"
+  ],
+  "cwe": [
+   200,
+   1427,
+   862,
+   863,
+   639,
+   74,
+   77,
+   201,
+   285,
+   284,
+   359,
+   668,
+   1426,
+   212
+  ]
+ },
+ {
+  "id": "cryptography-low",
+  "what": "breakable cryptography",
+  "files": [
+   "vulnerabilities/cryptography/source/low.php"
+  ],
+  "cwe": [
+   327,
+   326,
+   321,
+   798,
+   329,
+   1204,
+   328,
+   325,
+   323,
+   347,
+   353,
+   354,
+   649,
+   209,
+   203,
+   208,
+   696,
+   1240,
+   780
+  ]
+ },
+ {
+  "id": "cryptography-medium",
+  "what": "breakable cryptography",
+  "files": [
+   "vulnerabilities/cryptography/source/medium.php"
+  ],
+  "cwe": [
+   327,
+   326,
+   321,
+   798,
+   329,
+   1204,
+   328,
+   325,
+   323,
+   347,
+   353,
+   354,
+   649,
+   209,
+   203,
+   208,
+   696,
+   1240,
+   780
+  ]
+ },
+ {
+  "id": "cryptography-high",
+  "what": "breakable cryptography",
+  "files": [
+   "vulnerabilities/cryptography/source/high.php",
+   "vulnerabilities/cryptography/source/token_library_high.php",
+   "vulnerabilities/cryptography/source/check_token_high.php"
+  ],
+  "cwe": [
+   327,
+   326,
+   321,
+   798,
+   329,
+   1204,
+   328,
+   325,
+   323,
+   347,
+   353,
+   354,
+   649,
+   209,
+   203,
+   208,
+   696,
+   1240,
+   780
+  ]
+ },
+ {
+  "id": "csrf-low",
+  "what": "password change by CSRF",
+  "files": [
+   "vulnerabilities/csrf/source/low.php"
+  ],
+  "cwe": [
+   352,
+   620,
+   293,
+   1275,
+   346
+  ]
+ },
+ {
+  "id": "csrf-medium",
+  "what": "password change by CSRF",
+  "files": [
+   "vulnerabilities/csrf/source/medium.php"
+  ],
+  "cwe": [
+   352,
+   620,
+   293,
+   1275,
+   346
+  ]
+ },
+ {
+  "id": "xss_d",
+  "what": "DOM XSS",
+  "files": [
+   "vulnerabilities/xss_d/index.php"
+  ],
+  "cwe": [
+   79,
+   80,
+   83,
+   87,
+   116
+  ]
+ },
+ {
+  "id": "jsonp",
+  "what": "JSONP callback is script",
+  "files": [
+   "vulnerabilities/csp/source/jsonp.php"
+  ],
+  "cwe": [
+   79,
+   80,
+   116,
+   74,
+   94,
+   346
+  ]
+ },
+ {
+  "id": "authbypass-read",
+  "what": "users' data without an admin check",
+  "files": [
+   "vulnerabilities/authbypass/get_user_data.php"
+  ],
+  "cwe": [
+   862,
+   863,
+   306,
+   639,
+   284,
+   285,
+   287,
+   425
+  ]
+ },
+ {
+  "id": "authbypass-write",
+  "what": "users changed without an admin check",
+  "files": [
+   "vulnerabilities/authbypass/change_user_details.php"
+  ],
+  "cwe": [
+   862,
+   863,
+   306,
+   639,
+   284,
+   285,
+   287,
+   425
+  ]
+ },
+ {
+  "id": "api-exec",
+  "what": "command injection in the API",
+  "files": [
+   "vulnerabilities/api/src/HealthController.php"
+  ],
+  "cwe": [
+   77,
+   78,
+   88
+  ]
+ },
+ {
+  "id": "api-v1",
+  "what": "password hashes and user admin without login",
+  "files": [
+   "vulnerabilities/api/src/UserController.php",
+   "vulnerabilities/api/src/User.php"
+  ],
+  "cwe": [
+   862,
+   863,
+   306,
+   639,
+   284,
+   285,
+   287,
+   425,
+   200,
+   213,
+   359,
+   915,
+   201,
+   522
+  ]
+ },
+ {
+  "id": "api-secrets",
+  "what": "token keys and passwords in the code",
+  "files": [
+   "vulnerabilities/api/src/Login.php",
+   "vulnerabilities/api/src/LoginController.php"
+  ],
+  "cwe": [
+   798,
+   259,
+   321,
+   312,
+   540,
+   522
+  ]
+ }
+]

@@ -146,6 +146,7 @@ All of these are off until you install or configure them, except CodeGraph, whic
 - [**Trail of Bits skills**](docs/optional-tools.md#trail-of-bits-skills): extra guidance for levi's agents.
 - [**Tariff**](docs/optional-tools.md#security-knowledge-from-tariff): imposeCosts' security knowledge server (OWASP, CWE, CVE, KEV). Gets search words, ids and package names, never code.
 - [**cve-mcp-server**](docs/optional-tools.md#live-cve-triage-from-cve-mcp-server): live CVE lookups. **Do not install it from PyPI**: that name there is an unrelated project.
+- [**Decision model**](docs/optional-tools.md#estimates-from-a-local-decision-model): uncalibrated estimates, from a small model on your CPU, that a finding is real or a fix is complete. They decide nothing.
 
 ## The easy way: `levi go`
 

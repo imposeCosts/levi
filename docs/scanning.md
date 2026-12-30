@@ -40,6 +40,10 @@ A sceptical agent checks each new code finding (SAST, secrets, CI/CD) against th
 
 Turn it off with `--no-verify` for one run, or `triage.verifiers: 0` always; both also stop agents from reading the code. Without any agent backend the scan still completes and warns that nothing was verified.
 
+### Estimates
+
+With an optional [local decision model](optional-tools.md#estimates-from-a-local-decision-model), the report shows how likely each finding is real and which files look riskiest. These are uncalibrated scores and decide nothing. Off by default.
+
 ### Reachability
 
 For high and critical package vulnerabilities, the `reachability` agent traces the way from your code to the vulnerable part and reports the path, "no path found" or "not known". A path must name lines that exist.

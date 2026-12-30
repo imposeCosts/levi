@@ -78,6 +78,7 @@ levi is a deterministic pipeline that calls an LLM only at specific steps. Scann
 | `src/scanners/normalize.ts` | SARIF / osv-scanner JSON → `Finding`; stable snippet-based fingerprints; secret redaction; severity normalisation; dedupe |
 | `src/owasp/mapping.ts` | CWE and rule tags → Top 10:2025 + ASVS 5.0 chapters, with the 2021→2025 remap |
 | `src/index/` | the code index for agents: structure search with opengrep, CodeGraph, and optionally Joern, in a sandbox without network |
+| `src/decisions/` | optional estimates from a decision model on this machine: client, questions, use in a scan |
 | `src/triage/ledger.ts` | merges scans into the ledger: lifecycle, exposure-aware severity, SLA due dates, suppressions, owner hints |
 | `src/agents/` | the six backends behind one `Backend` interface, the prompts per role, and output parsing (tags, fields, JSON) |
 | `src/tools/registry.ts` | every tool an agent can call, with zod-validated input and the roles allowed to use it |

@@ -3,12 +3,14 @@ import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 
 import path from "node:path";
 import { z } from "zod";
 import type { Backend } from "../agents/backend.js";
-import { extractJson, field } from "../agents/parse.js";
-import { huntPrompt, huntSystem, threatContext, verifyPrompt, verifySystem } from "../agents/prompts.js";
+import { extractJsonRepair, field } from "../agents/parse.js";
+import { huntPrompt, huntRetryPrompt, huntSystem, threatContext, verifyPrompt, verifySystem } from "../agents/prompts.js";
 import { backendFor } from "../agents/router.js";
 import { type BackendName, type Finding, type LedgerEntry, Severity, type ThreatModel } from "../config/schema.js";
 import type { ProjectState } from "../config/state.js";
 import { userConfigDir } from "../config/user.js";
+import { decisionSettings } from "../decisions/client.js";
+import { estimateFiles, type FileRisk, riskBonus } from "../decisions/scan.js";
 import { headOf } from "../git/worktree.js";
 import { mapOwasp } from "../owasp/mapping.js";
 import { fingerprint } from "../scanners/normalize.js";
@@ -217,6 +219,8 @@ export interface HuntResult {
   read: number;
   before: number;
   left: number;
+  /** Estimates of the optional decision model, for the files it was asked about. */
+  risk: FileRisk[];
 }
 
 export async function hunt(root: string, state: ProjectState, leads: Finding[], opts: { backend?: BackendName; all?: boolean }): Promise<HuntResult | null> {
@@ -244,6 +248,12 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
   }
 
   await prepareIndexes(root, cfg);
+  const risk = await estimateFiles(root, todo.map((f) => f.file), SIGNS.map(([re]) => re));
+  if (risk.length && decisionSettings()?.order) {
+    const p = new Map(risk.map((r) => [r.file, r.p]));
+    const place = (f: CodeFile) => f.score + riskBonus(p.get(f.file) ?? 0);
+    todo.sort((a, b) => place(b) - place(a) || a.file.localeCompare(b.file));
+  }
   const all = makeBatches(todo);
   const batches = opts.all ? all : all.slice(0, cfg.triage.hunt.maxBatches);
   const byName = new Map(files.map((f) => [f.file, f]));
@@ -260,29 +270,57 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
     if (failed >= 2) return; // the agent or its quota is gone: the rest follows on the next scan
     const names = new Set(batch.map((f) => f.file));
     const here = (f: Finding) => !!f.file && names.has(f.file);
+    const task = {
+      role: "hunt" as const,
+      system: huntSystem(),
+      prompt: huntPrompt(batch, leads.filter(here), ledger.findings.filter((f) => here(f) && f.status !== "fixed"), context),
+      ctx: { root, cfg, depPolicy: state.depPolicy(), workDir: state.workDir },
+      stateRoot: root,
+      label: `read ${batch[0]!.file}${batch.length > 1 ? ` and ${batch.length - 1} more` : ""}`,
+    };
     try {
-      const r = await backend.run({
-        role: "hunt",
-        system: huntSystem(),
-        prompt: huntPrompt(batch, leads.filter(here), ledger.findings.filter((f) => here(f) && f.status !== "fixed"), context),
-        ctx: { root, cfg, depPolicy: state.depPolicy(), workDir: state.workDir },
-        stateRoot: root,
-        label: `read ${batch[0]!.file}${batch.length > 1 ? ` and ${batch.length - 1} more` : ""}`,
-      });
-      const a = z.object({ read: z.array(z.string()).catch([]).default([]), findings: z.array(z.unknown()) }).parse(extractJson(r.text));
-      failed = 0;
-      for (const f of a.read) if (names.has(f)) read.add(f);
-      for (const raw of a.findings.slice(0, MAX_PER_BATCH)) {
-        const f = toFinding(raw, root, byName);
-        if (!f) dropped++;
-        else if (!reported(f, [...leads, ...found, ...open.filter((o) => o.fingerprint !== f.fingerprint)])) {
-          found.push(f);
-          log.info(`  ${f.severity.padEnd(8)} ${f.file}:${f.line}  ${f.title}`);
+      const r = await backend.run(task);
+      const a = z.object({ read: z.array(z.string()).catch([]).default([]), findings: z.array(z.unknown()) });
+      // A line of code copied into the answer without its quotes escaped breaks the whole JSON.
+      // Keep what does parse, then ask the model once to send the rest, and log a real error either way.
+      const rep = extractJsonRepair(r.text);
+      const parsed = a.safeParse(rep.value);
+      if (!parsed.success || !parsed.data) {
+        failed++;
+        log.warn(`  not read: ${batch.map((f) => f.file).join(", ")}: answer was not the JSON shape levi asked for (again on the next scan)`);
+      } else {
+        failed = 0;
+        for (const f of parsed.data.read) if (names.has(f)) read.add(f);
+        const keep = (raws: unknown[]) => {
+          for (const raw of raws.slice(0, MAX_PER_BATCH)) {
+            const f = toFinding(raw, root, byName);
+            if (!f) dropped++;
+            else if (!reported(f, [...leads, ...found, ...open.filter((o) => o.fingerprint !== f.fingerprint)])) {
+              found.push(f);
+              log.info(`  ${f.severity.padEnd(8)} ${f.file}:${f.line}  ${f.title}`);
+            }
+          }
+        };
+        keep(parsed.data.findings);
+        if (rep.partial) {
+          log.warn(`  ${batch[0]!.file}${batch.length > 1 ? ` and ${batch.length - 1} more` : ""}: the answer held a quote the model did not escape; kept ${rep.kept} finding(s) and asked for the rest`);
+          try {
+            const retry = await backend.run({ ...task, prompt: huntRetryPrompt(batch, rep.value, rep.tail), label: `repair ${task.label}` });
+            const again = a.safeParse(extractJsonRepair(retry.text).value);
+            if (again.success && again.data) {
+              for (const f of again.data.read) if (names.has(f)) read.add(f);
+              keep(again.data.findings);
+            } else {
+              log.warn(`  the answer to ${batch[0]!.file} was still not valid JSON after one retry (again on the next scan)`);
+            }
+          } catch (e) {
+            log.warn(`  could not re-ask about ${batch[0]!.file}: ${plain((e as Error).message, 200)} (again on the next scan)`);
+          }
         }
       }
     } catch (e) {
       failed++;
-      log.warn(`  not read: ${batch.map((f) => f.file).join(", ")}: ${(e as Error).message.split("\n")[0]} (again on the next scan)`);
+      log.warn(`  not read: ${batch.map((f) => f.file).join(", ")}: ${plain((e as Error).message, 200)} (again on the next scan)`);
     }
   });
   const left = todo.length - read.size;
@@ -293,6 +331,7 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
     read: read.size,
     before,
     left,
+    risk,
     commit: () => {
       const now = readRecord(root);
       saveRecord(root, Object.fromEntries(files.flatMap((f) => (read.has(f.file) ? [[f.file, f.hash]] : now[f.file] ? [[f.file, now[f.file]!]] : []))));

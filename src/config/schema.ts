@@ -285,6 +285,22 @@ export const Config = z.object({
         .prefault({}),
     })
     .prefault({}),
+  /**
+   * Optional: probabilities from a small decision model that you run on this machine (decisions/client.ts).
+   * Read only from ~/.config/levi/config.yaml: a repository cannot switch it on or choose the address.
+   */
+  decisions: z
+    .object({
+      enabled: z.boolean().default(false),
+      /** A llama-server with a decision model. Only addresses of this machine are used. */
+      url: z.string().default("http://127.0.0.1:8031"),
+      /** Let the estimates decide what agents read and verify first. They never close, skip or approve anything. */
+      order: z.boolean().default(false),
+      /** Files estimated per scan, and the seconds a scan spends on files and, again, on findings. */
+      maxFiles: z.number().int().min(0).default(40),
+      maxSeconds: z.number().int().positive().default(120),
+    })
+    .prefault({}),
 });
 export type Config = z.infer<typeof Config>;
 
@@ -549,6 +565,17 @@ export const ThreatModel = z.object({
 });
 export type ThreatModel = z.infer<typeof ThreatModel>;
 
+/** A decision model's answer: its raw score between 0 and 1, not checked against real outcomes. */
+export const Estimate = z.object({
+  p: z.number().min(0).max(1),
+  model: z.string(),
+  /** Which question, with its version. */
+  question: z.string(),
+  /** Hash of what the model read: other code needs a new estimate. */
+  input: z.string(),
+});
+export type Estimate = z.infer<typeof Estimate>;
+
 // ---------------------------------------------------------------------------
 // Findings and their lifecycle (findings.json in .levi/private/, or in .levi/ with findings.store: repo)
 // ---------------------------------------------------------------------------
@@ -613,12 +640,14 @@ export const LedgerEntry = Finding.extend({
     })
     .optional(),
   fix: z
-    .object({ branch: z.string(), commit: z.string().optional(), patch: z.string().optional() })
+    .object({ branch: z.string(), commit: z.string().optional(), patch: z.string().optional(), /** That the fix is complete. */ estimate: Estimate.optional() })
     .optional(),
   /** Whether your code reaches the vulnerable part of this package, as an agent traced it. Says where to look first, nothing more. */
   reachability: z
     .object({ verdict: z.enum(["reachable", "not-found", "unknown"]), path: z.array(z.string()), why: z.string(), version: z.string(), at: z.string() })
     .optional(),
+  /** That the finding is real, from the optional decision model. Decides nothing. */
+  estimate: Estimate.optional(),
   /** Open when `levi scan --baseline` ran: known debt that does not fail scans (legacy projects). */
   baseline: z.boolean().optional(),
 });
