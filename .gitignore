@@ -11,6 +11,7 @@ coverage/
 # evals: downloaded upstream sources and run results
 evals/.cache/
 evals/results/
+__pycache__/
 
 # graphify: generated knowledge graph outputs
 graphify-out/

@@ -8,6 +8,7 @@ import { sandboxUnavailable } from "../agents/sandbox.js";
 import { GH_SECURE_REPO, ghSecureVersion } from "../scanners/gh-secure.js";
 import { run, versionOf, which } from "../util/exec.js";
 import { homePackageSettings } from "../detect/home-packages.js";
+import { decisionStatus } from "../decisions/client.js";
 import { cveMcpStatus } from "../knowledge/cve-mcp.js";
 import { tariffStatus } from "../knowledge/tariff.js";
 import { bold, dim, green, red, yellow } from "../util/log.js";
@@ -146,6 +147,10 @@ export async function doctor(root: string, opts: { json?: boolean; packageSettin
           ? "not configured — optional: knowledge.cveMcp.command in ~/.config/levi/config.yaml"
           : c.error,
     });
+  }
+  {
+    const d = await decisionStatus();
+    checks.push({ name: "decision model", role: "estimates for scans and fixes", ok: d.ok ? true : "warn", detail: d.detail });
   }
   checks.push({
     name: ".levi/",

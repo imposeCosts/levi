@@ -11,6 +11,8 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 - `levi doctor --routing`: which model solved how many fixes in this project, what stopped it and what an attempt cost. The record is `.levi/private/routing.jsonl`, on your machine only, without code, paths or finding text.
 - **Grok as a backend** (`-b grok`, `backends.grok`), over the Agent Client Protocol with `grok -p` as the backup. It has none of its own tools and gets a temporary home directory, because Grok otherwise starts the MCP servers and hooks from your Claude Code and Cursor settings. levi uses it only when you choose it. `cursor` stays as it is, although the Cursor app is now called Grok Build.
 - Three eval cases (passport, showdown, Twitter-Post-Fetcher), and `pnpm eval --routing on|off` to compare.
+- Two outside benchmarks as evals: `pnpm eval:patcheval` (PatchEval-Verified, 230 CVEs) and `pnpm eval:cwe-bench` (CWE-bench v2, 100 audit tasks, through Harbor). See [EVALS.md](EVALS.md#outside-benchmarks).
+- Optional estimates from a small decision model on your own CPU: how likely a finding is real, which files look riskiest and, in the pull request, how likely a fix is complete. They are uncalibrated and decide nothing. Off by default (`decisions.enabled`, only in your own config). See [Optional tools](docs/optional-tools.md#estimates-from-a-local-decision-model); `pnpm eval:decisions` measures a model.
 
 ### Changed
 

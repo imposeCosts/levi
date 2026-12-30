@@ -8,8 +8,10 @@ import { backendFor, classifyFailure, ladder, picksPerFinding } from "../agents/
 import { field, tag } from "../agents/parse.js";
 import { fixPrompt, fixSystem, reviewPrompt, reviewSystem, threatContext } from "../agents/prompts.js";
 import { limitNotice } from "../agents/usage-limit.js";
-import type { BackendName, Config, LedgerEntry, Severity } from "../config/schema.js";
+import type { BackendName, Config, Estimate, LedgerEntry, Severity } from "../config/schema.js";
 import { severityRank } from "../config/schema.js";
+import { estimate, percent } from "../decisions/client.js";
+import { FIX_COMPLETE, fixState } from "../decisions/questions.js";
 import { ProjectState } from "../config/state.js";
 import {
   changedFiles,
@@ -62,6 +64,8 @@ export interface Attempt {
   regressionTest?: RegressionTestResult;
   /** Set on a committed fix. */
   reviewed?: Reviewed;
+  /** That the committed fix is complete, from the optional decision model. No gate looks at it. */
+  estimate?: Estimate;
 }
 
 export async function fix(root: string, opts: FixOptions): Promise<number> {
@@ -113,6 +117,7 @@ export async function fix(root: string, opts: FixOptions): Promise<number> {
     (r) =>
       `| ${r.outcome} | ${r.title.replace(/\|/g, "\\|").slice(0, 80)} | \`${r.location}\` | ${r.commit ?? "—"} | ${r.attempts} | ${regressionCell(r.regressionTest)} | ${(r.rationale ?? r.detail).replace(/\|/g, "\\|").replace(/\n/g, " ").slice(0, 200)} |`,
   );
+  const estimated = results.filter((r) => r.estimate);
   const rotate = results.some((r) => r.location && /secret|gitleaks/i.test(r.title + r.detail));
   const runSection = [
     `## This run`,
@@ -122,6 +127,7 @@ export async function fix(root: string, opts: FixOptions): Promise<number> {
     `- Every patch: rescanned, ${cfg.fix.regressionTests.enabled ? `regression test written by a separate agent (kept only if it fails without the patch${cfg.fix.regressionTests.required ? "; required" : ""}), ` : ""}tests ${baselineTestsPass === true ? "passed" : "not gated"}`,
     `- Review: ${reviews || (cfg.fix.review ? "no patch was accepted" : "not reviewed (`fix.review` is off)")}`,
     "",
+    ...(estimated.length ? [`Estimates that a fix is complete, uncalibrated (${estimated[0]!.estimate!.model}): ${estimated.map((r) => `\`${r.location}\` ${percent(r.estimate!.p)}`).join(", ")}. No check uses them.`, ""] : []),
     "| outcome | finding | location | commit | attempts | regression test | notes |",
     "|---|---|---|---|---|---|---|",
     ...lines,
@@ -237,7 +243,7 @@ export async function fixFindings(
     const entry = ledger.findings.find((e) => e.fingerprint === f.fingerprint);
     if (entry && r.outcome === "committed") {
       entry.status = "triaged";
-      entry.fix = { branch: wt.branch, commit: r.commit };
+      entry.fix = { branch: wt.branch, commit: r.commit, estimate: r.estimate };
       entry.note = `patched on ${wt.branch}; marked fixed by the next scan after merge`;
     } else if (entry && r.outcome === "false_positive") {
       entry.note = `fix agent: likely false positive — ${r.rationale ?? r.detail}`.slice(0, 500);
@@ -440,6 +446,9 @@ async function fixOne(
       continue;
     }
 
+    // The change itself, before a separate agent adds its test.
+    const patch = await workingDiff(cwd);
+
     // Gate 3: a separate agent writes a regression test; it must fail without the patch and pass with it
     if (separateTests) {
       regression = await writeRegressionTest(f, {
@@ -449,7 +458,7 @@ async function fixOne(
         ctx,
         stateRoot: env.stateRoot,
         fixFiles: files,
-        diff: await workingDiff(cwd),
+        diff: patch,
         hint: testNote,
         suiteGreenOnHead: env.gateOnTests,
       });
@@ -505,6 +514,9 @@ async function fixOne(
       }
     }
 
+    // After every gate, so that it can neither pass nor stop a patch.
+    const complete = (await estimate(FIX_COMPLETE, fixState(f, patch))) ?? undefined;
+
     const testLine = !separateTests
       ? `Tests: ${testNote ?? "n/a"}`
       : regression?.status === "verified"
@@ -516,7 +528,7 @@ async function fixOne(
       cfg.output.commitDetails ? { agent: wrote, reviewer: by?.backend } : null,
     );
     tell("accepted");
-    return { ...base, outcome: "committed", commit, detail: "ok", rationale, testNote, regressionTest: regression, reviewed: reviewedBy(cfg, wrote, by?.backend, { wrote: run.model, by: by?.model }) };
+    return { ...base, outcome: "committed", commit, detail: "ok", rationale, testNote, regressionTest: regression, reviewed: reviewedBy(cfg, wrote, by?.backend, { wrote: run.model, by: by?.model }), estimate: complete };
   }
   return { ...base, outcome: "rejected", detail: feedback ?? "gave up" };
 }

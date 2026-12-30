@@ -40,6 +40,7 @@ Part of the [levi README](../README.md).
 - **Agent sandbox**: a full run was tried with Claude Code only. Codex and Grok were tried in it with a scripted model. Cursor and opencode start in it, but were not signed in on the test machine.
 - **`levi next` and the skill** were tried from start to finish with Claude Code on one small app without a remote. Codex, opencode, Cursor and Grok were not tried, nor was the pull request step with a real repository.
 - **The code index misses things.** Neither program follows every callback, framework or dynamic call. Joern found flows across files with ES imports and in Python, but not through `const { f } = require("./x")`; CodeGraph did find that call. Agents are told that "none found" is no proof. Only JavaScript, TypeScript and Python were tried with Joern, only on small samples, and no agent has used these tools with a real model yet.
+- **Estimates from a decision model** are uncalibrated. On 60 CVEs d1-2B told vulnerable from fixed code no better than chance (AUROC 0.50). For fixes it was tested only against wrong ones that are easy to spot, not against real failed fixes. Whether it ranks risky files above ordinary ones was not tested, so `decisions.order` is off by default.
 - **opencode** is tested with opencode 2.5 (config v2: `agents`, `permissions`, `policies`, `mcp.servers`). Older 1.x configs use different keys.
 
 ## Platforms and setup

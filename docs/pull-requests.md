@@ -29,6 +29,8 @@ Only pull requests from branches in `origin`'s own account count: anyone can ope
 
 The description explains each fix for a reader who does not know the code: what was wrong, what it could lead to, how it is fixed, what changes in normal use, what the fix does not cover, and how to check it by hand. It names the test that proves the fix and the command that runs it, or says that there is none and why. Technical details are folded away. Then come dependency updates with their reasons, other commits by subject, and how the branch was checked. It names only what the branch fixes. Findings that are still open and the steps of an attack stay in `.levi/`. In a public repository the description is public, like the fix itself.
 
+With an optional [local decision model](optional-tools.md#estimates-from-a-local-decision-model), each fix also gets a line with the model's estimate that it is complete, marked as uncalibrated. It is left out when levi merges the branch into another pull request, because nobody estimated the combination.
+
 `levi dependabot` writes a table of the updates instead.
 
 Every commit levi makes ends with its version, the agent that did the work and the one that reviewed it (`levi-version`, `levi-agent`, `levi-reviewer`). To leave these lines out, set this in `.levi/config.yaml`, or for all your projects in `~/.config/levi/config.yaml`:
