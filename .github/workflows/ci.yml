@@ -108,11 +108,21 @@ jobs:
         run: node dist/cli.js deps diff "$BASE" --no-agent
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Install trivy # levi's own lookup of its releases fails here: refused with the job's token, rate-limited without
+        if: ${{ !cancelled() }}
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/trivy.tar.gz" "https://github.com/aquasecurity/trivy/releases/download/v$VERSION/trivy_${VERSION}_Linux-64bit.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/trivy.tar.gz" | sha256sum --check
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$HOME/.local/bin" trivy
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        env:
+          VERSION: "0.77.0"
+          SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
       - name: Install the scanners
         if: ${{ !cancelled() }}
         run: |
           node dist/cli.js setup --yes
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
         env:
           GH_TOKEN: ${{ github.token }} # read-only: without it, GitHub limits the release lookups
       - name: New findings
