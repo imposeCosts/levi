@@ -81,7 +81,7 @@ export function otherPlace(f: Pick<Finding, "file" | "packageName" | "tool">): s
 }
 
 /** Folders levi keeps downloaded rules in (scanners/rules.ts), as they appear in a rule id. */
-const DOWNLOADED = /^.*?(?:^|\.)(?:levi-registry|(?:opengrep|semgrep)-rules\.[0-9a-f]{40})\./;
+const DOWNLOADED = /^.*?(?:^|\.)(?:levi-registry|(?:opengrep|semgrep|trailofbits)-rules\.[0-9a-f]{40})\./;
 
 /**
  * Semgrep/opengrep prefix local rule ids with the rule file's path
@@ -315,6 +315,7 @@ const SAME_CHECK: Array<[communityRule: string, other: string]> = [
   ["md5-used-as-password", "levi.python.password-fast-hash"],
   ["jwt-python-hardcoded-secret", "levi.python.secret-in-code"],
   ["avoid_hardcoded_config_SECRET_KEY", "levi.python.secret-in-code"],
+  ["force-ssl-false", "trailofbits.ruby.action-dispatch-insecure-ssl"],
 ];
 const ruleName = (f: Pick<Finding, "ruleId">) => f.ruleId.slice(f.ruleId.lastIndexOf(".") + 1);
 const sameCheck = (a: Finding, b: Finding) => SAME_CHECK.some(([rule, other]) => (ruleName(a) === rule && b.ruleId === other) || (ruleName(b) === rule && a.ruleId === other));

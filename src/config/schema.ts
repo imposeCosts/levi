@@ -157,9 +157,9 @@ export const Config = z.object({
       sast: z.enum(["auto", "opengrep", "semgrep", "off"]).default("auto"),
       /**
        * Rule packs/paths for opengrep/semgrep, the preferred first; "builtin" is levi's own pack.
-       * opengrep-rules and semgrep-rules count once `levi setup` has downloaded them.
+       * opengrep-rules, semgrep-rules and trailofbits-rules count once `levi setup` has downloaded them.
        */
-      rules: z.array(z.string()).default(["builtin", "p/default", "opengrep-rules", "semgrep-rules"]),
+      rules: z.array(z.string()).default(["builtin", "p/default", "opengrep-rules", "semgrep-rules", "trailofbits-rules"]),
       secrets: z.boolean().default(true),
       sca: z.boolean().default(true),
       trivy: z.boolean().default(true),

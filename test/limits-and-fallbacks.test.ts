@@ -260,7 +260,9 @@ describe("agents", () => {
     expect(threatContext(null, null)).toBe("(no threat model yet)");
     vi.stubEnv("LEVI_SKILLS", "");
     write(skillsHome(), { [`${TOB_COMMIT}/plugins/p/skills/s/SKILL.md`]: "" });
-    expect(runContext(gatherRunInfo(task(repo(), "verify"), "claude-code"))).toContain("Trail of Bits security skills are installed");
+    expect(runContext(gatherRunInfo(task(repo(), "verify"), "claude-code"))).toContain("Security skills are installed");
+    expect(runContext(gatherRunInfo(task(repo(), "deps"), "claude-code"))).toContain("read the skill supply-chain-risk-auditor");
+    expect(runContext(gatherRunInfo(task(repo(), "verify"), "claude-code"))).not.toContain("supply-chain-risk-auditor");
     rmSync(skillsHome(), { recursive: true });
     vi.unstubAllEnvs();
   });

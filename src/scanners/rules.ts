@@ -20,6 +20,8 @@ export interface RulePack {
   licence: string;
   /** Shown before the download. */
   terms: string;
+  /** Its security rules say so in their metadata, and are not in folders of that name. Goes before their ids. */
+  prefix?: string;
 }
 
 export const RULE_PACKS: RulePack[] = [
@@ -39,6 +41,15 @@ export const RULE_PACKS: RulePack[] = [
     licence: "Semgrep Rules License 1.0 (https://semgrep.dev/legal/rules-license)",
     terms: "Only for your own internal business purposes: you may not distribute these rules or offer them to others as a service.",
   },
+  {
+    name: "trailofbits-rules",
+    repo: "https://github.com/trailofbits/semgrep-rules",
+    commit: "31390b3a99c04c81522d1b37c8d1900aa2dd4094",
+    date: "2025-11-12",
+    licence: "AGPL 3.0",
+    terms: "If you pass these rules on, or offer a changed version over a network, you must share their source under the same licence.",
+    prefix: "trailofbits",
+  },
 ];
 
 export const rulesHome = () => path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "levi", "rules");
@@ -51,7 +62,7 @@ export const packInstalled = (p: RulePack) => existsSync(packFile(p));
 export async function installPack(p: RulePack, repo = p.repo): Promise<number> {
   const home = path.join(rulesHome(), p.name);
   const dir = await installPinned(repo, p.commit, home);
-  const rules = securityDirs(dir).flatMap((d) => rulesIn(d, dir));
+  const rules = p.prefix ? markedRules(dir, p.prefix) : securityDirs(dir).flatMap((d) => rulesIn(d, dir));
   if (!rules.length) throw new Error("no security rules in it");
   writeAtomic(packFile(p), JSON.stringify({ rules }));
   for (const old of readdirSync(home)) if (old !== p.commit) rmSync(path.join(home, old), { recursive: true, force: true });
@@ -70,9 +81,32 @@ function securityDirs(dir: string): string[] {
   return out.sort();
 }
 
+const DOCS = ["*.md", "*.mdx", "*.rst", "*.adoc"];
+
+/**
+ * The rules that call themselves security rules. The registry has the same prefix in their ids.
+ * Those that read any text skip documentation: they would report each example command in it.
+ */
+function markedRules(dir: string, prefix: string): object[] {
+  const folders = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith("."));
+  return folders
+    .map((e) => e.name)
+    .sort()
+    .flatMap((name) => rulesIn(path.join(dir, name), dir))
+    .filter((r) => r.metadata?.category === "security")
+    .map((r) => ({ ...r, id: `${prefix}.${r.id}`, ...(r.languages?.some((l) => l === "generic" || l === "regex") && !r.paths ? { paths: { exclude: DOCS } } : {}) }));
+}
+
+interface PackRule {
+  id: string;
+  languages?: string[];
+  paths?: object;
+  metadata?: { category?: unknown };
+}
+
 /** The rules in a folder, with the folder in their id, as the scanners do it themselves: python.lang.security.x */
-function rulesIn(dir: string, top: string): object[] {
-  const out: object[] = [];
+function rulesIn(dir: string, top: string): PackRule[] {
+  const out: PackRule[] = [];
   for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
     const file = path.join(dir, e.name);
     if (e.isDirectory()) out.push(...rulesIn(file, top));

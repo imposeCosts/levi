@@ -2,6 +2,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSy
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setup } from "../src/commands/setup.js";
+import { normalizeRuleId } from "../src/scanners/normalize.js";
 import { packInstalled, RULE_PACKS, rulesHome } from "../src/scanners/rules.js";
 import { bumpRuntime, guessEcosystem, resolveTarget, upgrade } from "../src/commands/upgrade.js";
 import type { ProjectState } from "../src/config/state.js";
@@ -359,7 +360,7 @@ describe("levi setup", () => {
     const plain = levi(repo()).root;
     expect(await setup(plain, {})).toBe(0);
     expect(io.err()).toContain("everything is already installed");
-    expect(io.err()).not.toMatch(/(opengrep|semgrep)-rules/); // only when named
+    expect(io.err()).not.toMatch(/(opengrep|semgrep|trailofbits)-rules/); // only when named
     answers.push(false);
     expect(await setup(plain, { tools: ["opengrep-rules"] })).toBe(1);
     expect(asked.at(-1)).toBe("Install opengrep-rules?");
@@ -403,6 +404,27 @@ describe("levi setup", () => {
     ]);
     expect(io.err()).toContain("left out python/lang/security/broken.yaml");
     expect(await setup(tmp(), { semgrepRules: true })).toBe(0); // there already: no question
+  });
+
+  it("takes from the rules of Trail of Bits those that are about security", async () => {
+    const pack = RULE_PACKS.find((p) => p.name === "trailofbits-rules")!;
+    const rule = (id: string, category: string) => `rules:\n  - id: ${id}\n    pattern: f(...)\n    metadata: {category: ${category}}\n`;
+    const files = {
+      "go/nil.yaml": rule("nil", "security"),
+      "go/slow.yaml": rule("slow", "performance"),
+      "yaml/ansible/key.yaml": rule("key", "security"),
+      "yaml/ansible/key.test.yaml": "- hosts: all\n",
+      "generic/curl.yaml": rule("curl", "security") + "    languages: [generic]\n",
+      ".github/x.yaml": rule("x", "security"),
+      "go/none.yaml": "rules:\n  - id: none\n    pattern: f(...)\n",
+    };
+    programs.set("git", (a, o) => (a.includes("checkout") && write(o.cwd!, files), ""));
+    expect(await setup(tmp(), { tools: ["trailofbits-rules"], yes: true })).toBe(0);
+    expect(io.err()).toContain("AGPL 3.0");
+    const merged = JSON.parse(readFileSync(path.join(rulesHome(), pack.name, pack.commit, "levi-rules.json"), "utf8")) as { rules: Array<{ id: string; paths?: object }> };
+    expect(merged.rules.map((r) => r.id)).toEqual(["trailofbits.generic.curl", "trailofbits.go.nil", "trailofbits.yaml.ansible.key"]);
+    expect(merged.rules.map((r) => !!r.paths)).toEqual([true, false, false]); // not in documentation
+    expect(normalizeRuleId(`home.me.levi.rules.${pack.name}.${pack.commit}.trailofbits.go.nil`)).toBe("trailofbits.go.nil");
   });
 
   it("uses gh when it is logged in", async () => {

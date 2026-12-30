@@ -419,7 +419,7 @@ function CODE_TOOLS(): ToolDef[] {
 
 // The Opengrep skill levi ships, and Trail of Bits' when installed with `levi setup --trailofbits-skills`.
 function SKILL_TOOLS(): ToolDef[] {
-  const roles: Role[] = ["threat-model", "verify", "fix", "review", "plan", "upgrade", "chat"];
+  const roles: Role[] = ["threat-model", "verify", "fix", "review", "deps", "plan", "upgrade", "chat"];
   return [
     def({
       name: "list_skills",
@@ -616,7 +616,7 @@ export function toolsFor(role: Role, opts: { excludeBuiltinEquivalents?: boolean
       (t.needs !== "tariff" || tariffEnabled()) &&
       (t.needs !== "cve-mcp" || cveMcpEnabled()) &&
       (!t.extra || !!cveMcpSettings()?.extraTools.includes(t.extra)) &&
-      (t.needs !== "skills" || skillsInstalled()) &&
+      (t.needs !== "skills" || skillsInstalled(role)) &&
       (t.needs !== "codegraph" || codegraphReady(opts.cfg)) &&
       (t.needs !== "joern" || joernReady(opts.cfg)),
   );

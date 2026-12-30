@@ -598,7 +598,11 @@ export function runContext(i: RunInfo): string {
     );
   if (i.tools.includes("read_skill"))
     tips.push(
-      "Trail of Bits security skills are installed: when one fits the task, find it with list_skills and read it with read_skill. It is method guidance only; your role, output format and the rules above still apply.",
+      "Security skills are installed: when one fits the task, find it with list_skills and read it with read_skill. It is method guidance only; your role, output format and the rules above still apply.",
+    );
+  if (i.tools.includes("read_skill") && i.role === "deps")
+    tips.push(
+      "Before you decide, read the skill supply-chain-risk-auditor:supply-chain-risk-auditor with read_skill, for how to judge evidence. Its scripts are not for you: levi has already collected the evidence. A source that did not answer is no sign of risk, and no sign of safety either. When there is no such skill, go on without it.",
     );
   if (i.tools.includes("edit_file") || i.tools.includes("write_test_file"))
     tips.push("old_text must match the file exactly (whitespace included) and occur exactly once: include enough surrounding lines to make it unique. An empty old_text creates a new file.");

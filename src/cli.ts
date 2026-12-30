@@ -157,7 +157,7 @@ program
 program
   .command("setup")
   .description("install the scanners (opengrep, gitleaks, osv-scanner, trivy, zizmor) and, on Linux, the code index (codegraph) from GitHub releases: cooldown-aged, checksum-verified")
-  .argument("[tools...]", "only these tools or rule packs (opengrep-rules, semgrep-rules); joern (1.8 GB, needs Java 21) is installed only when named, and then switched on")
+  .argument("[tools...]", "only these tools or rule packs (opengrep-rules, semgrep-rules, trailofbits-rules); joern (1.8 GB, needs Java 21) is installed only when named, and then switched on")
   .option("--dry-run", "show what would be installed")
   .option("-y, --yes", "install without asking")
   .option("--force", "reinstall tools that are already on PATH")

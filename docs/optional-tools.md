@@ -73,7 +73,7 @@ levi ships a copy of [opengrep/skills](https://github.com/opengrep/skills) (MIT)
 
 ## Trail of Bits skills
 
-`levi setup --trailofbits-skills` downloads [trailofbits/skills](https://github.com/trailofbits/skills/tree/main/plugins) (CC BY-SA 4.0) at a pinned commit into `~/.local/share/levi/skills/`. levi's agents (chat, threat model, verify, fix, review, plan, upgrade) can then list and read them. They are read as guidance only, and levi runs none of their scripts. To stop using them, delete that directory, or set `LEVI_SKILLS=off`, which also hides the Opengrep skill. This does not install them into Claude Code itself.
+`levi setup --trailofbits-skills` downloads [trailofbits/skills](https://github.com/trailofbits/skills/tree/main/plugins) (CC BY-SA 4.0) at a pinned commit into `~/.local/share/levi/skills/`. levi's agents (chat, threat model, verify, fix, review, dependencies, plan, upgrade) can then list and read them. For `levi deps`, the agent that judges unclear updates first reads `supply-chain-risk-auditor`; levi's gate still decides first, and the skill cannot turn a block into an approval. The agent that reads a package's files for malware gets no skills. They are read as guidance only, and levi runs none of their scripts. To stop using them, delete that directory, or set `LEVI_SKILLS=off`, which also hides the Opengrep skill. This does not install them into Claude Code itself.
 
 ## Security knowledge from Tariff
 

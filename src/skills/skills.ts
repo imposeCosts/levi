@@ -19,7 +19,8 @@ export function listSkills(): Skill[] {
   return [...skillsIn(BUNDLED, "opengrep"), ...trailofbitsSkills()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export const skillsInstalled = () => listSkills().length > 0;
+/** The dependency agent gets them only with Trail of Bits' skills: the one levi ships is about searching code. */
+export const skillsInstalled = (role?: string) => (role === "deps" ? listSkills().some((s) => !s.name.startsWith("opengrep:")) : listSkills().length > 0);
 
 /** One text file of a skill, confined to the skill's own directory. */
 export function readSkill(name: string, file = "SKILL.md"): string {

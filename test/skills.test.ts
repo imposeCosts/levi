@@ -31,6 +31,8 @@ describe("skills", () => {
       process.env.LEVI_SKILLS = "off";
       expect(toolsFor("chat").map((t) => t.name)).not.toContain("read_skill");
       delete process.env.LEVI_SKILLS;
+      // The dependency agent has no use for the skill levi ships.
+      expect(toolsFor("deps").map((t) => t.name)).not.toContain("read_skill");
       await installSkills(repo, commit);
       // Only the pinned commit's directory counts.
       expect(listSkills()).toHaveLength(1);
@@ -39,7 +41,11 @@ describe("skills", () => {
       expect(readSkill("demo:audit")).toContain("body");
       expect(() => readSkill("demo:audit", "../../../../../../etc/hostname")).toThrow();
       expect(toolsFor("chat").map((t) => t.name)).toContain("read_skill");
-      expect(toolsFor("test").map((t) => t.name)).not.toContain("read_skill");
+      expect(toolsFor("deps").map((t) => t.name)).toEqual(expect.arrayContaining(["list_skills", "read_skill"]));
+      for (const role of ["test", "malware"] as const) expect(toolsFor(role).map((t) => t.name)).not.toContain("read_skill");
+      process.env.LEVI_SKILLS = "off";
+      expect(toolsFor("deps").map((t) => t.name)).not.toContain("read_skill");
+      delete process.env.LEVI_SKILLS;
     } finally {
       if (before === undefined) delete process.env.XDG_DATA_HOME;
       else process.env.XDG_DATA_HOME = before;
