@@ -57,7 +57,13 @@ describe("SARIF normalisation", () => {
     expect(normalizeRuleId("javascript.lang.security.audit.x")).toBe("javascript.lang.security.audit.x");
     const [f] = parseSarif(
       sarif(
-        [{ ruleId: "opt.app.rules.levi.js.eval-dynamic", message: { text: "Dynamic code evaluation with a non-literal argument. Remove eval." }, locations: [{ physicalLocation: { artifactLocation: { uri: "a.js" }, region: { startLine: 1 } } }] }],
+        [
+          {
+            ruleId: "opt.app.rules.levi.js.eval-dynamic",
+            message: { text: "Dynamic code evaluation with a non-literal argument. Remove eval." },
+            locations: [{ physicalLocation: { artifactLocation: { uri: "a.js" }, region: { startLine: 1 } } }],
+          },
+        ],
         [{ id: "opt.app.rules.levi.js.eval-dynamic", shortDescription: { text: "Semgrep Finding: opt.app.rules.levi.js.eval-dynamic" } }],
       ),
       "/repo",

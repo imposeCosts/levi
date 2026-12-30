@@ -5,7 +5,7 @@ import { guardDogSignal } from "./guarddog.js";
 import { lookalike } from "./names.js";
 import { healthNotes, licenseVerdict } from "./health.js";
 import { NOT_PUBLIC } from "./sources.js";
-import { sameRepo } from "./verify.js";
+import { repoOf, sameRepo } from "./verify.js";
 
 export type Verdict = "allow" | "hold" | "block" | "review";
 
@@ -47,8 +47,7 @@ export function evaluate(c: Candidate, ev: Evidence, policy: DepPolicy, now = ne
   if (ev.socket.ok) {
     for (const a of ev.socket.alerts) {
       if (policy.socket.blockAlerts.includes(a.type)) reasons.push(`Socket alert ${a.type}${a.severity ? ` (${a.severity})` : ""}`);
-      else if (policy.socket.blockCriticalSupplyChain && a.severity === "critical" && a.category === "supplyChainRisk")
-        reasons.push(`Socket critical supply-chain alert ${a.type}`);
+      else if (policy.socket.blockCriticalSupplyChain && a.severity === "critical" && a.category === "supplyChainRisk") reasons.push(`Socket critical supply-chain alert ${a.type}`);
       else if (a.action === "error") reasons.push(`Socket org policy blocks alert ${a.type}`);
     }
   }
@@ -107,20 +106,23 @@ export function evaluate(c: Candidate, ev: Evidence, policy: DepPolicy, now = ne
       const before = ev.registry.previousInstallScripts;
       const added = before ? scripts.filter((s) => !before.includes(s)) : [];
       if (added.length) signals.push(`new install script(s): ${added.join(", ")}`);
-      else if (!before && scripts.length && c.reason === "transitive")
-        signals.push(`new dependency runs install script(s): ${scripts.join(", ")}`);
+      else if (!before && scripts.length && c.reason === "transitive") signals.push(`new dependency runs install script(s): ${scripts.join(", ")}`);
       if (ev.registry.previousPublisher && ev.registry.publisher && ev.registry.previousPublisher !== ev.registry.publisher)
         signals.push(`published by ${ev.registry.publisher}, previous version by ${ev.registry.previousPublisher}`);
       if (ev.registry.maintainersAdded?.length) signals.push(`maintainers added: ${ev.registry.maintainersAdded.join(", ")}`);
     }
     if (ev.depsDev.ok) {
-      if (ev.depsDev.scorecard !== undefined && ev.depsDev.scorecard < policy.minScorecard)
-        signals.push(`OpenSSF Scorecard ${ev.depsDev.scorecard.toFixed(1)} < ${policy.minScorecard}`);
+      if (ev.depsDev.scorecard !== undefined && ev.depsDev.scorecard < policy.minScorecard) signals.push(`OpenSSF Scorecard ${ev.depsDev.scorecard.toFixed(1)} < ${policy.minScorecard}`);
       if (policy.requireProvenance.includes(c.ecosystem) && !ev.depsDev.provenance && !(ev.verification?.ok && ev.verification.attestation === "verified")) signals.push("no provenance attestation");
-      if (ev.previous?.ok && ev.previous.provenance && !ev.depsDev.provenance)
+      // deps.dev can be days behind on a new version. An attestation that levi verified itself counts too, but
+      // only next to the repository of the previous one: anybody can attest a build of their own repository.
+      const repo = (url?: string) => (url ? (repoOf(url) ?? url) : undefined);
+      const was = ev.previous?.ok ? repo(ev.previous.provenanceRepo) : undefined;
+      const verified = ev.verification?.ok && ev.verification.attestation === "verified" ? ev.verification.repository : undefined;
+      const is = repo(ev.depsDev.provenanceRepo) ?? verified;
+      if (ev.previous?.ok && ev.previous.provenance && !ev.depsDev.provenance && !(was && verified))
         signals.push(`provenance disappeared: ${c.from} was published with an attestation, ${c.version} was not`);
-      const [was, is] = [ev.previous?.ok && ev.previous.provenanceRepo, ev.depsDev.provenanceRepo];
-      if (was && is && was.toLowerCase() !== is.toLowerCase()) signals.push(`built from another repository: ${c.from} from ${was}, ${c.version} from ${is}`);
+      if (was && is && !sameRepo(was, is)) signals.push(`built from another repository: ${c.from} from ${was}, ${c.version} from ${is}`);
       if (ev.depsDev.deprecated) signals.push("version is deprecated");
     }
     const v = ev.verification;

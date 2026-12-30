@@ -27,7 +27,12 @@ const BY_NAME: Array<[RegExp, string]> = [
 const BY_LINE: Array<[ExposureHint["reach"], string, RegExp, RegExp]> = [
   ["internal", "load balancer is internal", /^\s*internal\s*=\s*true\b/, /\.tf$/],
   ["internet", "load balancer is internet-facing", /^\s*internal\s*=\s*false\b/, /\.tf$/],
-  ["internal", "load balancer annotation is internal", /load-balancer-(scheme|internal)["']?\s*:\s*["']?(internal|true)\b|load-balancer-type["']?\s*:\s*["']?Internal\b|ingress\.class["']?\s*:\s*["']?[\w-]*internal/i, /\.ya?ml$/],
+  [
+    "internal",
+    "load balancer annotation is internal",
+    /load-balancer-(scheme|internal)["']?\s*:\s*["']?(internal|true)\b|load-balancer-type["']?\s*:\s*["']?Internal\b|ingress\.class["']?\s*:\s*["']?[\w-]*internal/i,
+    /\.ya?ml$/,
+  ],
   ["internet", "load balancer annotation is internet-facing", /scheme["']?\s*:\s*["']?internet-facing\b/i, /\.(ya?ml|json)$/],
   ["internet", "Kubernetes Ingress", /^\s*kind:\s*Ingress\s*$/, /\.ya?ml$/],
   ["internet", "service of type LoadBalancer", /^\s*type:\s*LoadBalancer\s*$/, /\.ya?ml$/],
@@ -36,7 +41,12 @@ const BY_LINE: Array<[ExposureHint["reach"], string, RegExp, RegExp]> = [
   ["internet", "CDN in front of the service", /resource\s+"(aws_cloudfront_distribution|azurerm_cdn_frontdoor_\w+|google_compute_global_forwarding_rule)"/, /\.tf$/],
   ["internet", "public API gateway", /resource\s+"(aws_apigatewayv2_api|aws_api_gateway_rest_api|aws_lambda_function_url)"/, /\.tf$/],
   ["internal", "private API gateway endpoint", /types\s*=\s*\[\s*"PRIVATE"/, /\.tf$/],
-  ["internal", "VPN is part of the deployment", /resource\s+"(aws_ec2_client_vpn_endpoint|aws_vpn_connection|azurerm_vpn_gateway|google_compute_vpn_tunnel)"|\bimage:\s*["']?[\w./-]*(tailscale|wireguard|openvpn)/i, /\.(tf|ya?ml)$/],
+  [
+    "internal",
+    "VPN is part of the deployment",
+    /resource\s+"(aws_ec2_client_vpn_endpoint|aws_vpn_connection|azurerm_vpn_gateway|google_compute_vpn_tunnel)"|\bimage:\s*["']?[\w./-]*(tailscale|wireguard|openvpn)/i,
+    /\.(tf|ya?ml)$/,
+  ],
   ["internal", "access proxy in front (identity-aware proxy or zero trust)", /resource\s+"(google_iap_\w+|cloudflare_(zero_trust_)?access_application)"/, /\.tf$/],
   ["internet", "public hostname through a Cloudflare Tunnel", /resource\s+"cloudflare_(zero_trust_)?tunnel(_cloudflared)?_config"/, /\.tf$/],
   ["internet", "DNS record for the service", /resource\s+"(cloudflare_(dns_)?record|aws_route53_record|google_dns_record_set|azurerm_dns_\w+_record)"/, /\.tf$/],

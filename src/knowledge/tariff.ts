@@ -216,9 +216,7 @@ export interface TariffPackageVuln {
   malicious: boolean;
 }
 
-export type TariffPackageResult =
-  | { ok: true; vulns: TariffPackageVuln[]; malicious: string[]; knownExploited: string[]; maxEpss: number | null }
-  | { ok: false; error: string; skipped?: boolean };
+export type TariffPackageResult = { ok: true; vulns: TariffPackageVuln[]; malicious: string[]; knownExploited: string[]; maxEpss: number | null } | { ok: false; error: string; skipped?: boolean };
 
 let coverage: Promise<string | null> | undefined;
 

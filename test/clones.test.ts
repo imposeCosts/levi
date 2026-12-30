@@ -44,7 +44,13 @@ beforeEach(() => {
 });
 
 const lock = (deps: Record<string, string>) =>
-  JSON.stringify({ lockfileVersion: 3, packages: { "": { dependencies: deps }, ...Object.fromEntries(Object.entries(deps).map(([n, version]) => [`node_modules/${n}`, { version, resolved: `https://registry.npmjs.org/${n}/-/${n}-${version}.tgz` }])) } });
+  JSON.stringify({
+    lockfileVersion: 3,
+    packages: {
+      "": { dependencies: deps },
+      ...Object.fromEntries(Object.entries(deps).map(([n, version]) => [`node_modules/${n}`, { version, resolved: `https://registry.npmjs.org/${n}/-/${n}-${version}.tgz` }])),
+    },
+  });
 
 /** A repository "on github.com": git is sent to a directory instead. Returns the place to commit to. */
 function onGitHub(name: string, files: Record<string, string>): string {
@@ -224,7 +230,19 @@ describe("levi dependabot over other repositories", () => {
   let alerts: Record<string, object[]>;
   let prs: Record<string, object[]>;
   let created: () => string | { exitCode: number; stderr: string };
-  const alert = (name: string, o: object = {}) => ({ number: 1, ecosystem: "npm", name, manifest: "package-lock.json", severity: "high", range: "< 1.0.1", fixed: "1.0.1", id: "GHSA-aaaa-bbbb-cccc", summary: "bad", kind: "general", ...o });
+  const alert = (name: string, o: object = {}) => ({
+    number: 1,
+    ecosystem: "npm",
+    name,
+    manifest: "package-lock.json",
+    severity: "high",
+    range: "< 1.0.1",
+    fixed: "1.0.1",
+    id: "GHSA-aaaa-bbbb-cccc",
+    summary: "bad",
+    kind: "general",
+    ...o,
+  });
   const files = (dep: string, more: Record<string, string> = {}) => ({
     ".gitignore": "node_modules\n",
     "package.json": JSON.stringify({ scripts: { test: "x" }, dependencies: { [dep]: "1.0.0" } }),
@@ -253,7 +271,7 @@ describe("levi dependabot over other repositories", () => {
       return { exitCode: 1, stderr: "unexpected" };
     });
     programs.set("npm", (args, o) => {
-      if (args[0] === "test" || args[0] === "run") return tests++, suite();
+      if (args[0] === "test" || args[0] === "run") return (tests++, suite());
       const spec = args.find((x) => /.@\d/.test(x));
       if (args[0] !== "install" || !spec) return "";
       const [name, version] = spec.split("@") as [string, string];
@@ -315,7 +333,10 @@ describe("levi dependabot over other repositories", () => {
 
     io = (vi.restoreAllMocks(), capture());
     await go({ repo: ["o/low", "o/high"], dryRun: true, json: true, minSeverity: "medium" });
-    expect(json().repos).toMatchObject([{ repo: "o/high", prs: [{ number: 4 }, { number: 5 }] }, { repo: "o/low", alerts: [], prs: [] }]);
+    expect(json().repos).toMatchObject([
+      { repo: "o/high", prs: [{ number: 4 }, { number: 5 }] },
+      { repo: "o/low", alerts: [], prs: [] },
+    ]);
     io = (vi.restoreAllMocks(), capture());
     programs.set("gh", () => ({ exitCode: 1, stderr: "gh: Not Found (HTTP 404)" }));
     await go();
@@ -425,7 +446,11 @@ describe("levi dependabot over other repositories", () => {
       ...base,
       items: [
         item("done", { prs: [12, 3], severity: "high", alerts: [{ id: "GHSA-1" }] }),
-        { ...item("adapted", { prs: [3] }, { name: "b", dir: "web", from: undefined }), detail: `edited /clone/o/a/x.js and ${os.homedir()}/y`, decision: { candidate: candidate({ name: "b", dir: "web", from: undefined, version: "1.2.0" }) } },
+        {
+          ...item("adapted", { prs: [3] }, { name: "b", dir: "web", from: undefined }),
+          detail: `edited /clone/o/a/x.js and ${os.homedir()}/y`,
+          decision: { candidate: candidate({ name: "b", dir: "web", from: undefined, version: "1.2.0" }) },
+        },
         item("held", { prs: [99] }, { name: "c" }),
       ],
     } as unknown as RepoResult);

@@ -34,8 +34,7 @@ function envNames(v: unknown): string[] {
   return isObj(v) ? Object.values(v).flatMap(envNames) : [];
 }
 
-const withheld = (cfg: Config, name: string) =>
-  !!process.env[name] && isSensitiveEnv(name) && !name.startsWith("OPENCODE_") && !cfg.backends.opencode.passEnv.includes(name);
+const withheld = (cfg: Config, name: string) => !!process.env[name] && isSensitiveEnv(name) && !name.startsWith("OPENCODE_") && !cfg.backends.opencode.passEnv.includes(name);
 
 /** The provider of the model used last in opencode: what it takes when no model is set. */
 function lastProvider(): string | undefined {
@@ -50,7 +49,12 @@ function lastProvider(): string | undefined {
 }
 
 function providerOf(cfg: Config, configs: Array<Record<string, unknown>>): string | undefined {
-  const model = cfg.backends.opencode.model ?? configs.map((c) => c.model).filter((m): m is string => typeof m === "string").at(-1);
+  const model =
+    cfg.backends.opencode.model ??
+    configs
+      .map((c) => c.model)
+      .filter((m): m is string => typeof m === "string")
+      .at(-1);
   return model?.split("/")[0] || lastProvider();
 }
 
@@ -68,7 +72,9 @@ export function passEnvHint(cfg: Config, keys: string[] = missingKeys(cfg)): str
   let names = keys;
   if (!names.length) {
     // A provider opencode knows by itself: its variable usually starts with its name.
-    const prefix = providerOf(cfg, userConfigs())?.toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+    const prefix = providerOf(cfg, userConfigs())
+      ?.toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "_");
     if (prefix) names = Object.keys(process.env).filter((n) => n.startsWith(`${prefix}_`) && withheld(cfg, n));
   }
   const all = [...cfg.backends.opencode.passEnv, ...names];

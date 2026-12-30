@@ -45,7 +45,7 @@ describe("upkeep", () => {
       [/crates/, { crate: { max_stable_version: "3" }, versions: [{ num: "1", created_at: "2020-01-01", license: "MIT/Apache-2.0" }] }],
       [/owners\.json/, [{}, {}]],
       [/rubygems/, [{ number: "4", created_at: "2021-01-01", licenses: ["MIT", "Ruby"] }]],
-      [/packagist/, { package: { maintainers: [{}], versions: { "dev-main": { version: "dev-main", time: "2026-01-01" }, "v5": { version: "v5", time: "2022-01-01", license: ["MIT"] } } } }],
+      [/packagist/, { package: { maintainers: [{}], versions: { "dev-main": { version: "dev-main", time: "2026-01-01" }, v5: { version: "v5", time: "2022-01-01", license: ["MIT"] } } } }],
     ]);
     const at = (ecosystem: string, version: string, name = "x") => healthLookup({ ecosystem: ecosystem as "npm", name, version }, { ok: true }, { ok: false, error: "" });
     expect(await at("pypi", "2")).toMatchObject({ latest: "2", latestAt: "2024-01-01", maintainers: 1 });
@@ -64,7 +64,16 @@ describe("upkeep", () => {
 
 const c = { ecosystem: "npm" as const, name: "x", version: "2.0.0", from: "1.0.0", reason: "outdated" as const };
 const ev = (o: Partial<Evidence> = {}): Evidence =>
-  ({ package: c, collectedAt: "", osv: { ok: true, ids: [], malicious: [] }, ghsa: { ok: true, malware: [] }, socket: { ok: true, alerts: [] }, depsDev: { ok: true, publishedAt: "2026-01-01T00:00:00Z", provenance: true, scorecard: 9 }, registry: { ok: true, publishedAt: "2026-01-01T00:00:00Z" }, ...o }) as Evidence;
+  ({
+    package: c,
+    collectedAt: "",
+    osv: { ok: true, ids: [], malicious: [] },
+    ghsa: { ok: true, malware: [] },
+    socket: { ok: true, alerts: [] },
+    depsDev: { ok: true, publishedAt: "2026-01-01T00:00:00Z", provenance: true, scorecard: 9 },
+    registry: { ok: true, publishedAt: "2026-01-01T00:00:00Z" },
+    ...o,
+  }) as Evidence;
 const gate = (o: Partial<Evidence>, policy: object = {}) => evaluate(c, ev(o), DepPolicy.parse(policy), NOW);
 const old = { ok: true as const, latestAt: "2020-01-01", maintainers: 1, license: "GPL-3.0-only" };
 
@@ -90,9 +99,29 @@ describe("the gate", () => {
   });
   it("wants a checked attestation where provenance is required", () => {
     const p = { requireProvenance: ["npm"] };
-    expect(gate({ verification: { ok: true, attestation: "unchecked", detail: "gh is not installed" } }, p)).toMatchObject({ verdict: "review", signals: ["provenance could not be verified: gh is not installed"] });
+    expect(gate({ verification: { ok: true, attestation: "unchecked", detail: "gh is not installed" } }, p)).toMatchObject({
+      verdict: "review",
+      signals: ["provenance could not be verified: gh is not installed"],
+    });
     expect(gate({ verification: { ok: false, error: "offline" } }, p).verdict).toBe("review");
     expect(gate({ verification: { ok: true, attestation: "verified", repository: "a/b" } }, p).verdict).toBe("allow");
+  });
+  it("takes its own verified attestation when deps.dev does not know the new version yet", () => {
+    const depsDev = { ok: true, publishedAt: "2026-01-01T00:00:00Z", provenance: false, scorecard: 9 } as Evidence["depsDev"];
+    const previous = (provenanceRepo?: string) => ({ ok: true, provenance: true, provenanceRepo }) as never;
+    const by = (attestation: string, repository?: string) => ({ ok: true, attestation, repository }) as Evidence["verification"];
+    const good = previous("https://github.com/good/x");
+    expect(gate({ depsDev, previous: good, verification: by("verified", "Good/x") })).toMatchObject({ verdict: "allow", signals: [] });
+    // Somebody who took the package over can attest a build of their own repository.
+    expect(gate({ depsDev, previous: good, verification: by("verified", "evil/x") })).toMatchObject({
+      verdict: "review",
+      signals: ["built from another repository: 1.0.0 from good/x, 2.0.0 from evil/x"],
+    });
+    // Nothing to compare with, or nothing verified.
+    expect(gate({ depsDev, previous: previous(), verification: by("verified", "good/x") }).signals[0]).toContain("provenance disappeared");
+    for (const v of [by("none"), by("unchecked"), by("failed"), { ok: false as const, error: "offline" }, undefined]) {
+      expect(gate({ depsDev, previous: good, verification: v })).toMatchObject({ verdict: "review", signals: expect.arrayContaining([expect.stringContaining("provenance disappeared")]) });
+    }
   });
   it("notices a release built from another repository", () => {
     const dd = (provenanceRepo: string) => ({ ok: true, publishedAt: "2026-01-01T00:00:00Z", provenance: true, provenanceRepo }) as Evidence["depsDev"];
@@ -113,11 +142,25 @@ describe("verification", () => {
       [/v1\/keys/, keys],
       [/v1\/attestations/, { attestations: [{ predicateType: "https://slsa.dev/provenance/v1", bundle: { dsseEnvelope: { payload: statement(o.repo ?? "https://github.com/good/x") } } }] }],
       [/\.tgz/, () => new Response(new Uint8Array(o.body ?? tgz))],
-      [/registry\.npmjs/, { repository: { url: "git+https://github.com/good/x.git" }, dist: { integrity: o.integrity ?? integrity, tarball: o.tarball ?? "https://registry.npmjs.org/x/-/x-1.0.0.tgz", signatures: [{ keyid: "k", sig: o.sig ?? sig(`x@1.0.0:${integrity}`) }], ...(o.attested ? { attestations: { url: "https://evil.example/a" } } : {}) } }],
+      [
+        /registry\.npmjs/,
+        {
+          repository: { url: "git+https://github.com/good/x.git" },
+          dist: {
+            integrity: o.integrity ?? integrity,
+            tarball: o.tarball ?? "https://registry.npmjs.org/x/-/x-1.0.0.tgz",
+            signatures: [{ keyid: "k", sig: o.sig ?? sig(`x@1.0.0:${integrity}`) }],
+            ...(o.attested ? { attestations: { url: "https://evil.example/a" } } : {}),
+          },
+        },
+      ],
     ]);
   }
   const gh = (o: object) => programs.set("gh", () => ({ exitCode: 0, stdout: "", stderr: "", ...o }));
-  const cert = (r: string) => JSON.stringify([{ verificationResult: { signature: { certificate: { sourceRepositoryURI: `https://github.com/${r}`, buildSignerURI: `https://github.com/${r}/.github/workflows/r.yml@refs/heads/main` } } } }]);
+  const cert = (r: string) =>
+    JSON.stringify([
+      { verificationResult: { signature: { certificate: { sourceRepositoryURI: `https://github.com/${r}`, buildSignerURI: `https://github.com/${r}/.github/workflows/r.yml@refs/heads/main` } } } },
+    ]);
 
   it("checks npm's own signature", async () => {
     npm();

@@ -56,21 +56,47 @@ describe("more lockfiles", () => {
     for (const bad of ["{}", '{"packages":{"a":1}}', "{"]) expect(() => readLock("bun.lock", bad), bad).toThrow();
   });
   it("reads the Python ones", () => {
-    const pip = JSON.stringify({ _meta: { sources: [{ name: "corp", url: "https://u:secret@pypi.corp.example/simple" }, { name: "pypi", url: "https://pypi.org/simple" }] }, default: { a: { version: "==1.0", index: "pypi" }, b: { version: "==2" }, own: { path: "." } }, develop: { g: { git: "https://x.example/g", ref: "abc" } } });
-    expect(readLock("Pipfile.lock", pip).packages.map((p) => [p.name, p.version, p.elsewhere])).toEqual([["a", "1.0", undefined], ["b", "2", "pypi.corp.example"], ["g", "abc", "git"]]);
+    const pip = JSON.stringify({
+      _meta: {
+        sources: [
+          { name: "corp", url: "https://u:secret@pypi.corp.example/simple" },
+          { name: "pypi", url: "https://pypi.org/simple" },
+        ],
+      },
+      default: { a: { version: "==1.0", index: "pypi" }, b: { version: "==2" }, own: { path: "." } },
+      develop: { g: { git: "https://x.example/g", ref: "abc" } },
+    });
+    expect(readLock("Pipfile.lock", pip).packages.map((p) => [p.name, p.version, p.elsewhere])).toEqual([
+      ["a", "1.0", undefined],
+      ["b", "2", "pypi.corp.example"],
+      ["g", "abc", "git"],
+    ]);
     const pdm = '[[package]]\nname = "a"\nversion = "1"\nfiles = [\n    {url = "https://evil.example/a"},\n]\n\n[[package]]\nname = "g"\nversion = "2"\ngit = "https://x.example/g"\n';
-    expect(readLock("pdm.lock", pdm).packages).toMatchObject([{ name: "a", version: "1" }, { name: "g", elsewhere: "git" }]);
-    const py = "[[packages]]\nname = 'a'\nversion = '1'\nwheels = [{ url = \"https://files.pythonhosted.org/a.whl\" }]\n\n[[packages]]\nname = \"b\"\nversion = \"2\"\n[[packages.wheels]]\nurl = \"https://evil.example/b.whl\"\n";
-    expect(readLock("req/pylock.dev.toml", py).packages.map((p) => [p.name, p.elsewhere])).toEqual([["a", undefined], ["b", "evil.example"]]);
+    expect(readLock("pdm.lock", pdm).packages).toMatchObject([
+      { name: "a", version: "1" },
+      { name: "g", elsewhere: "git" },
+    ]);
+    const py =
+      '[[packages]]\nname = \'a\'\nversion = \'1\'\nwheels = [{ url = "https://files.pythonhosted.org/a.whl" }]\n\n[[packages]]\nname = "b"\nversion = "2"\n[[packages.wheels]]\nurl = "https://evil.example/b.whl"\n';
+    expect(readLock("req/pylock.dev.toml", py).packages.map((p) => [p.name, p.elsewhere])).toEqual([
+      ["a", undefined],
+      ["b", "evil.example"],
+    ]);
   });
   it("reads Gradle's, and lists ecosystems it cannot gate", () => {
-    expect(readLock("app/gradle.lockfile", "# c\norg.x:lib:1.2.Final=compileClasspath\nempty=annotationProcessor\n").packages).toEqual([{ ecosystem: "maven", name: "org.x:lib", version: "1.2.Final" }]);
+    expect(readLock("app/gradle.lockfile", "# c\norg.x:lib:1.2.Final=compileClasspath\nempty=annotationProcessor\n").packages).toEqual([
+      { ecosystem: "maven", name: "org.x:lib", version: "1.2.Final" },
+    ]);
     expect(() => readLock("gradle.lockfile", "<<<<<<< HEAD\n")).toThrow();
     const names = (f: string, t: string) => listedPackages(f, t).map((p) => `${p.type}:${p.name}@${p.version}`);
     expect(names("mix.lock", '%{\n  "plug": {:hex, :plug, "1.2.3", "h", [:mix], []},\n  "g": {:git, "https://x/g.git", "abc", []},\n}')).toEqual(["hex:plug@1.2.3", "hex:g@abc"]);
     expect(names("Podfile.lock", 'PODS:\n  - A/Core (1.0.0):\n    - B (~> 2)\n  - A/Ext (1.0.0)\n  - "B+C (2.0)"\n\nDEPENDENCIES:\n  - Z (1)\n')).toEqual(["cocoapods:A@1.0.0", "cocoapods:B+C@2.0"]);
     expect(names("pubspec.lock", 'packages:\n  http:\n    source: hosted\n    version: "1.0.0"\n  own:\n    source: path\n    version: "1"\n')).toEqual(["pub:http@1.0.0"]);
-    for (const pin of ['{"pins":[{"location":"https://github.com/o/r.git","state":{"version":"1.0.0"}}]}', '{"object":{"pins":[{"repositoryURL":"git@github.com:o/r.git","state":{"version":"1.0.0"}}]}}']) expect(names("Package.resolved", pin)).toEqual(["swift:github.com/o/r@1.0.0"]);
+    for (const pin of [
+      '{"pins":[{"location":"https://github.com/o/r.git","state":{"version":"1.0.0"}}]}',
+      '{"object":{"pins":[{"repositoryURL":"git@github.com:o/r.git","state":{"version":"1.0.0"}}]}}',
+    ])
+      expect(names("Package.resolved", pin)).toEqual(["swift:github.com/o/r@1.0.0"]);
     expect([lockKind("mix.lock"), lockKind("bun.lockb"), lockKind("bun.lock"), lockKind("constructor")]).toEqual(["listed", "unreadable", "read", null]);
   });
   it("gates what an update changes in them, and refuses the binary one", async () => {
@@ -80,7 +106,10 @@ describe("more lockfiles", () => {
     const b = tmp();
     write(b, { "package.json": '{"dependencies":{"x":"1"}}', "bun.lockb": "\0" });
     programs.set("bun", () => "");
-    expect(await applyUpdate(b, { ecosystem: "npm", name: "x", version: "2.0.0", reason: "vulnerable" } as never)).toMatchObject({ applied: false, detail: expect.stringContaining("bun.lockb cannot be read") });
+    expect(await applyUpdate(b, { ecosystem: "npm", name: "x", version: "2.0.0", reason: "vulnerable" } as never)).toMatchObject({
+      applied: false,
+      detail: expect.stringContaining("bun.lockb cannot be read"),
+    });
     expect(ran.some((r) => r.cmd === "bun")).toBe(false);
   });
 });
@@ -130,15 +159,20 @@ describe("version ranges", () => {
 });
 
 describe("manifests without their lockfile", () => {
-  const locks = (o: Record<string, Array<[string, string]>>, ecosystem = "npm") => new Map(Object.entries(o).map(([f, p]) => [f, p.map(([name, version]) => ({ ecosystem: ecosystem as "npm", name, version }))]));
+  const locks = (o: Record<string, Array<[string, string]>>, ecosystem = "npm") =>
+    new Map(Object.entries(o).map(([f, p]) => [f, p.map(([name, version]) => ({ ecosystem: ecosystem as "npm", name, version }))]));
   const why = (r: ManifestChange) => r.held.map((h) => `${h.what} | ${h.why}`);
   const pkg = (deps: object) => JSON.stringify({ dependencies: deps });
 
   it("holds what the lockfile does not have", () => {
     const l = locks({ "package-lock.json": [["a", "1.5.0"]] });
     expect(manifestChange("package.json", pkg({ a: "^1.0.0" }), pkg({ a: "^1.2.0" }), l, []).held).toEqual([]);
-    expect(why(manifestChange("package.json", pkg({ a: "^1.0.0" }), pkg({ a: "^2.0.0" }), l, []))).toEqual(["package.json: a | asks for ^2.0.0, but package-lock.json has 1.5.0: the lockfile was not updated"]);
-    expect(why(manifestChange("packages/x/package.json", null, pkg({ evil: "1.0.0", own: "1.0.0", w: "workspace:*" }), l, [], new Set(["own"])))).toEqual(["packages/x/package.json: evil | declared, but not in package-lock.json: the lockfile was not updated"]);
+    expect(why(manifestChange("package.json", pkg({ a: "^1.0.0" }), pkg({ a: "^2.0.0" }), l, []))).toEqual([
+      "package.json: a | asks for ^2.0.0, but package-lock.json has 1.5.0: the lockfile was not updated",
+    ]);
+    expect(why(manifestChange("packages/x/package.json", null, pkg({ evil: "1.0.0", own: "1.0.0", w: "workspace:*" }), l, [], new Set(["own"])))).toEqual([
+      "packages/x/package.json: evil | declared, but not in package-lock.json: the lockfile was not updated",
+    ]);
     expect(why(manifestChange("package.json", pkg({ a: "^1" }), pkg({ a: "github:evil/a" }), l, []))[0]).toContain("declared from another place");
     expect(why(manifestChange("package.json", pkg({}), pkg({ b: "npm:a@^3" }), l, []))[0]).toContain("asks for ^3");
     // What was there before is not this change's fault; a broken manifest is.
@@ -149,23 +183,48 @@ describe("manifests without their lockfile", () => {
     expect(why(manifestChange("package.json", null, pkg({ a: "1" }), new Map(), []))[0]).toContain("no lockfile fixes its version");
     expect(manifestChange("package.json", null, pkg({ a: "1" }), new Map(), ["bun.lockb"]).held).toEqual([]);
     // A lockfile of another ecosystem, or in another directory, covers nothing.
-    expect(manifestChange("a/package.json", null, pkg({ a: "1" }), new Map([...locks({ "a/uv.lock": [["a", "1"]] }, "pypi"), ...locks({ "b/package-lock.json": [["a", "1"]] })]), []).held).toHaveLength(1);
+    expect(
+      manifestChange("a/package.json", null, pkg({ a: "1" }), new Map([...locks({ "a/uv.lock": [["a", "1"]] }, "pypi"), ...locks({ "b/package-lock.json": [["a", "1"]] })]), []).held,
+    ).toHaveLength(1);
   });
   it("reads the other manifests", () => {
     const held = (f: string, text: string, lock = "x", eco = "pypi") => manifestChange(f, null, text, locks({ [lock]: [["present", "1.0.0"]] }, eco), []).held.map((h) => h.what.split(": ")[1]);
-    expect(held("pyproject.toml", '[build-system]\nrequires = ["evil-build"]\n[project]\ndependencies = [\n  "present[x]>=1 ; python_version > \'3\'", # c\n  "evil @ https://evil.example/e.whl",\n]\n[project.optional-dependencies]\ndev = ["evil-dev"]\n[dependency-groups]\nt = ["evil-group", {include-group = "dev"}]\n[tool.poetry.dependencies]\npython = "^3"\nevil-poetry = { version = "^1", extras = ["a"] }\n', "uv.lock")).toEqual(["evil", "evil-dev", "evil-group", "evil-build", "evil-poetry"]);
-    expect(held("Cargo.toml", '[package]\nname = "x"\n[dependencies]\npresent = "1"\nmine = { path = "../mine" }\nserde = { version = "2", package = "evil" }\n[target.\'cfg(unix)\'.dev-dependencies]\nevil2 = "1"\n', "Cargo.lock", "cargo")).toEqual(["evil", "evil2"]);
-    expect(held("go.mod", "module x\n\ngo 1.21\n\nrequire (\n\tpresent.io/x v1.0.0\n\tevil.io/x v1.0.0 // indirect\n)\nreplace old.io/x v1.0.0 => evil.io/x v1.0.0\n", "go.sum", "go")).toEqual(["present.io/x", "evil.io/x"]);
+    expect(
+      held(
+        "pyproject.toml",
+        '[build-system]\nrequires = ["evil-build"]\n[project]\ndependencies = [\n  "present[x]>=1 ; python_version > \'3\'", # c\n  "evil @ https://evil.example/e.whl",\n]\n[project.optional-dependencies]\ndev = ["evil-dev"]\n[dependency-groups]\nt = ["evil-group", {include-group = "dev"}]\n[tool.poetry.dependencies]\npython = "^3"\nevil-poetry = { version = "^1", extras = ["a"] }\n',
+        "uv.lock",
+      ),
+    ).toEqual(["evil", "evil-dev", "evil-group", "evil-build", "evil-poetry"]);
+    expect(
+      held(
+        "Cargo.toml",
+        '[package]\nname = "x"\n[dependencies]\npresent = "1"\nmine = { path = "../mine" }\nserde = { version = "2", package = "evil" }\n[target.\'cfg(unix)\'.dev-dependencies]\nevil2 = "1"\n',
+        "Cargo.lock",
+        "cargo",
+      ),
+    ).toEqual(["evil", "evil2"]);
+    expect(held("go.mod", "module x\n\ngo 1.21\n\nrequire (\n\tpresent.io/x v1.0.0\n\tevil.io/x v1.0.0 // indirect\n)\nreplace old.io/x v1.0.0 => evil.io/x v1.0.0\n", "go.sum", "go")).toEqual([
+      "present.io/x",
+      "evil.io/x",
+    ]);
     expect(held("Gemfile", 'gem "present", "~> 1.0"\ngem \'evil\', require: false\ngem "own", path: "x"\n', "Gemfile.lock", "rubygems")).toEqual(["evil"]);
     expect(held("composer.json", '{"require":{"php":"^8","ext-x":"*","v/evil":"^1"}}', "composer.lock", "packagist")).toEqual(["v/evil"]);
   });
   it("holds loose requirements, without printing addresses", () => {
-    const r = manifestChange("requirements.txt", "a==1\nflask>=2\n", "a==2\nflask>=2\nevil\nb==1.*\n--extra-index-url https://user:hunter2@pypi.corp.example/simple\ngit+https://tok:hunter2@x.example/y\n-r other.txt\n-e .\nc==1 --hash=sha256:aa\n", new Map(), []);
+    const r = manifestChange(
+      "requirements.txt",
+      "a==1\nflask>=2\n",
+      "a==2\nflask>=2\nevil\nb==1.*\n--extra-index-url https://user:hunter2@pypi.corp.example/simple\ngit+https://tok:hunter2@x.example/y\n-r other.txt\n-e .\nc==1 --hash=sha256:aa\n",
+      new Map(),
+      [],
+    );
     expect(r.held.map((h) => h.what)).toEqual(["requirements.txt: evil", "requirements.txt: b", "requirements.txt: --extra-index-url", "requirements.txt: a package from a URL"]);
     expect(JSON.stringify(r)).not.toContain("hunter2");
   });
   it("gates exact Maven and Gradle versions", () => {
-    const pom = '<project><properties><v.x>2.0</v.x></properties><dependencies><!-- <dependency><groupId>c</groupId><artifactId>c</artifactId></dependency> --><dependency><groupId>g</groupId><artifactId>a</artifactId><version>${v.x}</version><exclusions><exclusion><groupId>e</groupId><artifactId>e</artifactId></exclusion></exclusions></dependency><dependency><groupId>g</groupId><artifactId>managed</artifactId></dependency><dependency><groupId>g</groupId><artifactId>loose</artifactId><version>[1,)</version></dependency></dependencies></project>';
+    const pom =
+      "<project><properties><v.x>2.0</v.x></properties><dependencies><!-- <dependency><groupId>c</groupId><artifactId>c</artifactId></dependency> --><dependency><groupId>g</groupId><artifactId>a</artifactId><version>${v.x}</version><exclusions><exclusion><groupId>e</groupId><artifactId>e</artifactId></exclusion></exclusions></dependency><dependency><groupId>g</groupId><artifactId>managed</artifactId></dependency><dependency><groupId>g</groupId><artifactId>loose</artifactId><version>[1,)</version></dependency></dependencies></project>";
     const r = manifestChange("pom.xml", pom.replace("<v.x>2.0", "<v.x>1.0").replace(/<dependency><groupId>g<\/groupId><artifactId>loose.*?<\/dependency>/, ""), pom, new Map(), []);
     expect(r.packages).toEqual([{ ecosystem: "maven", name: "g:a", version: "2.0", from: "1.0" }]);
     expect(r.held.map((h) => h.what)).toEqual(["pom.xml: g:loose"]);
@@ -181,7 +240,13 @@ describe("manifests without their lockfile", () => {
     symlinkSync("/etc/hostname", path.join(root, "pyproject.toml"));
     for (const o of [{}, { head: "work" }]) {
       expect(await depsDiff(root, "main", { agent: false, ...o })).toBe(2);
-      for (const t of ["package.json: evil: declared, but not in package-lock.json", "new/requirements.txt: loose: not pinned", "pyproject.toml: is a link", "not checked, as test data or examples: examples/package.json"]) expect(io.err() + io.out()).toContain(t);
+      for (const t of [
+        "package.json: evil: declared, but not in package-lock.json",
+        "new/requirements.txt: loose: not pinned",
+        "pyproject.toml: is a link",
+        "not checked, as test data or examples: examples/package.json",
+      ])
+        expect(io.err() + io.out()).toContain(t);
       if (!("head" in o)) commit(root);
     }
   });
@@ -197,7 +262,12 @@ describe("who built it", () => {
       [/registry\.npmjs/, { repository: { url: "git+https://gitlab.com/html-validate/html-validate.git" }, dist: { integrity: "sha512-YQ==", tarball: "x", attestations: { url: "x" } } }],
     ]);
   const p = { ecosystem: "npm" as const, name: "@o/x", version: "1.0.0" };
-  const bundle = (cert: Buffer, name = p.name) => JSON.stringify({ invalid: [], missing: [], verified: [{ name, version: "1.0.0", attestationBundles: [{ predicateType: old, bundle: { verificationMaterial: { certificate: { rawBytes: cert.toString("base64") } } } }] }] });
+  const bundle = (cert: Buffer, name = p.name) =>
+    JSON.stringify({
+      invalid: [],
+      missing: [],
+      verified: [{ name, version: "1.0.0", attestationBundles: [{ predicateType: old, bundle: { verificationMaterial: { certificate: { rawBytes: cert.toString("base64") } } } }] }],
+    });
 
   it("reads the project from a real GitLab certificate, and from nothing else", () => {
     expect(gitlabIdentity(der)).toEqual({ repository: "gitlab.com/html-validate/html-validate", workflow: "gitlab.com/html-validate/html-validate//.gitlab-ci.yml" });
@@ -206,7 +276,8 @@ describe("who built it", () => {
     const at = other.indexOf(Buffer.from([0x06, 0x0a, 0x2b, 0x06, 0x01, 0x04, 0x01, 0x83, 0xbf, 0x30, 0x01, 8]));
     other.write("https://gitlab.co_", other.indexOf("https://gitlab.com", at));
     expect(gitlabIdentity(other)).toBeUndefined();
-    for (const u of ["https://gitlab.com/g/s/r.git", "git+ssh://git@gitlab.com/g/s/r.git", "git@gitlab.com:g/s/r.git", "gitlab:g/s/r"]) expect(gitlabRepoOf(u.replace("git+ssh", "ssh")), u).toBe("gitlab.com/g/s/r");
+    for (const u of ["https://gitlab.com/g/s/r.git", "git+ssh://git@gitlab.com/g/s/r.git", "git@gitlab.com:g/s/r.git", "gitlab:g/s/r"])
+      expect(gitlabRepoOf(u.replace("git+ssh", "ssh")), u).toBe("gitlab.com/g/s/r");
     expect(gitlabRepoOf("https://evil.example/gitlab/x")).toBeUndefined();
   });
   it("lets npm check it, without a login or an install", async () => {
@@ -239,7 +310,9 @@ describe("who built it", () => {
 
   const digest = `ghcr.io/o/app@sha256:${"a".repeat(64)}`;
   const image = (source?: string, digests = [digest]) => ({ Metadata: { RepoDigests: digests, ImageConfig: { config: { Labels: source ? { "org.opencontainers.image.source": source } : null } } } });
-  const good = JSON.stringify([{ verificationResult: { signature: { certificate: { sourceRepositoryURI: "https://github.com/o/app", buildSignerURI: "https://github.com/o/app/.github/workflows/i.yml@refs/heads/main" } } } }]);
+  const good = JSON.stringify([
+    { verificationResult: { signature: { certificate: { sourceRepositoryURI: "https://github.com/o/app", buildSignerURI: "https://github.com/o/app/.github/workflows/i.yml@refs/heads/main" } } } },
+  ]);
   it("checks an image by digest against the repository it names", async () => {
     programs.set("gh", () => good);
     expect(await imageAttestation(image("https://github.com/o/app"), "ghcr.io/o/app")).toEqual({ findings: [], tools: ["image-attestation:ghcr.io/o/app"] });
@@ -282,7 +355,9 @@ describe("signed SBOMs", () => {
     expect(await verifySbom(d, "s.json", "signers")).toBe(3);
     programs.set("ssh-keygen", (a) => (a[1] === "find-principals" ? "me\n" : { exitCode: 255 }));
     expect(await verifySbom(d, "s.json", "signers")).toBe(3);
-    programs.set("ssh-keygen", (a, o) => (a[1] === "find-principals" ? "me\n" : (expect([a[a.indexOf("-n") + 1], o.input]).toEqual(["levi-sbom", '{"bomFormat":"CycloneDX","components":[]}']), "Good")));
+    programs.set("ssh-keygen", (a, o) =>
+      a[1] === "find-principals" ? "me\n" : (expect([a[a.indexOf("-n") + 1], o.input]).toEqual(["levi-sbom", '{"bomFormat":"CycloneDX","components":[]}']), "Good"),
+    );
     expect(await verifySbom(d, "s.json", "signers")).toBe(0);
     await expect(verifySbom(d, "s.json", "gone")).rejects.toThrow("no such file");
   });
@@ -300,7 +375,11 @@ describe("tokens and settings of the CI system", () => {
         const k = Object.keys(o).find((x) => a[5]!.includes(x));
         return k ? JSON.stringify(o[k]) : { exitCode: 1, stdout: '{"status":"403"}' };
       });
-    const all = { "actions/secrets": { secrets: [{ name: "DEPLOY" }] }, "environments/pro%20d/secrets": { secrets: [{ name: "NPM_TOKEN", updated_at: "2024-05-01T00:00:00Z" }] }, "environments?": { environments: [{ name: "pro d" }] } };
+    const all = {
+      "actions/secrets": { secrets: [{ name: "DEPLOY" }] },
+      "environments/pro%20d/secrets": { secrets: [{ name: "NPM_TOKEN", updated_at: "2024-05-01T00:00:00Z" }] },
+      "environments?": { environments: [{ name: "pro d" }] },
+    };
     answers(all);
     const r = await runGithubControls(tmp());
     expect(r.findings).toMatchObject([{ ruleId: "github.publish-tokens", severity: "medium", message: expect.stringContaining("NPM_TOKEN (npm, set 2024-05-01)") }]);
@@ -315,7 +394,13 @@ describe("tokens and settings of the CI system", () => {
     onlyAllowMergeIfPipelineSucceeds: true,
     repository: { rootRef: "main" },
     ciCdSettings: { inboundJobTokenScopeEnabled: true, pushRepositoryForJobTokenAllowed: false },
-    branchRules: n({ name: "main", isDefault: true, isProtected: true, approvalRules: n({ approvalsRequired: 1 }), branchProtection: { allowForcePush: false, pushAccessLevels: n({ accessLevel: 0 }) } }),
+    branchRules: n({
+      name: "main",
+      isDefault: true,
+      isProtected: true,
+      approvalRules: n({ approvalsRequired: 1 }),
+      branchProtection: { allowForcePush: false, pushAccessLevels: n({ accessLevel: 0 }) },
+    }),
     projectMembers: n({ accessLevel: { integerValue: 50 } }, { accessLevel: { integerValue: 30 } }),
     ciVariables: n(),
     inheritedCiVariables: n(),
@@ -343,7 +428,12 @@ describe("tokens and settings of the CI system", () => {
       project({
         onlyAllowMergeIfPipelineSucceeds: false,
         ciCdSettings: { inboundJobTokenScopeEnabled: false, pushRepositoryForJobTokenAllowed: true },
-        branchRules: n({ isDefault: true, isProtected: true, approvalRules: n(), branchProtection: { allowForcePush: true, pushAccessLevels: n({ accessLevel: 40 }, { accessLevel: 40, deployKey: { id: "1" } }) } }),
+        branchRules: n({
+          isDefault: true,
+          isProtected: true,
+          approvalRules: n(),
+          branchProtection: { allowForcePush: true, pushAccessLevels: n({ accessLevel: 40 }, { accessLevel: 40, deployKey: { id: "1" } }) },
+        }),
         projectMembers: n(...Array.from({ length: 6 }, () => ({ accessLevel: { integerValue: 40 } }))),
         ciVariables: n({ key: "NPM_TOKEN", protected: false, masked: true }, { key: "COLOR", protected: false, masked: false }),
       }),
@@ -359,7 +449,9 @@ describe("tokens and settings of the CI system", () => {
     expect(r.tools).toEqual(["gitlab/required-checks"]);
     expect(r.note).toContain("protected-branch, direct-push, required-reviews, maintainers, job-token, publish-tokens, variable-exposure");
     // GitLab Free has no approval rules: not known, instead of "no review".
-    expect((await gitlab(project({ branchRules: n({ isDefault: true, isProtected: true, approvalRules: null, branchProtection: { allowForcePush: false, pushAccessLevels: n() } }) }))).note).toContain("required-reviews");
+    expect((await gitlab(project({ branchRules: n({ isDefault: true, isProtected: true, approvalRules: null, branchProtection: { allowForcePush: false, pushAccessLevels: n() } }) }))).note).toContain(
+      "required-reviews",
+    );
     expect((await gitlab(null)).note).toContain("cannot read g/s/r");
   });
   it("keeps the token at gitlab.com", async () => {
@@ -377,10 +469,19 @@ describe("tokens and settings of the CI system", () => {
 describe("package-manager settings in the home directory", () => {
   it("names problems and never values", async () => {
     const home = tmp();
-    write(home, { ".npmrc": "//registry.npmjs.org/:_authToken=npm_hunter2\nstrict-ssl=false\n", ".config/pip/pip.conf": "[global]\nextra-index-url = https://u:hunter2@corp.example/simple\n", ".pypirc": "[pypi]\npassword = pypi-hunter2\n", ".yarnrc.yml": "enableScripts: true\nnpmAuthToken: hunter2\n", ".cargo/credentials.toml": '[registry]\ntoken = "hunter2"\n', ".config/uv/uv.toml": 'index-strategy = "unsafe-best-match"\n' });
+    write(home, {
+      ".npmrc": "//registry.npmjs.org/:_authToken=npm_hunter2\nstrict-ssl=false\n",
+      ".config/pip/pip.conf": "[global]\nextra-index-url = https://u:hunter2@corp.example/simple\n",
+      ".pypirc": "[pypi]\npassword = pypi-hunter2\n",
+      ".yarnrc.yml": "enableScripts: true\nnpmAuthToken: hunter2\n",
+      ".cargo/credentials.toml": '[registry]\ntoken = "hunter2"\n',
+      ".config/uv/uv.toml": 'index-strategy = "unsafe-best-match"\n',
+    });
     const r = await homePackageSettings(home, {});
     expect(JSON.stringify(r)).not.toContain("hunter2");
-    expect(new Set(r.filter((x) => !x.ok).map((x) => x.file))).toEqual(new Set(["~/.npmrc", "~/.config/pip/pip.conf", "~/.pypirc", "~/.yarnrc.yml", "~/.cargo/credentials.toml", "~/.config/uv/uv.toml"]));
+    expect(new Set(r.filter((x) => !x.ok).map((x) => x.file))).toEqual(
+      new Set(["~/.npmrc", "~/.config/pip/pip.conf", "~/.pypirc", "~/.yarnrc.yml", "~/.cargo/credentials.toml", "~/.config/uv/uv.toml"]),
+    );
   });
   it("is content with safe ones", async () => {
     const home = tmp();
@@ -430,14 +531,34 @@ describe("package-manager settings in the home directory", () => {
 
 describe("is the vulnerable code used?", () => {
   it("takes the call graph of osv-scanner for Go", () => {
-    const g = (called: Array<boolean | undefined>) => parseOsvScannerJson({ results: [{ packages: [{ package: { name: "m", version: "1", ecosystem: "Go" }, vulnerabilities: [{ id: "GO-1" }], groups: [{ ids: ["GO-1"], experimental_analysis: Object.fromEntries(called.map((c, i) => [`GO-${i}`, { called: c }])) }] }] }] } as never, "/")[0]!.usage;
+    const g = (called: Array<boolean | undefined>) =>
+      parseOsvScannerJson(
+        {
+          results: [
+            {
+              packages: [
+                {
+                  package: { name: "m", version: "1", ecosystem: "Go" },
+                  vulnerabilities: [{ id: "GO-1" }],
+                  groups: [{ ids: ["GO-1"], experimental_analysis: Object.fromEntries(called.map((c, i) => [`GO-${i}`, { called: c }])) }],
+                },
+              ],
+            },
+          ],
+        } as never,
+        "/",
+      )[0]!.usage;
     expect(g([false, true])).toEqual({ status: "called" });
     expect(g([false])).toEqual({ status: "not-called" });
     expect(g([undefined])).toBeUndefined();
     expect(g([])).toBeUndefined();
   });
   it("finds imports of npm packages, and stays silent about transitive ones", () => {
-    const root = repo({ "package.json": '{"dependencies":{"used":"1","unused":"1","@s/p":"1"}}', "src/a.ts": 'import x from "./x";\nimport {\n  y,\n} from "used/sub";\nconst z = await import("@s/p");\n', "src/b.js": '// nothing\nrequire("only-here")\n' });
+    const root = repo({
+      "package.json": '{"dependencies":{"used":"1","unused":"1","@s/p":"1"}}',
+      "src/a.ts": 'import x from "./x";\nimport {\n  y,\n} from "used/sub";\nconst z = await import("@s/p");\n',
+      "src/b.js": '// nothing\nrequire("only-here")\n',
+    });
     const f = (packageName: string, eco = "npm") => finding({ category: "vulnerable-dependency", packageName, message: `GHSA-x (${eco})` });
     const fs = [f("used"), f("unused"), f("@s/p"), f("transitive"), f("used", "PyPI")];
     markUsage(root, fs);

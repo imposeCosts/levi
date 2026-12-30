@@ -106,13 +106,7 @@ export function cursorPermissions(role: Role, otherServers: string[]): { permiss
 }
 
 /** Put levi's .cursor/ in place (moving the workspace's own aside); returns the undo. */
-export function installCursorConfig(
-  ws: string,
-  tmp: string,
-  role: Role,
-  mcp: { command: string; args: string[] },
-  otherServers: string[],
-): () => void {
+export function installCursorConfig(ws: string, tmp: string, role: Role, mcp: { command: string; args: string[] }, otherServers: string[]): () => void {
   const dir = path.join(ws, ".cursor");
   const aside = path.join(tmp, "dot-cursor-original");
   const had = existsSync(dir);

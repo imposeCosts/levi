@@ -134,7 +134,7 @@ const R: Record<string, Rule> = {
     asvs: ["V1", "V15"],
     title: "Untrusted GitHub context expanded inside a run: script",
     message:
-      "An attacker-controlled value (issue/PR title or body, branch name, commit message, ...) is pasted into a shell script with ${{ }}. Pass it through an env: variable and reference \"$VAR\" instead.",
+      'An attacker-controlled value (issue/PR title or body, branch name, commit message, ...) is pasted into a shell script with ${{ }}. Pass it through an env: variable and reference "$VAR" instead.',
   },
   unpinned: {
     id: "ci.gha.unpinned-action",
@@ -180,8 +180,7 @@ const R: Record<string, Rule> = {
     top10: ["A01", "A03"],
     asvs: ["V8", "V15"],
     title: "Workflow has no permissions: block",
-    message:
-      "Without permissions:, the GITHUB_TOKEN gets the repository default, which is read/write on older repositories. Add a top-level permissions: {contents: read} and widen per job.",
+    message: "Without permissions:, the GITHUB_TOKEN gets the repository default, which is read/write on older repositories. Add a top-level permissions: {contents: read} and widen per job.",
   },
   curlPipe: {
     id: "ci.curl-pipe-shell",
@@ -332,7 +331,38 @@ function ciFiles(root: string): string[] {
   const visible = visibleFiles(root);
   if (visible) return visible.filter((f) => !f.split("/").some((d) => IGNORED_DIRS.has(d) && d !== ".github"));
   // Not a git repo: probe the usual locations.
-  const probe = ["package.json", "package-lock.json", "npm-shrinkwrap.json", "pnpm-lock.yaml", "yarn.lock", "bun.lock", "bun.lockb", "pyproject.toml", "uv.lock", "poetry.lock", "pdm.lock", "requirements.txt", "Cargo.toml", "Cargo.lock", "Gemfile", "Gemfile.lock", "composer.json", "composer.lock", "Dockerfile", ".gitlab-ci.yml", ".circleci/config.yml", "azure-pipelines.yml", "bitbucket-pipelines.yml", "Jenkinsfile", ".travis.yml", ".drone.yml", ".pre-commit-config.yaml", ".github/dependabot.yml", ".github/renovate.json", "renovate.json"];
+  const probe = [
+    "package.json",
+    "package-lock.json",
+    "npm-shrinkwrap.json",
+    "pnpm-lock.yaml",
+    "yarn.lock",
+    "bun.lock",
+    "bun.lockb",
+    "pyproject.toml",
+    "uv.lock",
+    "poetry.lock",
+    "pdm.lock",
+    "requirements.txt",
+    "Cargo.toml",
+    "Cargo.lock",
+    "Gemfile",
+    "Gemfile.lock",
+    "composer.json",
+    "composer.lock",
+    "Dockerfile",
+    ".gitlab-ci.yml",
+    ".circleci/config.yml",
+    "azure-pipelines.yml",
+    "bitbucket-pipelines.yml",
+    "Jenkinsfile",
+    ".travis.yml",
+    ".drone.yml",
+    ".pre-commit-config.yaml",
+    ".github/dependabot.yml",
+    ".github/renovate.json",
+    "renovate.json",
+  ];
   const found = probe.filter((f) => existsSync(path.join(root, f)));
   for (const d of [".github/workflows", ".buildkite", ".gitlab/ci"]) {
     try {

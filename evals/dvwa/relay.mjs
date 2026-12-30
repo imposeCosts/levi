@@ -17,7 +17,10 @@ const text = async (s) => {
 };
 const forward = (req, body, res) =>
   new Promise((resolve, reject) => {
-    const up = http.request({ host: upstream.hostname, port: upstream.port || 80, method: req.method, path: req.url, headers: { ...req.headers, host: upstream.host, "content-length": body.length } }, resolve);
+    const up = http.request(
+      { host: upstream.hostname, port: upstream.port || 80, method: req.method, path: req.url, headers: { ...req.headers, host: upstream.host, "content-length": body.length } },
+      resolve,
+    );
     up.on("error", reject);
     res.on("close", () => up.destroy());
     up.end(body);

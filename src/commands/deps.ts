@@ -18,17 +18,7 @@ import { listedKey, purlType } from "../deps/sbom.js";
 import { lockDiff, readLockfiles, readLockfilesChecked } from "../deps/lockfile.js";
 import { inClone } from "../git/clones.js";
 import { lockKind } from "../deps/lock-sources.js";
-import {
-  changedFiles,
-  commitAll,
-  commitCount,
-  createWorktree,
-  discardChanges,
-  exportPatches,
-  removeWorktree,
-  runStamp,
-  type Worktree,
-} from "../git/worktree.js";
+import { changedFiles, commitAll, commitCount, createWorktree, discardChanges, exportPatches, removeWorktree, runStamp, type Worktree } from "../git/worktree.js";
 import { rescanDependencies } from "../scanners/run.js";
 import type { ToolContext } from "../tools/registry.js";
 import { run } from "../util/exec.js";
@@ -76,11 +66,7 @@ export interface DepsAgent {
 }
 
 /** Gate one candidate, asking the dependency agent only about `review` cases. */
-export async function decide(
-  c: Candidate,
-  policy: DepPolicy,
-  agent: DepsAgent | null,
-): Promise<DepDecision> {
+export async function decide(c: Candidate, policy: DepPolicy, agent: DepsAgent | null): Promise<DepDecision> {
   let ev: Evidence = await collectEvidence(c, policy);
   let gate = evaluate(c, ev, policy);
   if (gate.verdict === "allow" || gate.verdict === "review") {
@@ -91,7 +77,13 @@ export async function decide(
   if (reading && reading.verdict !== "clean") {
     // Stricter only: this comes after the gate, so a block has already been returned as one.
     const final: Verdict = reading.verdict === "malicious" ? "block" : "hold";
-    return { candidate: c, gate, reading, final, note: reading.verdict === "failed" ? "its files could not be read: list it under `trusted` in .levi/dep-policy.yaml if you have checked it yourself" : undefined };
+    return {
+      candidate: c,
+      gate,
+      reading,
+      final,
+      note: reading.verdict === "failed" ? "its files could not be read: list it under `trusted` in .levi/dep-policy.yaml if you have checked it yourself" : undefined,
+    };
   }
   const read = reading ? { reading } : {};
   if (gate.verdict !== "review") return { candidate: c, gate, ...read, final: gate.verdict };
@@ -104,7 +96,10 @@ export async function decide(
     const res = await agent.backend.run({
       role: "deps",
       system: depsSystem(),
-      prompt: depsPrompt({ candidate: c, signals: gate.signals, needsHuman: gate.needsHuman, evidence: ev }) + (reading ? `\n\nAnother agent read the files of this version and found nothing harmful. That is not proof.` : "") + (agent.note ? `\n\n${agent.note}` : ""),
+      prompt:
+        depsPrompt({ candidate: c, signals: gate.signals, needsHuman: gate.needsHuman, evidence: ev }) +
+        (reading ? `\n\nAnother agent read the files of this version and found nothing harmful. That is not proof.` : "") +
+        (agent.note ? `\n\n${agent.note}` : ""),
       ctx: agent.ctx,
       stateRoot: agent.stateRoot,
       label: `${c.ecosystem}:${c.name} ${c.from ?? "∅"} → ${c.version}`,
@@ -144,7 +139,15 @@ export function printDecision(d: DepDecision): void {
     log.info(dim("      files read by ") + d.reading.by.map(agentBadge).join(dim(" and ")) + dim(`: ${d.reading.verdict}${d.reading.summary ? ` — ${plain(d.reading.summary, 200)}` : ""}`));
     for (const f of d.reading.findings.slice(0, 5)) log.info(dim(`        ${plain(f.file, 120)}${f.line ? `:${f.line}` : ""}  ${plain(f.what, 200)}`));
     if (d.reading.missed && d.reading.by.length) log.info(dim(`        no second opinion: ${plain(d.reading.missed, 200)}`));
-    if (d.reading.unread.length) log.info(dim(`        not readable as text: ${d.reading.unread.slice(0, 3).map((x) => plain(x, 80)).join(", ")}${d.reading.unread.length > 3 ? ` and ${d.reading.unread.length - 3} more` : ""}`));
+    if (d.reading.unread.length)
+      log.info(
+        dim(
+          `        not readable as text: ${d.reading.unread
+            .slice(0, 3)
+            .map((x) => plain(x, 80))
+            .join(", ")}${d.reading.unread.length > 3 ? ` and ${d.reading.unread.length - 3} more` : ""}`,
+        ),
+      );
   }
   if (d.agent) log.info(dim(`      agent (`) + agentBadge(d.agent.backend) + dim(`): ${d.agent.verdict} — ${d.agent.reasons.join("; ").slice(0, 200)}`));
   if (d.note) log.info(dim(`      note: ${d.note}`));
@@ -258,7 +261,9 @@ export async function deps(root: string, opts: DepsOptions): Promise<number> {
       }
       if (opts.pr ?? cfg.output.draftPr) {
         try {
-          extra.push(`- Draft PR: ${await openDraftPr(wt.path, { branch: wt.branch, title: `levi: dependency updates (${committed})`, since: wt.base, body: await prBody(wt.path, wt.base, wt.branch, [`Every update passed the supply-chain gate, with the packages it pulls in. Vulnerable packages remaining: ${remaining.length}.`, tests]) })}`);
+          extra.push(
+            `- Draft PR: ${await openDraftPr(wt.path, { branch: wt.branch, title: `levi: dependency updates (${committed})`, since: wt.base, body: await prBody(wt.path, wt.base, wt.branch, [`Every update passed the supply-chain gate, with the packages it pulls in. Vulnerable packages remaining: ${remaining.length}.`, tests]) })}`,
+          );
         } catch (e) {
           log.warn(`draft PR not opened: ${(e as Error).message}`);
         }
@@ -282,7 +287,14 @@ export async function deps(root: string, opts: DepsOptions): Promise<number> {
  * An update that cannot be applied or verified is reverted and its decision set to hold or block.
  * Used by `levi deps`, `levi deps install` (which passes its own `apply`) and `levi secure --apply`.
  */
-export async function applyDecisions(wt: Worktree, allowed: DepDecision[], policy: DepPolicy, agent: Awaited<ReturnType<typeof agentFor>>, commitDetails = true, apply: (cwd: string, c: Candidate, policy: DepPolicy) => Promise<ApplyResult> = applyUpdate): Promise<void> {
+export async function applyDecisions(
+  wt: Worktree,
+  allowed: DepDecision[],
+  policy: DepPolicy,
+  agent: Awaited<ReturnType<typeof agentFor>>,
+  commitDetails = true,
+  apply: (cwd: string, c: Candidate, policy: DepPolicy) => Promise<ApplyResult> = applyUpdate,
+): Promise<void> {
   for (const d of allowed) {
     const dir = path.join(wt.path, d.candidate.dir ?? ".");
     const before = readLockfiles(dir);

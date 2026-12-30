@@ -39,10 +39,15 @@ describe("publishing with a stored token", () => {
     expect(hits(step("npm publish", "        # NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}\n"))).toEqual([]);
   });
   it("names tools for what levi does not do", () => {
-    const advice = (text: string) => analyzeCi(repo({ [WF]: text })).advice.map((a) => a.text).join("\n");
+    const advice = (text: string) =>
+      analyzeCi(repo({ [WF]: text }))
+        .advice.map((a) => a.text)
+        .join("\n");
     const bare = advice("on: push\njobs:\n  a:\n    runs-on: [self-hosted]\n    steps:\n      - run: docker build .\n");
     for (const t of ["harden-runner", "--ephemeral", "attest-build-provenance", "Dependabot", "schedule"]) expect(bare).toContain(t);
-    expect(advice("on:\n  schedule:\n    - cron: '0 1 * * *'\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: step-security/harden-runner@v2\n")).not.toMatch(/harden-runner|ephemeral|schedule/);
+    expect(advice("on:\n  schedule:\n    - cron: '0 1 * * *'\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: step-security/harden-runner@v2\n")).not.toMatch(
+      /harden-runner|ephemeral|schedule/,
+    );
     expect(analyzeCi(repo()).advice).toEqual([]);
   });
 });
@@ -55,13 +60,25 @@ describe("GitHub controls", () => {
       expect(a.slice(0, 5)).toEqual(["api", "--method", "GET", "--hostname", "github.com"]);
       const key = Object.keys(o).find((k) => a[5]!.includes(k));
       const v = key ? o[key]! : 403;
-      return typeof v === "number" ? { exitCode: 1, stdout: JSON.stringify({ message: v === 404 ? "Branch not protected" : "no", status: String(v) }), stderr: `gh: no (HTTP ${v})` } : JSON.stringify(v);
+      return typeof v === "number"
+        ? { exitCode: 1, stdout: JSON.stringify({ message: v === 404 ? "Branch not protected" : "no", status: String(v) }), stderr: `gh: no (HTTP ${v})` }
+        : JSON.stringify(v);
     });
     return runGithubControls(tmp());
   }
   const admin = (n: number) => Array.from({ length: n }, () => ({ login: "someone-private", permissions: { admin: true, push: true } }));
   it("reports what is open, without account names", async () => {
-    const r = await github({ "actions/secrets": { secrets: [] }, "/environments": { environments: [] }, "/rules/": [], "/protection": 404, "branches/main": { protected: false }, "collaborators?per": admin(7), outside: admin(1), "/keys": [{ read_only: false }], workflow: { default_workflow_permissions: "write", can_approve_pull_request_reviews: true } });
+    const r = await github({
+      "actions/secrets": { secrets: [] },
+      "/environments": { environments: [] },
+      "/rules/": [],
+      "/protection": 404,
+      "branches/main": { protected: false },
+      "collaborators?per": admin(7),
+      outside: admin(1),
+      "/keys": [{ read_only: false }],
+      workflow: { default_workflow_permissions: "write", can_approve_pull_request_reviews: true },
+    });
     expect(r.findings.map((f) => f.ruleId)).toEqual(["github.required-reviews", "github.required-checks", "github.outside-access", "github.admins", "github.deploy-keys", "github.workflow-token"]);
     expect(r.note).toBeUndefined();
     expect(JSON.stringify(r)).not.toContain("someone-private");
@@ -70,7 +87,9 @@ describe("GitHub controls", () => {
     const ok = { "collaborators?per": admin(2), outside: [], "/keys": [], workflow: { default_workflow_permissions: "read" } };
     expect((await github({ ...ok, "/rules/": [{ type: "pull_request", parameters: { required_approving_review_count: 1 } }, { type: "required_status_checks" }] })).findings).toEqual([]);
     expect((await github({ ...ok, "/rules/": [], "/protection": { required_pull_request_reviews: { required_approving_review_count: 2 }, required_status_checks: {} } })).findings).toEqual([]);
-    expect((await github({ ...ok, "/rules/": [{ type: "pull_request", parameters: { required_approving_review_count: 0 } }], "/protection": 404 })).findings[0]?.ruleId).toBe("github.required-reviews");
+    expect((await github({ ...ok, "/rules/": [{ type: "pull_request", parameters: { required_approving_review_count: 0 } }], "/protection": 404 })).findings[0]?.ruleId).toBe(
+      "github.required-reviews",
+    );
   });
   it("does not call an unreadable setting fine, or missing", async () => {
     const r = await github({ "/rules/": [], "/protection": 403, "branches/main": { protected: true } });
@@ -84,13 +103,23 @@ describe("GitHub controls", () => {
 });
 
 describe("releases you did not make", () => {
-  const files = { "package.json": '{"name":"@o/lib","version":"1.0.0"}', "tool/package.json": '{"name":"hidden","version":"1.0.0","private":true}', "py/pyproject.toml": '[project]\nname = "pylib"\n', "c/Cargo.toml": '[package]\nname = "c"\npublish = false\n', "test/fixtures/package.json": '{"name":"fixture","version":"1"}' };
+  const files = {
+    "package.json": '{"name":"@o/lib","version":"1.0.0"}',
+    "tool/package.json": '{"name":"hidden","version":"1.0.0","private":true}',
+    "py/pyproject.toml": '[project]\nname = "pylib"\n',
+    "c/Cargo.toml": '[package]\nname = "c"\npublish = false\n',
+    "test/fixtures/package.json": '{"name":"fixture","version":"1"}',
+  };
   const DAY = 86_400_000;
   const rel = (vs: string[], prov: boolean[] = []) => vs.map((version, i) => ({ version, at: i * DAY, provenance: prov[i] ?? false }));
   const p = { eco: "npm" as const, name: "@o/lib" };
 
   it("takes only packages that are published", () => {
-    expect(ownPackages(repo(files)).map((x) => x.name).sort()).toEqual(["@o/lib", "pylib"]);
+    expect(
+      ownPackages(repo(files))
+        .map((x) => x.name)
+        .sort(),
+    ).toEqual(["@o/lib", "pylib"]);
     expect(ownPackages(repo({ "package.json": '{"name":"../../x?y","version":"1"}' }))).toEqual([]);
   });
   it("compares with the tags, from the first tagged release on", () => {
@@ -129,7 +158,16 @@ describe("releases you did not make", () => {
 
 describe("built images", () => {
   const vuln = (PkgName: string, id: string, Severity: string, FixedVersion?: string) => ({ VulnerabilityID: id, PkgName, InstalledVersion: "1", FixedVersion, Severity });
-  const json = { Results: [{ Target: "app (debian 12)", Type: "debian", Vulnerabilities: [vuln("libc", "CVE-2024-1111", "LOW", "2"), vuln("libc", "CVE-2024-2222", "CRITICAL", "3"), vuln("zlib", "CVE-2024-3333", "HIGH")] }, { Target: "/app/.env", Secrets: [{ RuleID: "aws", Title: "AWS key", Severity: "CRITICAL", Match: "AKIA-PLANTED" }] }] };
+  const json = {
+    Results: [
+      {
+        Target: "app (debian 12)",
+        Type: "debian",
+        Vulnerabilities: [vuln("libc", "CVE-2024-1111", "LOW", "2"), vuln("libc", "CVE-2024-2222", "CRITICAL", "3"), vuln("zlib", "CVE-2024-3333", "HIGH")],
+      },
+      { Target: "/app/.env", Secrets: [{ RuleID: "aws", Title: "AWS key", Severity: "CRITICAL", Match: "AKIA-PLANTED" }] },
+    ],
+  };
   it("gives one finding per package and never the secret", () => {
     const r = parseTrivyImage(json, "app");
     expect(r.unfixed).toBe(1);
@@ -138,7 +176,13 @@ describe("built images", () => {
     expect(findingCves(r.findings[0]!).sort()).toEqual(["CVE-2024-1111", "CVE-2024-2222"]);
   });
   it("names an image without its tag", () => {
-    for (const [ref, name] of [["app", "app"], ["app:1.2", "app"], ["reg.io:5000/a/app:1@sha256:ab", "reg.io:5000/a/app"], ["reg.io:5000/app", "reg.io:5000/app"]] as const) expect(imageName(ref)).toBe(name);
+    for (const [ref, name] of [
+      ["app", "app"],
+      ["app:1.2", "app"],
+      ["reg.io:5000/a/app:1@sha256:ab", "reg.io:5000/a/app"],
+      ["reg.io:5000/app", "reg.io:5000/app"],
+    ] as const)
+      expect(imageName(ref)).toBe(name);
     for (const bad of ["--config=x", "", "a b", "$(x)"]) expect(isImageRef(bad), bad).toBe(false);
   });
   it("closes findings of the same image only, and none after a failed scan", async () => {
@@ -172,7 +216,15 @@ describe("built images", () => {
 describe("progress", () => {
   const at = (d: number) => new Date(Date.parse("2026-01-01") + d * 86_400_000).toISOString();
   it("measures time to fix, older ledgers included", () => {
-    const l = { version: 1 as const, updatedAt: "", findings: [finding({ status: "fixed", severity: "high", firstSeen: at(0), lastSeen: at(2), dueAt: at(2).slice(0, 10) }), finding({ status: "fixed", severity: "low", firstSeen: at(0), lastSeen: at(99), fixedAt: at(10), dueAt: at(5).slice(0, 10) }), finding({ status: "open", firstSeen: at(200) })] };
+    const l = {
+      version: 1 as const,
+      updatedAt: "",
+      findings: [
+        finding({ status: "fixed", severity: "high", firstSeen: at(0), lastSeen: at(2), dueAt: at(2).slice(0, 10) }),
+        finding({ status: "fixed", severity: "low", firstSeen: at(0), lastSeen: at(99), fixedAt: at(10), dueAt: at(5).slice(0, 10) }),
+        finding({ status: "open", firstSeen: at(200) }),
+      ],
+    };
     expect(timeToFix(l, Date.parse(at(210)))).toMatchObject({ fixed: 2, medianDays: 6, recentFixed: 0, recentFound: 1, onTime: 1, withDue: 2 });
     expect(timeToFix({ ...l, findings: [] })).toBeNull();
   });
@@ -181,7 +233,13 @@ describe("progress", () => {
       "package.json": JSON.stringify({ dependencies: { a: "^1", b: "^1", c: "^1", priv: "^1", here: "file:./x" }, devDependencies: { d: "^1" } }),
       "package-lock.json": JSON.stringify({ lockfileVersion: 3, packages: Object.fromEntries(["a", "b", "c", "d", "priv"].map((n) => [`node_modules/${n}`, { version: "1.0.0" }])) }),
     });
-    stubFetch([[/\/a\/latest/, { version: "1.0.0" }], [/\/b\/latest/, { version: "1.2.0" }], [/\/c\/latest/, { version: "3.0.0" }], [/\/d\/latest/, { version: "1.0.4" }], [/priv/, 404]]);
+    stubFetch([
+      [/\/a\/latest/, { version: "1.0.0" }],
+      [/\/b\/latest/, { version: "1.2.0" }],
+      [/\/c\/latest/, { version: "3.0.0" }],
+      [/\/d\/latest/, { version: "1.0.4" }],
+      [/priv/, 404],
+    ]);
     expect(await freshness(root)).toEqual({ total: 5, current: 1, patch: 1, minor: 1, major: 1, unknown: ["priv"] });
     const text = progressSection(await progress(root, { version: 1, updatedAt: "", findings: [] })).join("\n");
     expect(text).toContain("**1 of 4** direct dependencies (25%)");

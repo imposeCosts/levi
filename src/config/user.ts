@@ -122,8 +122,7 @@ function realRoot(root: string): string {
   }
 }
 
-const valueHash = (root: string, key: string, v: unknown) =>
-  createHash("sha256").update(realRoot(root)).update("\0").update(key).update("\0").update(JSON.stringify(v)).digest("hex");
+const valueHash = (root: string, key: string, v: unknown) => createHash("sha256").update(realRoot(root)).update("\0").update(key).update("\0").update(JSON.stringify(v)).digest("hex");
 
 function readTrust(): Record<string, string[]> {
   try {

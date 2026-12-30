@@ -55,9 +55,7 @@ export async function logs(root: string, runArg: string | undefined, o: LogsOpti
       log.info(`no event logs yet in ${logsDir(root)} (they are written by every levi command once .levi/ exists)`);
       return 0;
     }
-    console.log(
-      bold("run".padEnd(42)) + bold("command  ") + bold("time     ") + bold("exit  ") + bold("agents  ") + bold("tool calls (errors)  ") + bold("tokens in / cache / out   ") + bold("cost"),
-    );
+    console.log(bold("run".padEnd(42)) + bold("command  ") + bold("time     ") + bold("exit  ") + bold("agents  ") + bold("tool calls (errors)  ") + bold("tokens in / cache / out   ") + bold("cost"));
     for (const r of runs.slice(-25)) {
       const s = summarize(parseEvents(readFileSync(r.file, "utf8")));
       console.log(
@@ -94,10 +92,14 @@ export async function logs(root: string, runArg: string | undefined, o: LogsOpti
       setImmediate(() => stop());
       resolve();
     };
-    stop = tailEvents(want.file, (e) => {
-      print(e);
-      if (e.type === "run.end" && e.src === "cli") finish();
-    }, { intervalMs: 300 });
+    stop = tailEvents(
+      want.file,
+      (e) => {
+        print(e);
+        if (e.type === "run.end" && e.src === "cli") finish();
+      },
+      { intervalMs: 300 },
+    );
     process.once("SIGINT", finish);
   });
   return 0;
@@ -107,6 +109,12 @@ const kTok = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
 
 function pickUnique<T extends { id: string }>(runs: T[], part: string): T | undefined {
   const m = runs.filter((r) => r.id.includes(part));
-  if (m.length > 1) throw new Error(`"${part}" matches ${m.length} runs: ${m.slice(-5).map((r) => r.id).join(", ")}`);
+  if (m.length > 1)
+    throw new Error(
+      `"${part}" matches ${m.length} runs: ${m
+        .slice(-5)
+        .map((r) => r.id)
+        .join(", ")}`,
+    );
   return m[0];
 }

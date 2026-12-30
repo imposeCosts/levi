@@ -53,7 +53,9 @@ export function ghWith(url: string, pulls: Array<Record<string, unknown>> = []):
   return (args) => {
     if (args[0] !== "pr" || args[1] !== "list") return `${url}\n`;
     const head = args.includes("--head") ? args[args.indexOf("--head") + 1] : null;
-    const all = pulls.map((p, i) => ({ number: i + 1, url: `https://github.com/o/r/pull/${i + 1}`, state: "OPEN", headRefOid: "0".repeat(40), baseRefName: "main", body: "", ...p }) as Record<string, unknown>);
+    const all = pulls.map(
+      (p, i) => ({ number: i + 1, url: `https://github.com/o/r/pull/${i + 1}`, state: "OPEN", headRefOid: "0".repeat(40), baseRefName: "main", body: "", ...p }) as Record<string, unknown>,
+    );
     return JSON.stringify(all.filter((p) => (head ? p.headRefName === head : p.state === "OPEN")));
   };
 }
@@ -230,7 +232,9 @@ export function stubFetch(routes: Route[]): string[] {
       const v = typeof reply === "function" ? await reply(url, init) : reply;
       if (v instanceof Response) return typeof reply === "function" ? v : v.clone();
       if (v instanceof Error) throw v;
-      return typeof v === "number" ? new Response(`status ${v}`, { status: v }) : new Response(typeof v === "string" ? v : JSON.stringify(v), { status: 200, headers: { "content-type": "application/json" } });
+      return typeof v === "number"
+        ? new Response(`status ${v}`, { status: v })
+        : new Response(typeof v === "string" ? v : JSON.stringify(v), { status: 200, headers: { "content-type": "application/json" } });
     }
     throw new Error(`offline: ${url}`);
   });

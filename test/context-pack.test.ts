@@ -9,7 +9,16 @@ import { ProjectState } from "../src/config/state.js";
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-const project = ProjectFacts.parse({ name: "shop", detectedAt: "x", exposure: "internet", dataSensitivity: ["pii"], authModel: "OIDC", asvsLevel: 2, languages: ["TypeScript"], frameworks: ["Next.js"] });
+const project = ProjectFacts.parse({
+  name: "shop",
+  detectedAt: "x",
+  exposure: "internet",
+  dataSensitivity: ["pii"],
+  authModel: "OIDC",
+  asvsLevel: 2,
+  languages: ["TypeScript"],
+  frameworks: ["Next.js"],
+});
 const tm = ThreatModel.parse({
   system: "shop",
   context: "An online shop.",

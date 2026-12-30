@@ -45,7 +45,12 @@ export interface Skill {
   dir: string;
 }
 
-const subdirs = (dir: string) => (existsSync(dir) ? readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name) : []);
+const subdirs = (dir: string) =>
+  existsSync(dir)
+    ? readdirSync(dir, { withFileTypes: true })
+        .filter((e) => e.isDirectory())
+        .map((e) => e.name)
+    : [];
 
 /** plugins/<plugin>/skills/<skill>/SKILL.md, named "<plugin>:<skill>". */
 export function listSkills(): Skill[] {

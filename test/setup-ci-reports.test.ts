@@ -55,7 +55,13 @@ describe("setup: release selection", () => {
     if ("error" in withDigest) throw new Error(withDigest.error);
     expect(hashSource(withDigest)).toEqual({ kind: "digest", hex: "a".repeat(64) });
 
-    const gl: Release = { tag_name: "v8.30.1", draft: false, prerelease: false, published_at: daysAgo(100), assets: [asset("gitleaks_8.30.1_linux_x64.tar.gz"), asset("gitleaks_8.30.1_checksums.txt")] };
+    const gl: Release = {
+      tag_name: "v8.30.1",
+      draft: false,
+      prerelease: false,
+      published_at: daysAgo(100),
+      assets: [asset("gitleaks_8.30.1_linux_x64.tar.gz"), asset("gitleaks_8.30.1_checksums.txt")],
+    };
     const p = pickRelease(tool("gitleaks"), [gl], { os: "linux", arch: "x64" }, 7, NOW);
     if ("error" in p) throw new Error(p.error);
     expect(hashSource(p)).toMatchObject({ kind: "checksums" });
@@ -138,7 +144,10 @@ jobs:
 
   it("inventories tooling and gaps across providers", () => {
     mkdirSync(path.join(dir, ".github", "workflows"), { recursive: true });
-    writeFileSync(path.join(dir, ".github", "workflows", "sec.yml"), `on: [push]\npermissions: {}\njobs:\n  s:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: github/codeql-action/init@${"d".repeat(40)}\n      - run: gitleaks detect\n`);
+    writeFileSync(
+      path.join(dir, ".github", "workflows", "sec.yml"),
+      `on: [push]\npermissions: {}\njobs:\n  s:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: github/codeql-action/init@${"d".repeat(40)}\n      - run: gitleaks detect\n`,
+    );
     writeFileSync(path.join(dir, ".github", "dependabot.yml"), "version: 2\n");
     writeFileSync(path.join(dir, ".gitlab-ci.yml"), "test:\n  script:\n    - curl https://get.example | sh\n    - trivy config .\n");
     const r = analyzeCi(dir);
@@ -169,7 +178,8 @@ describe("earlier security reports", () => {
   });
 
   it("parses bug bounty CSV exports", () => {
-    const csv = 'id,title,severity_rating,substate,weakness,structured_scope\n7,"IDOR on ""invoices""",high,resolved,Insecure Direct Object Reference (IDOR) CWE-639,api.example.com\n8,Open redirect,low,new,CWE-601,www\n';
+    const csv =
+      'id,title,severity_rating,substate,weakness,structured_scope\n7,"IDOR on ""invoices""",high,resolved,Insecure Direct Object Reference (IDOR) CWE-639,api.example.com\n8,Open redirect,low,new,CWE-601,www\n';
     const f = parseCsvReport(csv)!;
     expect(f).toHaveLength(2);
     expect(f[0]).toMatchObject({ id: "7", title: 'IDOR on "invoices"', severity: "high", status: "fixed", cwe: ["CWE-639"], owaspTop10: ["A01"], location: "api.example.com" });

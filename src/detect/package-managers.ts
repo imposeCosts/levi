@@ -104,12 +104,26 @@ function checkLockfile(root: string, lock: string): Finding[] {
       const c = npmrc(read(root, dir, ".npmrc"));
       const v12 = (pinnedMajor(root, dir, "npm") ?? 0) >= 12;
       const age = c.get("min-release-age");
-      if (!age || zero(age)) add("release-age", "npm", ".npmrc", age !== undefined, `Set min-release-age=7 (days, npm 11.10 or later) in .npmrc: most malicious releases are found within days. ${FIREWALL}`);
+      if (!age || zero(age))
+        add("release-age", "npm", ".npmrc", age !== undefined, `Set min-release-age=7 (days, npm 11.10 or later) in .npmrc: most malicious releases are found within days. ${FIREWALL}`);
       const all = c.get("dangerously-allow-all-scripts") === "true";
       if (all || (!v12 && c.get("ignore-scripts") !== "true"))
-        add("install-scripts", "npm", ".npmrc", all, "npm before version 12 runs every dependency's install scripts. Pin npm 12 in packageManager and approve scripts by name with allowScripts, or set ignore-scripts=true in .npmrc.");
+        add(
+          "install-scripts",
+          "npm",
+          ".npmrc",
+          all,
+          "npm before version 12 runs every dependency's install scripts. Pin npm 12 in packageManager and approve scripts by name with allowScripts, or set ignore-scripts=true in .npmrc.",
+        );
       const git = c.get("allow-git");
-      if (git === "all" || (!git && !v12)) add("git-dependencies", "npm", ".npmrc", git === "all", "Set allow-git=none (or root, for your own direct git dependencies) in .npmrc: git dependencies skip the registry, its release age and its malware checks.");
+      if (git === "all" || (!git && !v12))
+        add(
+          "git-dependencies",
+          "npm",
+          ".npmrc",
+          git === "all",
+          "Set allow-git=none (or root, for your own direct git dependencies) in .npmrc: git dependencies skip the registry, its release age and its malware checks.",
+        );
       break;
     }
     case "pnpm-lock.yaml": {
@@ -121,10 +135,22 @@ function checkLockfile(root: string, lock: string): Finding[] {
         add("release-age", "pnpm", "pnpm-workspace.yaml", age !== undefined, `Set minimumReleaseAge: 10080 (minutes, 7 days; pnpm 10.16 or later) in pnpm-workspace.yaml. ${FIREWALL}`);
       const all = c.dangerouslyAllowAllBuilds === true;
       if (all || (major < 10 && c.strictDepBuilds !== true))
-        add("install-scripts", "pnpm", "pnpm-workspace.yaml", all, "pnpm before version 10 runs dependency build scripts. Pin pnpm 10 or later in packageManager, approve builds by name with allowBuilds, and do not set dangerouslyAllowAllBuilds.");
+        add(
+          "install-scripts",
+          "pnpm",
+          "pnpm-workspace.yaml",
+          all,
+          "pnpm before version 10 runs dependency build scripts. Pin pnpm 10 or later in packageManager, approve builds by name with allowBuilds, and do not set dangerouslyAllowAllBuilds.",
+        );
       const exotic = c.blockExoticSubdeps;
       if (exotic === false || (exotic === undefined && major < 11))
-        add("git-dependencies", "pnpm", "pnpm-workspace.yaml", exotic === false, "Set blockExoticSubdeps: true in pnpm-workspace.yaml, so dependencies cannot pull in git or tarball packages of their own.");
+        add(
+          "git-dependencies",
+          "pnpm",
+          "pnpm-workspace.yaml",
+          exotic === false,
+          "Set blockExoticSubdeps: true in pnpm-workspace.yaml, so dependencies cannot pull in git or tarball packages of their own.",
+        );
       break;
     }
     case "yarn.lock": {
@@ -133,15 +159,23 @@ function checkLockfile(root: string, lock: string): Finding[] {
         // Yarn 1: scripts run by default and there is no release-age setting.
         add("release-age", "yarn", ".yarnrc", false, `Yarn 1 has no release-age setting. Move to Yarn 4.10 or later (npmMinimalAgeGate). ${FIREWALL}`);
         if (!/^\s*"?ignore-scripts"?\s+"?true/m.test(read(root, dir, ".yarnrc") ?? "") && npmrc(read(root, dir, ".npmrc")).get("ignore-scripts") !== "true")
-          add("install-scripts", "yarn", ".yarnrc", false, "Yarn 1 runs every dependency's install scripts. Put `ignore-scripts true` in .yarnrc, or move to Yarn 4, where enableScripts is off by default.");
+          add(
+            "install-scripts",
+            "yarn",
+            ".yarnrc",
+            false,
+            "Yarn 1 runs every dependency's install scripts. Put `ignore-scripts true` in .yarnrc, or move to Yarn 4, where enableScripts is off by default.",
+          );
         break;
       }
       const c = yaml(read(root, dir, ".yarnrc.yml"));
       const age = c.npmMinimalAgeGate;
-      if (age === undefined || zero(age)) add("release-age", "yarn", ".yarnrc.yml", age !== undefined, `Set npmMinimalAgeGate: 7d (Yarn 4.10 or later) in .yarnrc.yml; the default is at most one day. ${FIREWALL}`);
+      if (age === undefined || zero(age))
+        add("release-age", "yarn", ".yarnrc.yml", age !== undefined, `Set npmMinimalAgeGate: 7d (Yarn 4.10 or later) in .yarnrc.yml; the default is at most one day. ${FIREWALL}`);
       if (c.enableScripts === true) add("install-scripts", "yarn", ".yarnrc.yml", true, "Remove enableScripts: true from .yarnrc.yml and allow single packages with dependenciesMeta.<name>.built.");
       const repos = c.approvedGitRepositories;
-      if (Array.isArray(repos) && repos.some((r) => /^\*+$/.test(String(r)))) add("git-dependencies", "yarn", ".yarnrc.yml", true, "approvedGitRepositories allows any repository: list the ones you use.");
+      if (Array.isArray(repos) && repos.some((r) => /^\*+$/.test(String(r))))
+        add("git-dependencies", "yarn", ".yarnrc.yml", true, "approvedGitRepositories allows any repository: list the ones you use.");
       break;
     }
     case "uv.lock": {
@@ -150,7 +184,13 @@ function checkLockfile(root: string, lock: string): Finding[] {
       const text = own ?? /^\[tool\.uv\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(py)?.[1] ?? "";
       const v = /^\s*exclude-newer\s*=\s*(.+?)\s*(#.*)?$/m.exec(text)?.[1];
       if (!v || v === "false")
-        add("release-age", "uv", own !== null ? "uv.toml" : "pyproject.toml", v === "false", `Set exclude-newer = "7 days" (uv 0.9.17 or later) under [tool.uv] in pyproject.toml. Source packages run code when they are built: no-build = true refuses them where every dependency has a wheel. ${FIREWALL}`);
+        add(
+          "release-age",
+          "uv",
+          own !== null ? "uv.toml" : "pyproject.toml",
+          v === "false",
+          `Set exclude-newer = "7 days" (uv 0.9.17 or later) under [tool.uv] in pyproject.toml. Source packages run code when they are built: no-build = true refuses them where every dependency has a wheel. ${FIREWALL}`,
+        );
       break;
     }
   }

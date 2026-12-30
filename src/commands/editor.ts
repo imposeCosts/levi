@@ -78,6 +78,6 @@ export async function editor(root: string, o: { only?: keyof typeof FILES; force
     writeFileNoFollow(r.abs, r.text);
     log.ok(`wrote ${r.file}`);
   }
-  log.info("Now ask your assistant \"is this safe to ship?\" or \"check and fix this with levi\". Or type /levi in Claude Code and Cursor, $levi in Codex, @levi in opencode.");
+  log.info('Now ask your assistant "is this safe to ship?" or "check and fix this with levi". Or type /levi in Claude Code and Cursor, $levi in Codex, @levi in opencode.');
   return 0;
 }

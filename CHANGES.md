@@ -37,6 +37,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ### Fixed
 
+- The dependency gate held updates with "provenance disappeared" when deps.dev did not know the attestation of a new version yet. An attestation that levi verified itself now counts, if it names the same repository as that of the version in use.
 - An agent that reads the code and copied a line without escaping its quotes lost every finding of that batch, and the log said only `[`. levi now keeps the findings that are still valid, asks once for a corrected answer and says what went wrong. The files count as read only when the corrected answer is valid and leaves no finding out; otherwise the next scan reads them again.
 - On Node 22, a very long path for temporary files made the agent sandbox listen on a shortened path. levi now refuses such a path and says so.
 - An agent that had used up its usage answered with a notice like "You've hit your 5-hour limit · resets …" as if it were the answer, and every finding was recorded as `not_fixable — agent made no changes`. levi reads these notices from Claude Code, Codex, Cursor and opencode (and the APIs' 429s and credits messages) as a rate limit now: it switches to another agent, and when no agent can run, `levi fix` and `levi secure --apply` pause and say to resume once the limit resets.

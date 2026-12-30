@@ -51,7 +51,22 @@ const NODE: Cycle[] = [
 const NOW = new Date("2026-12-23T00:00:00Z");
 
 describe("baseline", () => {
-  const finding = (fp: string): Finding => ({ fingerprint: fp, tool: "t", ruleId: "r", category: "c", title: fp, message: "", severity: "high", scannerSeverity: "high", file: "a.ts", fixedVersions: [], cwe: [], owaspTop10: [], asvs: [], absorbed: [] });
+  const finding = (fp: string): Finding => ({
+    fingerprint: fp,
+    tool: "t",
+    ruleId: "r",
+    category: "c",
+    title: fp,
+    message: "",
+    severity: "high",
+    scannerSeverity: "high",
+    file: "a.ts",
+    fixedVersions: [],
+    cwe: [],
+    owaspTop10: [],
+    asvs: [],
+    absorbed: [],
+  });
   it("fails only on findings that are not baseline, and a regression leaves the baseline", async () => {
     const ledger: Ledger = { version: 1, updatedAt: "", findings: [] };
     const opts = { cfg: (await import("../src/config/schema.js")).Config.parse({}), project: undefined, suppressions: { version: 1 as const, suppressions: [] }, root: tmp(), completeTools: ["t"] };
@@ -65,7 +80,11 @@ describe("baseline", () => {
     await mergeScan(ledger, [finding("a"), finding("b"), finding("c")], opts as never); // a back
     const a = ledger.findings.find((f) => f.fingerprint === "a") as LedgerEntry;
     expect(a.status).toBe("reopened");
-    expect(failingFindings(ledger, high).map((f) => f.fingerprint).sort()).toEqual(["a", "c"]);
+    expect(
+      failingFindings(ledger, high)
+        .map((f) => f.fingerprint)
+        .sort(),
+    ).toEqual(["a", "c"]);
   });
 });
 
@@ -81,7 +100,7 @@ describe("end-of-life detection", () => {
     put(root, {
       ".nvmrc": "v16.20.0\n",
       "package.json": JSON.stringify({ dependencies: { next: "^12.3.4" } }),
-      "Dockerfile": "FROM python:3.7-slim\n",
+      Dockerfile: "FROM python:3.7-slim\n",
       "go.mod": "module x\n\ngo 1.19\n",
     });
     const u = detectUsages(root);
@@ -97,7 +116,12 @@ describe("end-of-life detection", () => {
 
   it("maps versions to cycles and rates support", () => {
     expect(cycleFor("16.20.0", NODE)?.cycle).toBe("16");
-    expect(cycleFor("3.11.4", [{ cycle: "3.1", eol: false }, { cycle: "3.11", eol: false }])?.cycle).toBe("3.11");
+    expect(
+      cycleFor("3.11.4", [
+        { cycle: "3.1", eol: false },
+        { cycle: "3.11", eol: false },
+      ])?.cycle,
+    ).toBe("3.11");
     expect(eolSeverity(NODE[3]!, NOW)).toMatchObject({ severity: "high", ended: true });
     expect(eolSeverity({ cycle: "x", eol: "2027-03-01" }, NOW)).toMatchObject({ severity: "medium", ended: false });
     expect(eolSeverity(NODE[0]!, NOW)).toBeNull();
@@ -136,7 +160,7 @@ describe("upgrade", () => {
     put(root, {
       ".nvmrc": "16\n",
       "package.json": '{\n  "name": "x",\n  "engines": { "node": ">=16" }\n}\n',
-      "Dockerfile": "FROM node:16-alpine AS build\nRUN npm ci\n",
+      Dockerfile: "FROM node:16-alpine AS build\nRUN npm ci\n",
       ".github/workflows/ci.yml": "jobs:\n  t:\n    steps:\n      - uses: actions/setup-node@v4\n        with:\n          node-version: 16\n      - run: echo node-version: 16\n",
     });
     const files = bumpRuntime(root, "nodejs", "22");
@@ -168,7 +192,8 @@ describe("upgrade", () => {
     const root = tmp();
     put(root, {
       ".nvmrc": "16\n",
-      "check.js": "const v = require('fs').readFileSync('.nvmrc','utf8').trim(); const app = require('fs').readFileSync('app.js','utf8'); process.exit(v === '16' || app.includes('modern') ? 0 : 1);\n",
+      "check.js":
+        "const v = require('fs').readFileSync('.nvmrc','utf8').trim(); const app = require('fs').readFileSync('app.js','utf8'); process.exit(v === '16' || app.includes('modern') ? 0 : 1);\n",
       "app.js": "legacy();\n",
     });
     const git = (...a: string[]) => execFileSync("git", a, { cwd: root, encoding: "utf8" });
@@ -211,7 +236,10 @@ describe("outdated checks without local tools", () => {
       "composer.json": JSON.stringify({ require: { php: ">=7.4", "laravel/framework": "^8.0" } }),
     });
     const d = directDependencies(root);
-    expect([...d.pypi!]).toEqual([["django", "3.2.1"], ["requests", undefined]]);
+    expect([...d.pypi!]).toEqual([
+      ["django", "3.2.1"],
+      ["requests", undefined],
+    ]);
     expect([...d.cargo!.keys()]).toEqual(["serde", "tokio", "insta"]);
     expect([...d.rubygems!.keys()]).toEqual(["rails"]);
     expect([...d.packagist!.keys()]).toEqual(["laravel/framework"]);
@@ -271,7 +299,32 @@ describe("monorepo workspaces", () => {
 
 describe("found by running on a real project", () => {
   it("never offers a commit hash as a fixed version", () => {
-    const json = { results: [{ source: { path: "/repo/uv.lock" }, packages: [{ package: { name: "orjson", version: "3.13.0" }, vulnerabilities: [{ id: "GHSA-x", affected: [{ package: { name: "orjson" }, ranges: [{ type: "GIT", events: [{ fixed: "506b3fa44aee9c6e2eb09255270a7d40a5fd5e45" }] }, { type: "ECOSYSTEM", events: [{ fixed: "3.14.0" }] }] }] }] }] }] };
+    const json = {
+      results: [
+        {
+          source: { path: "/repo/uv.lock" },
+          packages: [
+            {
+              package: { name: "orjson", version: "3.13.0" },
+              vulnerabilities: [
+                {
+                  id: "GHSA-x",
+                  affected: [
+                    {
+                      package: { name: "orjson" },
+                      ranges: [
+                        { type: "GIT", events: [{ fixed: "506b3fa44aee9c6e2eb09255270a7d40a5fd5e45" }] },
+                        { type: "ECOSYSTEM", events: [{ fixed: "3.14.0" }] },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
     expect(parseOsvScannerJson(json as never, "/repo")[0]!.fixedVersions).toEqual(["3.14.0"]);
   });
 

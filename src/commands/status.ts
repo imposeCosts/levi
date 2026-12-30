@@ -27,12 +27,26 @@ export async function status(root: string, o: { json?: boolean }): Promise<numbe
   const unfinished = setUp ? resumableRun(state) : null;
   const next = !setUp ? "levi go" : unfinished ? "levi secure --apply --resume" : branches.length ? `levi pr ${branches[0]!.branch}` : total ? "levi secure --apply" : "levi scan";
   if (o.json) {
-    console.log(JSON.stringify({ setUp, lastScan: scanned, open: { total, ...open }, branches, unfinished: unfinished ? { branch: unfinished.worktree.branch, why: unfinished.stopped ?? "interrupted" } : null, next }, null, 2));
+    console.log(
+      JSON.stringify(
+        { setUp, lastScan: scanned, open: { total, ...open }, branches, unfinished: unfinished ? { branch: unfinished.worktree.branch, why: unfinished.stopped ?? "interrupted" } : null, next },
+        null,
+        2,
+      ),
+    );
     return 0;
   }
   if (!setUp) log.info("levi has not looked at this project yet.");
   else {
-    log.info(total ? `${bold(`${total} open`)}: ${[...SEVERITY_ORDER].reverse().filter((s) => open[s]).map((s) => `${open[s]} ${s}`).join(", ")}` : "No open findings.");
+    log.info(
+      total
+        ? `${bold(`${total} open`)}: ${[...SEVERITY_ORDER]
+            .reverse()
+            .filter((s) => open[s])
+            .map((s) => `${open[s]} ${s}`)
+            .join(", ")}`
+        : "No open findings.",
+    );
     log.info(dim(scanned ? `last scan: ${scanned.slice(0, 16).replace("T", " ")} UTC` : "no scan has recorded anything yet"));
   }
   for (const b of branches) log.info(`waiting for you: ${bold(b.branch)} (${b.commits} commit${b.commits === 1 ? "" : "s"})`);

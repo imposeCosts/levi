@@ -53,11 +53,10 @@ export type GhsaResult = Result<{ malware: Array<{ id: string; summary: string }
 export async function ghsaMalware(p: PackageRef): Promise<GhsaResult> {
   const eco = ECOSYSTEMS[p.ecosystem].ghsa;
   if (!(await which("gh"))) return fail("gh not installed", true);
-  const r = await run(
-    "gh",
-    ["api", "-X", "GET", "/advisories", "-f", "type=malware", "-f", `ecosystem=${eco}`, "-f", `affects=${p.name}@${p.version}`, "-f", "per_page=20"],
-    { timeoutMs: TIMEOUT_MS, keepEnv: ["GH_TOKEN", "GITHUB_TOKEN"] },
-  );
+  const r = await run("gh", ["api", "-X", "GET", "/advisories", "-f", "type=malware", "-f", `ecosystem=${eco}`, "-f", `affects=${p.name}@${p.version}`, "-f", "per_page=20"], {
+    timeoutMs: TIMEOUT_MS,
+    keepEnv: ["GH_TOKEN", "GITHUB_TOKEN"],
+  });
   if (r.exitCode !== 0) return fail(`gh api: ${r.stderr.slice(0, 200)}`, /auth|login/i.test(r.stderr));
   try {
     const list = JSON.parse(r.stdout) as Array<{ ghsa_id: string; summary: string }>;
@@ -102,7 +101,10 @@ export async function socketLookup(p: PackageRef): Promise<SocketResult> {
     });
     const text = await res.text();
     if (!res.ok) return fail(`Socket HTTP ${res.status}: ${text.slice(0, 200)}`);
-    const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+    const lines = text
+      .split("\n")
+      .map((l) => l.trim())
+      .filter(Boolean);
     const objs = lines.flatMap((l) => {
       try {
         const o = JSON.parse(l);
@@ -248,12 +250,13 @@ export async function registryLookup(p: PackageRef & { from?: string }): Promise
         };
       }
       case "pypi": {
-        const r = await fetchJson<{ urls?: Array<{ upload_time_iso_8601?: string }> }>(
-          `https://pypi.org/pypi/${encodeURIComponent(p.name)}/${encodeURIComponent(p.version)}/json`,
-        );
+        const r = await fetchJson<{ urls?: Array<{ upload_time_iso_8601?: string }> }>(`https://pypi.org/pypi/${encodeURIComponent(p.name)}/${encodeURIComponent(p.version)}/json`);
         if (r.status === 404) return fail(NOT_PUBLIC);
         if (r.status !== 200 || !r.data) return fail(`PyPI HTTP ${r.status}`);
-        const times = (r.data.urls ?? []).map((u) => u.upload_time_iso_8601).filter((t): t is string => !!t).sort((a, b) => (a < b ? -1 : 1));
+        const times = (r.data.urls ?? [])
+          .map((u) => u.upload_time_iso_8601)
+          .filter((t): t is string => !!t)
+          .sort((a, b) => (a < b ? -1 : 1));
         return { ok: true, publishedAt: times[0] };
       }
       case "go": {
@@ -267,22 +270,19 @@ export async function registryLookup(p: PackageRef & { from?: string }): Promise
         const get = (v: string) => fetchJson<V>(`https://crates.io/api/v1/crates/${encodeURIComponent(p.name)}/${encodeURIComponent(v)}`);
         const [r, old] = await Promise.all([get(p.version), p.from ? get(p.from).catch(() => undefined) : undefined]);
         // A person, or since trusted publishing a pipeline.
-        const by = (x?: V) => x?.version?.published_by?.login ?? (x?.version?.trustpub_data ? `${x.version.trustpub_data.provider ?? "a pipeline"}:${x.version.trustpub_data.repository ?? "?"}` : undefined);
+        const by = (x?: V) =>
+          x?.version?.published_by?.login ?? (x?.version?.trustpub_data ? `${x.version.trustpub_data.provider ?? "a pipeline"}:${x.version.trustpub_data.repository ?? "?"}` : undefined);
         if (r.status === 404) return fail(NOT_PUBLIC);
         if (r.status !== 200 || !r.data) return fail(`crates.io HTTP ${r.status}`);
         return { ok: true, publishedAt: r.data.version?.created_at, publisher: by(r.data), previousPublisher: by(old?.data) };
       }
       case "rubygems": {
-        const r = await fetchJson<{ created_at?: string }>(
-          `https://rubygems.org/api/v2/rubygems/${encodeURIComponent(p.name)}/versions/${encodeURIComponent(p.version)}.json`,
-        );
+        const r = await fetchJson<{ created_at?: string }>(`https://rubygems.org/api/v2/rubygems/${encodeURIComponent(p.name)}/versions/${encodeURIComponent(p.version)}.json`);
         if (r.status !== 200 || !r.data) return fail(`RubyGems HTTP ${r.status}`);
         return { ok: true, publishedAt: r.data.created_at };
       }
       case "packagist": {
-        const r = await fetchJson<{ packages?: Record<string, Array<{ version?: string; time?: string }>> }>(
-          `https://repo.packagist.org/p2/${p.name}.json`,
-        );
+        const r = await fetchJson<{ packages?: Record<string, Array<{ version?: string; time?: string }>> }>(`https://repo.packagist.org/p2/${p.name}.json`);
         if (r.status !== 200 || !r.data) return fail(`Packagist HTTP ${r.status}`);
         const hit = r.data.packages?.[p.name]?.find((x) => x.version?.replace(/^v/, "") === p.version);
         return { ok: true, publishedAt: hit?.time };

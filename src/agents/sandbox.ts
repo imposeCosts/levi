@@ -30,7 +30,12 @@ const AGENT_HOME: Record<string, string[]> = {
 };
 /** Variables that move those directories. */
 const AGENT_HOME_ENV = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME"];
-const XDG: Array<[string, string]> = [[".config/", "XDG_CONFIG_HOME"], [".local/share/", "XDG_DATA_HOME"], [".local/state/", "XDG_STATE_HOME"], [".cache/", "XDG_CACHE_HOME"]];
+const XDG: Array<[string, string]> = [
+  [".config/", "XDG_CONFIG_HOME"],
+  [".local/share/", "XDG_DATA_HOME"],
+  [".local/state/", "XDG_STATE_HOME"],
+  [".cache/", "XDG_CACHE_HOME"],
+];
 
 /** Where the agent looks for one of its directories: the XDG variables move them, one by one. */
 function agentDir(rel: string, home: string, env: NodeJS.ProcessEnv): string {
@@ -122,7 +127,8 @@ function venvMounts(real: string): string[] | null {
   } catch {
     /* no such link */
   }
-  for (const prefix of new Set(from.filter((d): d is string => !!d).map((d) => path.dirname(d)))) if (prefix !== env && !inSystem(`${prefix}${path.sep}x`) && narrow(prefix) && existsSync(prefix)) out.push("--ro-bind", prefix, prefix);
+  for (const prefix of new Set(from.filter((d): d is string => !!d).map((d) => path.dirname(d))))
+    if (prefix !== env && !inSystem(`${prefix}${path.sep}x`) && narrow(prefix) && existsSync(prefix)) out.push("--ro-bind", prefix, prefix);
   return out;
 }
 
@@ -179,7 +185,8 @@ export function bwrapArgs(bin: string, program: string, m: SandboxMounts, o: { s
 }
 
 /** Runs in the sandbox instead of the MCP server: passes standard input and output on to the socket, and ends when the server does. */
-const BRIDGE = 'const s=require("net").connect({path:process.argv[1],allowHalfOpen:true});process.stdin.pipe(s);s.pipe(process.stdout);s.on("end",()=>s.destroy());s.on("close",()=>process.exit(0));s.on("error",()=>process.exit(1))';
+const BRIDGE =
+  'const s=require("net").connect({path:process.argv[1],allowHalfOpen:true});process.stdin.pipe(s);s.pipe(process.stdout);s.on("end",()=>s.destroy());s.on("close",()=>process.exit(0));s.on("error",()=>process.exit(1))';
 
 /** Starts the real MCP server, outside the sandbox, for each connection to a socket. */
 async function serve(mcp: McpCommand): Promise<{ dir: string; socket: string; close: () => void }> {

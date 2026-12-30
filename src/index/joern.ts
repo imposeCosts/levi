@@ -8,7 +8,8 @@ import { indexFor } from "./store.js";
 
 /** Joern (https://joern.io), only when asked for: can a value on one line flow to another line? */
 
-export const joernReady = (cfg: Config | undefined) => !indexOff() && cfg?.codeIndex.joern === true && process.platform === "linux" && !!onPath("joern") && !!onPath("joern-parse") && !!onPath("bwrap");
+export const joernReady = (cfg: Config | undefined) =>
+  !indexOff() && cfg?.codeIndex.joern === true && process.platform === "linux" && !!onPath("joern") && !!onPath("joern-parse") && !!onPath("bwrap");
 
 /** One graph per language: Joern reads one at a time. */
 const FRONTENDS: Array<{ language: string; code: RegExp }> = [
@@ -74,14 +75,23 @@ export async function trace(root: string, source: Place, sink: Place): Promise<P
   try {
     const out = path.join(work, "out.json");
     const params = { cpgFile: path.join(dir, "cpg.bin"), srcFile: source.file, srcLine: source.line, sinkFile: sink.file, sinkLine: sink.line, outFile: out };
-    const r = await boxed(joern, ["-J-Xmx4g", "--script", path.join(dir, "flow.sc"), ...Object.entries(params).flatMap(([k, v]) => ["--param", `${k}=${v}`])], { dir, cwd: work, timeoutMs: 5 * 60_000 });
+    const r = await boxed(joern, ["-J-Xmx4g", "--script", path.join(dir, "flow.sc"), ...Object.entries(params).flatMap(([k, v]) => ["--param", `${k}=${v}`])], {
+      dir,
+      cwd: work,
+      timeoutMs: 5 * 60_000,
+    });
     if (!existsSync(out)) throw new Error(`Joern gave no answer: ${r.timedOut ? "it took more than 5 minutes" : (r.stderr || r.stdout).trim().slice(-300)}`);
     const a = Out.parse(JSON.parse(readFileSync(out, "utf8")));
     if (!a.sources) throw new Error(`Joern sees no value at ${source.file}:${source.line}: give the line of the expression itself`);
     if (!a.sinks) throw new Error(`Joern sees no call at ${sink.file}:${sink.line}: give the line of the call that uses the value`);
     const base = path.join(dir, "src");
     // Joern counts every part of an expression: many flows are the same lines.
-    const flows = a.flows.map((p) => p.filter((s) => s.line > 0 && s.file).map((s) => ({ ...s, file: path.isAbsolute(s.file) ? path.relative(base, s.file) : s.file })).filter((s, i, all) => s.file !== all[i - 1]?.file || s.line !== all[i - 1]?.line));
+    const flows = a.flows.map((p) =>
+      p
+        .filter((s) => s.line > 0 && s.file)
+        .map((s) => ({ ...s, file: path.isAbsolute(s.file) ? path.relative(base, s.file) : s.file }))
+        .filter((s, i, all) => s.file !== all[i - 1]?.file || s.line !== all[i - 1]?.line),
+    );
     return [...new Map(flows.map((p) => [JSON.stringify(p), p])).values()].slice(0, 5);
   } finally {
     rmSync(work, { recursive: true, force: true });

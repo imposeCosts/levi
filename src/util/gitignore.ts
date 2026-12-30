@@ -41,7 +41,10 @@ export function isGitInternal(rel: string): boolean {
 function submodules(root: string): string[] {
   const r = git(root, ["ls-files", "--stage", "-z"]);
   if (r.status !== 0) throw new Error(`git ls-files failed: ${r.stderr.trim()}`);
-  return r.stdout.split("\0").filter((e) => e.startsWith("160000 ")).map((e) => e.slice(e.indexOf("\t") + 1));
+  return r.stdout
+    .split("\0")
+    .filter((e) => e.startsWith("160000 "))
+    .map((e) => e.slice(e.indexOf("\t") + 1));
 }
 
 /** The outermost directory on the way to `rel` that is a repository of its own, if any. */
@@ -101,7 +104,11 @@ export function ignoredPaths(root: string, paths: string[]): Set<string> {
       continue;
     }
     // The submodule's own ignore rules apply to its files.
-    for (const p of ignoredPaths(dir, inside.map((f) => f.slice(module.length + 1)))) out.add(`${module}/${p}`);
+    for (const p of ignoredPaths(
+      dir,
+      inside.map((f) => f.slice(module.length + 1)),
+    ))
+      out.add(`${module}/${p}`);
   }
   if (own.length === 0) return out;
   // check-ignore exits 1 when nothing is ignored, 0 when something is, 128 on error.
@@ -144,7 +151,13 @@ function listFiles(root: string, kind: "--cached" | "--others"): string[] {
  */
 export function unignoredDependencyDirs(root: string): string[] {
   if (!isGitRepo(root)) return [];
-  return [...new Set(listFiles(root, "--others").map(dependencyDirOf).filter((d): d is string => !!d))].sort();
+  return [
+    ...new Set(
+      listFiles(root, "--others")
+        .map(dependencyDirOf)
+        .filter((d): d is string => !!d),
+    ),
+  ].sort();
 }
 
 /** The subset of `paths` that are untracked files in a dependency directory. */
@@ -212,7 +225,11 @@ export function hasIgnoreRules(root: string): boolean {
 
 /** The repositories inside a folder that is none itself. */
 export function nestedRepos(root: string): string[] {
-  return isGitRepo(root) ? [] : walkPlain(root).filter((f) => isNestedRepo(root, f)).sort();
+  return isGitRepo(root)
+    ? []
+    : walkPlain(root)
+        .filter((f) => isNestedRepo(root, f))
+        .sort();
 }
 
 /** Outside a git repository: all files except dependency directories. A repository further down is one entry. */

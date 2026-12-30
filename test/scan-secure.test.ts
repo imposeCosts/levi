@@ -138,7 +138,11 @@ describe("the findings report", () => {
   });
 
   it("counts by severity, category and chapter", () => {
-    const text = ledgerReport({ version: 1, updatedAt: "", findings: [finding({ dueAt: "2020-01-01", asvs: ["V10", "V2"] }), finding({ fingerprint: "b", severity: "low" }), finding({ fingerprint: "c", status: "fixed" })] }, "T", ["extra"]);
+    const text = ledgerReport(
+      { version: 1, updatedAt: "", findings: [finding({ dueAt: "2020-01-01", asvs: ["V10", "V2"] }), finding({ fingerprint: "b", severity: "low" }), finding({ fingerprint: "c", status: "fixed" })] },
+      "T",
+      ["extra"],
+    );
     expect(text).toContain("Open findings: **2** (critical: 0 · high: 1 · medium: 0 · low: 1 · info: 0)");
     expect(text).toContain("Past SLA: **1**");
     expect(text).toContain("Fixed: 1");
@@ -185,7 +189,25 @@ describe("levi secure", () => {
   it("keeps a plan built on private reports out of git, and survives a failed gate", async () => {
     const state = levi(root, { findings: { store: "repo" }, scanners: { ...only, sast: "off" } });
     state.saveThreatModel(ThreatModel.parse({ system: "s", context: "c", provenance: { mode: "interview", date: "2026-01-01" } }));
-    state.savePriorReports({ version: 1, reports: [{ id: "R1", kind: "pentest", title: "", vendor: "", date: "", source: "x", extraction: "manual", addedAt: "", findings: [{ id: "PT-1", title: "IDOR", severity: "high", status: "open", location: "", cwe: [], owaspTop10: [], summary: "", recommendation: "" }] }] }, "local");
+    state.savePriorReports(
+      {
+        version: 1,
+        reports: [
+          {
+            id: "R1",
+            kind: "pentest",
+            title: "",
+            vendor: "",
+            date: "",
+            source: "x",
+            extraction: "manual",
+            addedAt: "",
+            findings: [{ id: "PT-1", title: "IDOR", severity: "high", status: "open", location: "", cwe: [], owaspTop10: [], summary: "", recommendation: "" }],
+          },
+        ],
+      },
+      "local",
+    );
     writeFileSync(state.p("dep-policy.yaml"), "cooldownDays: 3\n");
     programs.set("osv-scanner", () => {
       throw new Error("no space");
@@ -222,7 +244,14 @@ describe("levi secure", () => {
   describe("--apply after a check", () => {
     const go = (o: object = {}) => secure(root, { apply: true, yes: true, budget: 0, ...o });
     const scans = () => ran.filter((x) => x.cmd === "opengrep").length;
-    const planFile = (state: ReturnType<typeof levi>, ext = "json") => path.join(state.reportsDir, readdirSync(state.reportsDir).filter((f) => f.startsWith("plan-") && f.endsWith(ext)).sort().at(-1)!);
+    const planFile = (state: ReturnType<typeof levi>, ext = "json") =>
+      path.join(
+        state.reportsDir,
+        readdirSync(state.reportsDir)
+          .filter((f) => f.startsWith("plan-") && f.endsWith(ext))
+          .sort()
+          .at(-1)!,
+      );
     let state: ReturnType<typeof levi>;
 
     beforeEach(async () => {
@@ -307,7 +336,10 @@ describe("levi secure", () => {
     it("checks each on its own, then applies their plans without checking again", async () => {
       expect(await secure(dir, { yes: true, json: true })).toBe(0);
       expect(scans()).toEqual(["a", "b"]);
-      expect(JSON.parse(io.out()).map((r: { repo: string; plan: { items: unknown[] } }) => [r.repo, r.plan.items.length])).toEqual([["a", 1], ["b", 1]]);
+      expect(JSON.parse(io.out()).map((r: { repo: string; plan: { items: unknown[] } }) => [r.repo, r.plan.items.length])).toEqual([
+        ["a", 1],
+        ["b", 1],
+      ]);
       expect(existsSync(path.join(dir, ".levi"))).toBe(false);
       expect(await secure(dir, { yes: true, apply: true, budget: 0 })).toBe(1);
       expect(io.err()).toContain("not started: cost budget reached");

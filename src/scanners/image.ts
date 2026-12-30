@@ -138,7 +138,10 @@ export async function runTrivyImage(root: string, ref: string, out: string, inde
   if (archive ? !existsSync(archive) : !isImageRef(ref)) return skip(archive ? `no such file: ${ref}` : "not an image name");
   const name = archive ? path.basename(ref) : imageName(ref);
   const file = path.join(out, `image-${index}.json`);
-  const r = await run("trivy", ["image", "--quiet", "--format", "json", "--scanners", "vuln,secret", "--output", file, ...(archive ? ["--input", archive] : [ref])], { cwd: out, timeoutMs: 20 * 60_000 });
+  const r = await run("trivy", ["image", "--quiet", "--format", "json", "--scanners", "vuln,secret", "--output", file, ...(archive ? ["--input", archive] : [ref])], {
+    cwd: out,
+    timeoutMs: 20 * 60_000,
+  });
   let json: TrivyJson | null = null;
   try {
     if (r.exitCode === 0) json = JSON.parse(readFileSync(file, "utf8")) as TrivyJson;

@@ -72,7 +72,9 @@ export async function nextStep(root: string, o: Pick<NextOptions, "withoutScanne
   const state = new ProjectState(root);
   if (last?.alive) {
     const run = last.command === "secure" && state.exists() ? resumableRun(state) : null;
-    const doing = { init: "is getting to know the project", setup: "is installing scanners", pr: "is opening the pull request" }[last.command] ?? (run ? `is fixing, ${many(Object.keys(run.items).length, "item")} finished` : "is checking");
+    const doing =
+      { init: "is getting to know the project", setup: "is installing scanners", pr: "is opening the pull request" }[last.command] ??
+      (run ? `is fixing, ${many(Object.keys(run.items).length, "item")} finished` : "is checking");
     return { step: "wait", done: false, say: `levi ${doing}. Running for ${many(Math.round((Date.now() - last.started) / 60_000), "minute")}.`, command: "levi next --json --wait 90" };
   }
 
@@ -80,7 +82,9 @@ export async function nextStep(root: string, o: Pick<NextOptions, "withoutScanne
   const head = await headCommit(root);
   if (!head) {
     if (nestedRepos(root).length) return blocked("This folder holds several repositories. Go into one of them and start there.");
-    return blocked("levi works on a copy and needs git for that. The user has to agree to this: put files with passwords (such as .env) in .gitignore, then run `git init` if there is no repository, `git add -A` and `git commit`.");
+    return blocked(
+      "levi works on a copy and needs git for that. The user has to agree to this: put files with passwords (such as .env) in .gitignore, then run `git init` if there is no repository, `git add -A` and `git commit`.",
+    );
   }
 
   const cfg = state.config();
@@ -92,7 +96,9 @@ export async function nextStep(root: string, o: Pick<NextOptions, "withoutScanne
     return {
       step: "install",
       done: false,
-      say: failed ? `These scanners could still not be installed: ${missing.join(", ")}.` : `These free scanners are missing: ${missing.join(", ")}. levi downloads them, checks them and installs them for this user only.`,
+      say: failed
+        ? `These scanners could still not be installed: ${missing.join(", ")}.`
+        : `These free scanners are missing: ${missing.join(", ")}. levi downloads them, checks them and installs them for this user only.`,
       ask: failed ? "Try again, or go on without them? Without them some problems are not found." : "May levi install them?",
       choices: [
         { answer: failed ? "try again" : "yes", command: `levi setup ${missing.join(" ")} --yes` },
@@ -154,7 +160,13 @@ export async function nextStep(root: string, o: Pick<NextOptions, "withoutScanne
     // Unless what failed was carrying out an earlier plan.
     const applied = latestRun(state);
     if (broke("secure") && !(applied && Date.parse(applied.createdAt) >= last!.started)) return again(CHECK, "The check");
-    return { step: "check", done: false, say: `levi checks the project and writes a plan. No code is changed.${(await isDirty(root)) ? " Changes that are not in git are checked, but fixes will not include them." : ""} ${cost}`, command: CHECK, long: true };
+    return {
+      step: "check",
+      done: false,
+      say: `levi checks the project and writes a plan. No code is changed.${(await isDirty(root)) ? " Changes that are not in git are checked, but fixes will not include them." : ""} ${cost}`,
+      command: CHECK,
+      long: true,
+    };
   }
 
   const items = actionableItems(known.plan);
@@ -180,15 +192,18 @@ export async function nextStep(root: string, o: Pick<NextOptions, "withoutScanne
   const c = run ? counts(run) : { fixed: 0, partly: 0, failed: 0, you: 0, commits: 0 };
   const result = `${c.fixed} fixed, ${c.partly} partly, ${c.failed} not fixed, ${c.you} for the user.${cfg.fix.testCommand?.length ? "" : " The project has no test command, so nobody checked that everything still works: try the app first."}`;
   const branch = run?.worktree.branch ?? "";
-  if (!c.commits || !(await waitingBranches(root, cfg.output.branchPrefix)).some((b) => b.branch === branch)) return { step: "done", done: true, say: `${result} There is no branch to share.${honest}`, show: SHOW };
-  if (!PLAIN_BRANCH.test(branch)) return { step: "done", done: true, say: `${result} The fixes are on a branch, but its name has unusual characters, so the user has to look at it: \`levi status\`.`, show: SHOW };
+  if (!c.commits || !(await waitingBranches(root, cfg.output.branchPrefix)).some((b) => b.branch === branch))
+    return { step: "done", done: true, say: `${result} There is no branch to share.${honest}`, show: SHOW };
+  if (!PLAIN_BRANCH.test(branch))
+    return { step: "done", done: true, say: `${result} The fixes are on a branch, but its name has unusual characters, so the user has to look at it: \`levi status\`.`, show: SHOW };
 
   const tip = await git(root, ["rev-parse", "--verify", `refs/heads/${branch}`]);
   const there = await git(root, ["rev-parse", "--verify", "-q", `refs/remotes/origin/${branch}`]).catch(() => "");
   const shared = await sharedAs(root, branch, tip);
   if (shared && !broke("pr")) return { step: "done", done: true, say: `${result} The fixes are in the pull request ${shared}. The user decides whether to merge it.${honest}`, show: SHOW };
   if (there === tip && !broke("pr")) return { step: "done", done: true, say: `${result} The branch ${branch} is on GitHub. The user decides whether to merge it.${honest}`, show: SHOW };
-  if (!(await which("gh")) || !(await originRepo(root))) return { step: "done", done: true, say: `${result} The fixes are on the branch ${branch}, here only. To see them: git log -p HEAD..${branch}${honest}`, show: SHOW };
+  if (!(await which("gh")) || !(await originRepo(root)))
+    return { step: "done", done: true, say: `${result} The fixes are on the branch ${branch}, here only. To see them: git log -p HEAD..${branch}${honest}`, show: SHOW };
   return {
     step: "share",
     done: false,
@@ -232,7 +247,7 @@ export function details(plan: Plan, run: RunFile | null): string {
 
 export async function next(root: string, o: NextOptions): Promise<number> {
   if (o.wait !== undefined && !(o.wait > 0 && o.wait <= 600)) throw new Error("--wait takes 1 to 600 seconds");
-  for (const until = Date.now() + (o.wait ?? 0) * 1000; lastRun(root)?.alive && Date.now() < until; ) await sleep(Math.min(1000, Math.max(1, until - Date.now())));
+  for (const until = Date.now() + (o.wait ?? 0) * 1000; lastRun(root)?.alive && Date.now() < until;) await sleep(Math.min(1000, Math.max(1, until - Date.now())));
   if (o.show) {
     const state = new ProjectState(root);
     const stopped = resumableRun(state);

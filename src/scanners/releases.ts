@@ -55,8 +55,16 @@ export function ownPackages(root: string): Own[] {
 
 /** host/owner/name of a repository address, for comparing. */
 export const repoId = (url: unknown): string | undefined =>
-  /^(?:git\+)?(?:https?|ssh|git):\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?(?:[#?].*)?$/.exec(typeof url === "string" ? url : "")?.slice(1, 3).join("/").toLowerCase() ??
-  /^(?:[\w-]+@)([^:/]+):(.+?)(?:\.git)?\/?$/.exec(typeof url === "string" ? url : "")?.slice(1, 3).join("/").toLowerCase() ??
+  /^(?:git\+)?(?:https?|ssh|git):\/\/(?:[^@/]*@)?([^/:]+)(?::\d+)?\/(.+?)(?:\.git)?\/?(?:[#?].*)?$/
+    .exec(typeof url === "string" ? url : "")
+    ?.slice(1, 3)
+    .join("/")
+    .toLowerCase() ??
+  /^(?:[\w-]+@)([^:/]+):(.+?)(?:\.git)?\/?$/
+    .exec(typeof url === "string" ? url : "")
+    ?.slice(1, 3)
+    .join("/")
+    .toLowerCase() ??
   (typeof url === "string" && /^(github:)?[\w.-]+\/[\w.-]+$/.test(url) ? `github.com/${url.replace(/^github:/, "")}`.toLowerCase() : undefined);
 
 async function published(p: Own): Promise<{ releases: Release[]; repos: string[] } | null> {
@@ -73,13 +81,20 @@ async function published(p: Own): Promise<{ releases: Release[]; repos: string[]
     const d = await need<{ time?: Record<string, string>; versions?: Record<string, V> }>(`https://registry.npmjs.org/${enc}`);
     if (!d) return null;
     const vs = Object.entries(d.versions ?? {});
-    return { releases: vs.map(([version, v]) => ({ version, at: Date.parse(d.time?.[version] ?? ""), provenance: !!v.dist?.attestations })), repos: repos(vs.map(([, v]) => (typeof v.repository === "string" ? v.repository : v.repository?.url))) };
+    return {
+      releases: vs.map(([version, v]) => ({ version, at: Date.parse(d.time?.[version] ?? ""), provenance: !!v.dist?.attestations })),
+      repos: repos(vs.map(([, v]) => (typeof v.repository === "string" ? v.repository : v.repository?.url))),
+    };
   }
   if (p.eco === "pypi") {
-    const d = await need<{ info?: { project_urls?: Record<string, string> | null; home_page?: string | null }; releases?: Record<string, Array<{ upload_time_iso_8601?: string }>> }>(`https://pypi.org/pypi/${enc}/json`);
+    const d = await need<{ info?: { project_urls?: Record<string, string> | null; home_page?: string | null }; releases?: Record<string, Array<{ upload_time_iso_8601?: string }>> }>(
+      `https://pypi.org/pypi/${enc}/json`,
+    );
     if (!d) return null;
     return {
-      releases: Object.entries(d.releases ?? {}).filter(([, f]) => f.length).map(([version, f]) => ({ version, at: Math.min(...f.map((x) => Date.parse(x.upload_time_iso_8601 ?? ""))) })),
+      releases: Object.entries(d.releases ?? {})
+        .filter(([, f]) => f.length)
+        .map(([version, f]) => ({ version, at: Math.min(...f.map((x) => Date.parse(x.upload_time_iso_8601 ?? ""))) })),
       repos: repos([...Object.values(d.info?.project_urls ?? {}), d.info?.home_page]),
     };
   }
@@ -132,7 +147,12 @@ export async function runReleases(root: string): Promise<{ findings: Finding[]; 
   // The remote's tags: a clone may lack the newest ones, which would look like foreign releases.
   const ls = await run("git", ["ls-remote", "--tags", "--refs", "origin"], { cwd: root, timeoutMs: 60_000, env: { GIT_TERMINAL_PROMPT: "0" } });
   if (ls.exitCode !== 0) return { findings: [], tools: [], note: `could not read the tags of origin (git exit ${ls.exitCode})` };
-  const tags = new Set(ls.stdout.split("\n").map((l) => l.split("refs/tags/")[1]?.trim()).filter((t): t is string => !!t));
+  const tags = new Set(
+    ls.stdout
+      .split("\n")
+      .map((l) => l.split("refs/tags/")[1]?.trim())
+      .filter((t): t is string => !!t),
+  );
 
   const findings: Finding[] = [];
   const tools: string[] = [];
@@ -156,9 +176,27 @@ export async function runReleases(root: string): Promise<{ findings: Finding[]; 
         if (r.note) notes.push(r.note);
         else tools.push(`levi-releases/${p.eco}:${p.name}`);
         for (const x of r.untagged)
-          findings.push(finding(p, "release.no-tag", x.provenance ? "low" : "medium", x, `${p.name} ${x.version} was published without a tag here`, `The registry has had this version since ${new Date(x.at).toISOString().slice(0, 10)}, but the repository has no tag for it, as it has for your other releases. ${x.provenance ? "It carries a provenance statement, so a pipeline probably built it and only the tag failed; an attacker inside the pipeline would leave the same picture. " : ""}If nobody on the team published it, treat it as an attack: take the version down, revoke all publishing tokens and check who can publish.`));
+          findings.push(
+            finding(
+              p,
+              "release.no-tag",
+              x.provenance ? "low" : "medium",
+              x,
+              `${p.name} ${x.version} was published without a tag here`,
+              `The registry has had this version since ${new Date(x.at).toISOString().slice(0, 10)}, but the repository has no tag for it, as it has for your other releases. ${x.provenance ? "It carries a provenance statement, so a pipeline probably built it and only the tag failed; an attacker inside the pipeline would leave the same picture. " : ""}If nobody on the team published it, treat it as an attack: take the version down, revoke all publishing tokens and check who can publish.`,
+            ),
+          );
         for (const x of r.lostProvenance)
-          findings.push(finding(p, "release.lost-provenance", "medium", x, `${p.name} ${x.version} has no provenance, earlier releases do`, `Your pipeline adds provenance, so this version (${new Date(x.at).toISOString().slice(0, 10)}) was probably published by hand or by someone else. Check who published it, and let the registry accept only trusted publishing.`));
+          findings.push(
+            finding(
+              p,
+              "release.lost-provenance",
+              "medium",
+              x,
+              `${p.name} ${x.version} has no provenance, earlier releases do`,
+              `Your pipeline adds provenance, so this version (${new Date(x.at).toISOString().slice(0, 10)}) was probably published by hand or by someone else. Check who published it, and let the registry accept only trusted publishing.`,
+            ),
+          );
       }),
     );
   }

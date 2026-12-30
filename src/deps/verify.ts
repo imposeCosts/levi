@@ -47,7 +47,8 @@ export function gitlabRepoOf(url: unknown): string | undefined {
   const m = /^(?:git\+)?(?:https:\/\/|ssh:\/\/git@|git@|gitlab:)(?:gitlab\.com[/:])?([\w.-]+(?:\/[\w.-]+)+?)(?:\.git)?(?:\/?(?:[#?]|-\/).*)?\/?$/.exec(typeof url === "string" ? url.trim() : "");
   return m && /gitlab(\.com[/:]|:)/.test(url as string) ? `gitlab.com/${m[1]!.replace(/\.git$/, "")}` : undefined;
 }
-const repoOf = (url: unknown) => githubRepoOf(url) ?? gitlabRepoOf(url);
+/** owner/name on GitHub, gitlab.com/group/name on GitLab. */
+export const repoOf = (url: unknown) => githubRepoOf(url) ?? gitlabRepoOf(url);
 export const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 interface NpmKey {
@@ -57,7 +58,11 @@ interface NpmKey {
 }
 
 /** npm signs "name@version:integrity" with one of its published keys. */
-export function npmSignature(p: { name: string; version: string }, dist: { integrity?: string; signatures?: Array<{ keyid: string; sig: string }> }, keys: NpmKey[]): "valid" | "invalid" | "unknown-key" {
+export function npmSignature(
+  p: { name: string; version: string },
+  dist: { integrity?: string; signatures?: Array<{ keyid: string; sig: string }> },
+  keys: NpmKey[],
+): "valid" | "invalid" | "unknown-key" {
   const message = `${p.name}@${p.version}:${dist.integrity}`;
   let known = false;
   for (const s of dist.signatures ?? []) {
@@ -106,14 +111,17 @@ async function ghVerify(data: Buffer, bundle: unknown, repo: string, o: { alg: "
 
 function ghAnswer(r: { exitCode: number; stdout: string; stderr: string }): Attested {
   if (r.exitCode === 0) {
-    const cert = (JSON.parse(r.stdout) as Array<{ verificationResult?: { signature?: { certificate?: { sourceRepositoryURI?: string; buildSignerURI?: string } } } }>)[0]?.verificationResult?.signature?.certificate;
+    const cert = (JSON.parse(r.stdout) as Array<{ verificationResult?: { signature?: { certificate?: { sourceRepositoryURI?: string; buildSignerURI?: string } } } }>)[0]?.verificationResult?.signature
+      ?.certificate;
     const repository = githubRepoOf(cert?.sourceRepositoryURI);
     if (!repository) return { attestation: "unchecked", detail: "gh did not say which repository it verified" };
     return { attestation: "verified", repository, workflow: cert?.buildSignerURI?.split("@")[0]?.replace(/^https:\/\/github\.com\//, "") };
   }
   const why = r.stderr.trim().split("\n").filter(Boolean).at(-1)?.slice(0, 200) ?? `exit ${r.exitCode}`;
   // gh says this once it has the trust roots and the bundle does not hold; any other error is about gh itself.
-  return /verifying with issuer|verification failed|no attestations? .*match|failed to verify/i.test(r.stderr) ? { attestation: "failed", detail: why } : { attestation: "unchecked", detail: `gh: ${why}` };
+  return /verifying with issuer|verification failed|no attestations? .*match|failed to verify/i.test(r.stderr)
+    ? { attestation: "failed", detail: why }
+    : { attestation: "unchecked", detail: `gh: ${why}` };
 }
 
 const npmPath = (name: string) => (name.startsWith("@") ? `@${encodeURIComponent(name.slice(1))}` : encodeURIComponent(name));
@@ -162,8 +170,21 @@ async function npmVerify(p: PackageRef): Promise<Attested> {
     writeFileSync(path.join(at, "package.json"), JSON.stringify({ name: p.name, version: p.version }));
     // An empty user configuration: no login is sent along, and no other registry answers.
     writeFileSync(path.join(dir, "npmrc"), "");
-    const r = await run("npm", ["audit", "signatures", "--json", "--include-attestations", "--registry=https://registry.npmjs.org/", `--userconfig=${path.join(dir, "npmrc")}`], { cwd: dir, timeoutMs: 60_000 });
-    let j: { invalid?: Array<{ name?: string; code?: string }>; verified?: Array<{ name?: string; version?: string; attestationBundles?: Array<{ predicateType?: string; bundle?: { verificationMaterial?: { certificate?: { rawBytes?: string }; x509CertificateChain?: { certificates?: Array<{ rawBytes?: string }> } } } }> }> };
+    const r = await run("npm", ["audit", "signatures", "--json", "--include-attestations", "--registry=https://registry.npmjs.org/", `--userconfig=${path.join(dir, "npmrc")}`], {
+      cwd: dir,
+      timeoutMs: 60_000,
+    });
+    let j: {
+      invalid?: Array<{ name?: string; code?: string }>;
+      verified?: Array<{
+        name?: string;
+        version?: string;
+        attestationBundles?: Array<{
+          predicateType?: string;
+          bundle?: { verificationMaterial?: { certificate?: { rawBytes?: string }; x509CertificateChain?: { certificates?: Array<{ rawBytes?: string }> } } };
+        }>;
+      }>;
+    };
     try {
       j = JSON.parse(r.stdout) as typeof j;
     } catch {
@@ -171,7 +192,11 @@ async function npmVerify(p: PackageRef): Promise<Attested> {
     }
     if (j.invalid?.length || /EATTESTATION(VERIFY|SUBJECT)/.test(`${r.stderr}\n${r.stdout}`)) return { attestation: "failed", detail: "npm: the attestation does not hold for this package" };
     const hit = r.exitCode === 0 ? j.verified?.find((x) => x.name === p.name && x.version === p.version) : undefined;
-    if (!hit?.attestationBundles) return { attestation: "unchecked", detail: hit || r.exitCode === 0 ? "npm did not return what it checked (needs a recent npm 11)" : `npm audit signatures failed: ${r.stderr.trim().split("\n")[0]?.slice(0, 160)}` };
+    if (!hit?.attestationBundles)
+      return {
+        attestation: "unchecked",
+        detail: hit || r.exitCode === 0 ? "npm did not return what it checked (needs a recent npm 11)" : `npm audit signatures failed: ${r.stderr.trim().split("\n")[0]?.slice(0, 160)}`,
+      };
     const vm = hit.attestationBundles.find((b) => b.predicateType === SLSA_OLD)?.bundle?.verificationMaterial;
     const cert = vm?.certificate?.rawBytes ?? vm?.x509CertificateChain?.certificates?.[0]?.rawBytes;
     const id = cert ? gitlabIdentity(Buffer.from(cert, "base64")) : undefined;
@@ -191,7 +216,11 @@ export async function verifyImage(ref: string, repo: string): Promise<Attested> 
   let none = 0;
   let last = "";
   for (const from of [[], ["--bundle-from-oci"]]) {
-    const r = await run("gh", ["attestation", "verify", `oci://${ref}`, "--repo", repo, ...from, "--format", "json"], { timeoutMs: 60_000, keepEnv: ["GH_TOKEN", "GITHUB_TOKEN"], env: { GH_PROMPT_DISABLED: "1", NO_COLOR: "1" } });
+    const r = await run("gh", ["attestation", "verify", `oci://${ref}`, "--repo", repo, ...from, "--format", "json"], {
+      timeoutMs: 60_000,
+      keepEnv: ["GH_TOKEN", "GITHUB_TOKEN"],
+      env: { GH_PROMPT_DISABLED: "1", NO_COLOR: "1" },
+    });
     const g = ghAnswer(r);
     if (g.attestation === "verified" || g.attestation === "failed") return g;
     if (/HTTP 404|no attestations found/i.test(r.stderr)) none++;
@@ -202,7 +231,10 @@ export async function verifyImage(ref: string, repo: string): Promise<Attested> 
 
 async function verifyNpm(p: PackageRef): Promise<VerifyResult> {
   const at = `${npmPath(p.name)}/${encodeURIComponent(p.version)}`;
-  const doc = await fetchJson<{ dist?: { tarball?: string; integrity?: string; signatures?: Array<{ keyid: string; sig: string }>; attestations?: { url?: string } }; repository?: string | { url?: string } }>(`https://registry.npmjs.org/${at}`);
+  const doc = await fetchJson<{
+    dist?: { tarball?: string; integrity?: string; signatures?: Array<{ keyid: string; sig: string }>; attestations?: { url?: string } };
+    repository?: string | { url?: string };
+  }>(`https://registry.npmjs.org/${at}`);
   const dist = doc.data?.dist;
   if (!dist?.integrity) return { ok: false, error: `npm gave no hash for this version (HTTP ${doc.status})` };
   const known = await npmKeys();
@@ -212,13 +244,17 @@ async function verifyNpm(p: PackageRef): Promise<VerifyResult> {
   if (!dist.attestations) return { ...base, attestation: "none" };
 
   // The address is built here, not taken from the document.
-  const att = await fetchJson<{ attestations?: Array<{ predicateType?: string; bundle?: { dsseEnvelope?: { payload?: string } } }> }>(`https://registry.npmjs.org/-/npm/v1/attestations/${npmPath(p.name)}@${encodeURIComponent(p.version)}`);
+  const att = await fetchJson<{ attestations?: Array<{ predicateType?: string; bundle?: { dsseEnvelope?: { payload?: string } } }> }>(
+    `https://registry.npmjs.org/-/npm/v1/attestations/${npmPath(p.name)}@${encodeURIComponent(p.version)}`,
+  );
   const slsa = att.data?.attestations?.find((a) => a.predicateType === SLSA);
   // npm on GitLab writes the older format.
   if (!slsa && att.data?.attestations?.some((a) => a.predicateType === SLSA_OLD)) return { ...base, ...(await npmVerify(p)) };
   if (!slsa?.bundle?.dsseEnvelope?.payload) return { ...base, attestation: "unchecked", detail: "no SLSA v1 provenance in the answer" };
   // Only a claim until gh has compared it with the certificate.
-  const st = JSON.parse(Buffer.from(slsa.bundle.dsseEnvelope.payload, "base64").toString("utf8")) as { predicate?: { buildDefinition?: { externalParameters?: { workflow?: { repository?: string } } } } };
+  const st = JSON.parse(Buffer.from(slsa.bundle.dsseEnvelope.payload, "base64").toString("utf8")) as {
+    predicate?: { buildDefinition?: { externalParameters?: { workflow?: { repository?: string } } } };
+  };
   const claimed = st.predicate?.buildDefinition?.externalParameters?.workflow?.repository;
   if (!claimed || !claimed.startsWith("https://github.com/")) return { ...base, attestation: "unchecked", detail: "not built on GitHub or GitLab; levi cannot check other builders" };
   const sha512 = /(?:^|\s)sha512-([A-Za-z0-9+/=]+)/.exec(dist.integrity)?.[1];
@@ -228,13 +264,18 @@ async function verifyNpm(p: PackageRef): Promise<VerifyResult> {
 
 async function verifyPypi(p: PackageRef): Promise<VerifyResult> {
   type F = { filename?: string; url?: string; digests?: { sha256?: string }; packagetype?: string };
-  const doc = await fetchJson<{ urls?: F[]; info?: { project_urls?: Record<string, string> | null; home_page?: string | null } }>(`https://pypi.org/pypi/${encodeURIComponent(p.name)}/${encodeURIComponent(p.version)}/json`);
+  const doc = await fetchJson<{ urls?: F[]; info?: { project_urls?: Record<string, string> | null; home_page?: string | null } }>(
+    `https://pypi.org/pypi/${encodeURIComponent(p.name)}/${encodeURIComponent(p.version)}/json`,
+  );
   const files = doc.data?.urls ?? [];
   // One file is enough to see who built the release; the smallest one keeps the download short.
   const f = files.find((x) => x.packagetype === "sdist") ?? files[0];
   if (!f?.filename || !f.url) return { ok: false, error: `PyPI lists no files for this version (HTTP ${doc.status})` };
   const urls = Object.entries(doc.data?.info?.project_urls ?? {});
-  const source = urls.find(([k]) => /^(source|source code|repository|code|github)$/i.test(k))?.[1] ?? urls.map(([, v]) => v).find((v) => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/?$/.test(v)) ?? doc.data?.info?.home_page;
+  const source =
+    urls.find(([k]) => /^(source|source code|repository|code|github)$/i.test(k))?.[1] ??
+    urls.map(([, v]) => v).find((v) => /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/?$/.test(v)) ??
+    doc.data?.info?.home_page;
   const declared = /github\.com/.test(source ?? "") ? githubRepoOf(source) : undefined;
   const base = { ok: true as const, declared };
   const prov = await fetchJson<{
@@ -247,7 +288,8 @@ async function verifyPypi(p: PackageRef): Promise<VerifyResult> {
   const bundle = prov.data?.attestation_bundles?.[0];
   const a = bundle?.attestations?.[0];
   if (!a?.envelope || !a.verification_material) return { ...base, attestation: "unchecked", detail: `PyPI gave no readable attestation (HTTP ${prov.status})` };
-  if (bundle!.publisher?.kind !== "GitHub") return { ...base, attestation: "unchecked", detail: `published from ${bundle!.publisher?.kind ?? "an unknown service"}; levi can only check GitHub builds of PyPI packages` };
+  if (bundle!.publisher?.kind !== "GitHub")
+    return { ...base, attestation: "unchecked", detail: `published from ${bundle!.publisher?.kind ?? "an unknown service"}; levi can only check GitHub builds of PyPI packages` };
   const predicate = (JSON.parse(Buffer.from(a.envelope.statement ?? "", "base64").toString("utf8")) as { predicateType?: string }).predicateType;
   if (!predicate) return { ...base, attestation: "unchecked", detail: "the attestation has no type" };
   // PyPI's format holds the same parts as a Sigstore bundle under other names (PEP 740).

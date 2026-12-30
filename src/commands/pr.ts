@@ -74,7 +74,10 @@ export async function pr(root: string, named: string | undefined, o: PrOptions, 
     log.ok(`already open, with all of this: ${await openDraftPr(root, { branch, title, body, since: base, base: target, found: there })}`);
     return 0;
   }
-  if (into) log.info(`${into.pull.url} is open and fixes the same: it is updated, instead of opening another one${into.how === "merged" ? ". Its own fixes stay, and the combination is not tested yet" : into.how === "superset" ? `. ${branch} fixes everything in it, so its version of the fixes takes over` : ""}`);
+  if (into)
+    log.info(
+      `${into.pull.url} is open and fixes the same: it is updated, instead of opening another one${into.how === "merged" ? ". Its own fixes stay, and the combination is not tested yet" : into.how === "superset" ? `. ${branch} fixes everything in it, so its version of the fixes takes over` : ""}`,
+    );
   for (const s of there.same) if (s.pull !== into?.pull && !why?.includes(s.pull.url)) log.warn(`${s.pull.url} is open and has ${s.fixes} of these fixes too`);
   if (own && own.baseRefName !== target) log.warn(`${own.url} goes into ${own.baseRefName}, not ${target}: levi does not change that`);
 
@@ -84,7 +87,16 @@ export async function pr(root: string, named: string | undefined, o: PrOptions, 
     if (tip !== o.approve.toLowerCase()) throw new Error(`nothing was pushed: ${branch} is not at the commit that was approved (all 40 characters are needed)`);
   } else if (!o.yes) {
     if (!tty) throw new Error("nothing was pushed: add --yes to push without a question");
-    if (!(await confirm({ message: into ? `Push the fixes of ${branch} to ${into.pull.headRefName} and update ${into.pull.url}?` : own ? `Push the new commits of ${branch} to ${own.url} and update levi's part of its description?` : `Push ${branch} to origin and open a ${why ? "new " : ""}draft pull request${why ? " anyway" : ""}?`, default: false }))) {
+    if (
+      !(await confirm({
+        message: into
+          ? `Push the fixes of ${branch} to ${into.pull.headRefName} and update ${into.pull.url}?`
+          : own
+            ? `Push the new commits of ${branch} to ${own.url} and update levi's part of its description?`
+            : `Push ${branch} to origin and open a ${why ? "new " : ""}draft pull request${why ? " anyway" : ""}?`,
+        default: false,
+      }))
+    ) {
       log.info("nothing was pushed");
       return 0;
     }

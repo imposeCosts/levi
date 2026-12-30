@@ -74,7 +74,16 @@ export function publishFindings(root: string, pipelines: string[]): Finding[] {
       });
       if (at < 0) continue;
       out.push(
-        mk("ci.publish.long-lived-token", "medium", file, at + 1, `Publishes to ${r.name} with a stored token`, `A stored registry token works from anywhere until it is revoked: whoever gets it can publish in your name. Use trusted publishing, where ${r.name} only accepts this pipeline and nothing has to be stored. ${r.how}`, "CWE-798", r.name),
+        mk(
+          "ci.publish.long-lived-token",
+          "medium",
+          file,
+          at + 1,
+          `Publishes to ${r.name} with a stored token`,
+          `A stored registry token works from anywhere until it is revoked: whoever gets it can publish in your name. Use trusted publishing, where ${r.name} only accepts this pipeline and nothing has to be stored. ${r.how}`,
+          "CWE-798",
+          r.name,
+        ),
       );
     }
   }

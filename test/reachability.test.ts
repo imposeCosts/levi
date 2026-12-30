@@ -9,7 +9,18 @@ import { capture, finding, isolate, levi, repo, saveFindings, stubFetch, tmp, wr
 vi.mock("../src/util/exec.js", async (orig) => (await import("./support.js")).fakeExec(await orig()));
 isolate();
 
-const vuln = (o: object = {}) => finding({ fingerprint: "osv:1", tool: "osv-scanner", ruleId: "GHSA-2222-3333-4444", category: "vulnerable-dependency", title: "lodash@4.17.20: injection", file: "package-lock.json", packageName: "lodash", packageVersion: "4.17.20", ...o });
+const vuln = (o: object = {}) =>
+  finding({
+    fingerprint: "osv:1",
+    tool: "osv-scanner",
+    ruleId: "GHSA-2222-3333-4444",
+    category: "vulnerable-dependency",
+    title: "lodash@4.17.20: injection",
+    file: "package-lock.json",
+    packageName: "lodash",
+    packageVersion: "4.17.20",
+    ...o,
+  });
 const says = (reachable: string, path: string[] = []) => JSON.stringify({ results: [{ id: "GHSA-2222-3333-4444", reachable, path, why: "because" }] });
 let root: string;
 beforeEach(() => {

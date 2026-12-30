@@ -38,7 +38,10 @@ describe("adding package manager settings", () => {
   });
   it("asks pnpm whether what is locked may still be installed", async () => {
     const files = { "package.json": "{}", "pnpm-lock.yaml": LOCK, "pnpm-workspace.yaml": WORKSPACE };
-    const young = (...p: string[]) => ({ exitCode: 1, stderr: `Error: ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION\n${p.map((x) => `        ${x} was published at 2026-12-20T08:09:58.661Z, within the minimumReleaseAge cutoff (2026-12-19T22:14:44.079Z)`).join("\n")}` });
+    const young = (...p: string[]) => ({
+      exitCode: 1,
+      stderr: `Error: ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION\n${p.map((x) => `        ${x} was published at 2026-12-20T08:09:58.661Z, within the minimumReleaseAge cutoff (2026-12-19T22:14:44.079Z)`).join("\n")}`,
+    });
     const with_ = async (reply: Parameters<typeof programs.set>[1]) => {
       programs.set("pnpm", reply);
       const root = repo(files);
@@ -65,7 +68,10 @@ describe("adding package manager settings", () => {
   it("leaves to a person what would break the project or was set on purpose", async () => {
     const git1 = repo({ "package.json": "{}", "package-lock.json": '{"packages":{"node_modules/a":{"resolved":"git+ssh://git@github.com/o/a.git#1"}}}' });
     expect((await fixIn(git1)).notes).toEqual(["added .npmrc: min-release-age = 7", ".npmrc: allow-git left for you (the lockfile has git packages, which would no longer install)"]);
-    const tar = repo({ "pnpm-lock.yaml": `${LOCK}packages:\n  a@https://x/a.tgz:\n    resolution: {tarball: https://x/a.tgz}\n`, "pnpm-workspace.yaml": "minimumReleaseAge: 0\nstrictDepBuilds: true\n" });
+    const tar = repo({
+      "pnpm-lock.yaml": `${LOCK}packages:\n  a@https://x/a.tgz:\n    resolution: {tarball: https://x/a.tgz}\n`,
+      "pnpm-workspace.yaml": "minimumReleaseAge: 0\nstrictDepBuilds: true\n",
+    });
     const r = await fixIn(tar);
     expect(r).toMatchObject({ commits: 0, failed: 2 });
     expect(r.notes.join("\n")).toMatch(/minimumReleaseAge left for you \(it is set already[\s\S]*blockExoticSubdeps left for you \(the lockfile has git or tarball packages/);
@@ -106,7 +112,11 @@ describe("adding package manager settings", () => {
 
 describe("findings in files no agent may change", () => {
   const plan = (found: LedgerEntry[]) =>
-    ({ createdAt: "2026-01-01T00:00:00Z", items: [{ id: "P1", title: "Harden pnpm", priority: "next", kind: "config", severity: "low", refs: found.map((_, i) => `F${i}`), manualSteps: [], commands: [] }], context: { refs: found.map((f, i) => ({ ref: `F${i}`, kind: "finding", severity: "low", label: f.title, finding: f })), stats: {} } }) as unknown as Plan;
+    ({
+      createdAt: "2026-01-01T00:00:00Z",
+      items: [{ id: "P1", title: "Harden pnpm", priority: "next", kind: "config", severity: "low", refs: found.map((_, i) => `F${i}`), manualSteps: [], commands: [] }],
+      context: { refs: found.map((f, i) => ({ ref: `F${i}`, kind: "finding", severity: "low", label: f.title, finding: f })), stats: {} },
+    }) as unknown as Plan;
   const entries = (root: string) => packageManagerFindings(root).map((f) => finding({ ...f }));
 
   it("are fixed by levi secure --apply without calling an agent", async () => {

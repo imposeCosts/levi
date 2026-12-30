@@ -20,7 +20,8 @@ const absolute = (p: string | undefined) => (p && path.isAbsolute(p) ? p : undef
 const loginFile = () => absolute(process.env.GROK_AUTH_PATH) ?? path.join(absolute(process.env.GROK_HOME) ?? path.join(os.homedir(), ".grok"), "auth.json");
 
 /** The two tools through which Grok reaches MCP servers, and none of its own. */
-const PROFILE = "---\nname: levi\ndescription: Works through levi's tools only\ntools: search_tool, use_tool\n---\nYour only tools are those of the MCP server `levi`: find them with search_tool, call them with use_tool.\n";
+const PROFILE =
+  "---\nname: levi\ndescription: Works through levi's tools only\ntools: search_tool, use_tool\n---\nYour only tools are those of the MCP server `levi`: find them with search_tool, call them with use_tool.\n";
 
 /**
  * A second layer, should a version offer its own tools all the same. Grok reads files without
@@ -109,7 +110,13 @@ export const grokBackend: Backend = {
     return null;
   },
 
-  run: (task) => acpFirst("grok", task, async (prompted) => (await import("./acp/grok.js")).runGrokAcp(task, prompted), () => runCli(task)),
+  run: (task) =>
+    acpFirst(
+      "grok",
+      task,
+      async (prompted) => (await import("./acp/grok.js")).runGrokAcp(task, prompted),
+      () => runCli(task),
+    ),
 };
 
 /** `grok -p`, for when ACP cannot be used or `backends.transport` is `cli`. */

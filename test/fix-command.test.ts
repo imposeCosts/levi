@@ -43,7 +43,14 @@ async function start(fixCfg: object = {}, extra: object = {}, files: Record<stri
   programs.set("opengrep", scanner);
   await runScan(root, { minSeverity: "low", verify: false });
 }
-const report = () => readFileSync(path.join(state.reportsDir, readdirSync(state.reportsDir).find((f) => f.startsWith("fix-"))!), "utf8");
+const report = () =>
+  readFileSync(
+    path.join(
+      state.reportsDir,
+      readdirSync(state.reportsDir).find((f) => f.startsWith("fix-"))!,
+    ),
+    "utf8",
+  );
 const branch = () => git(root, "branch", "--list", "levi/fix-*", "--format=%(refname:short)");
 
 beforeEach(() => {
@@ -102,7 +109,10 @@ describe("levi fix", () => {
   });
 
   it("asks a reviewer again who gave no verdict, and then rejects", async () => {
-    for (const [answers, code, reviews] of [[["let me see <tool_call>", ACCEPT], 0, 2], [["", ""], 1, 2]] as const) {
+    for (const [answers, code, reviews] of [
+      [["let me see <tool_call>", ACCEPT], 0, 2],
+      [["", ""], 1, 2],
+    ] as const) {
       await start({ retries: 0 });
       const left = [...answers];
       const a = agents({ codex: (t) => (t.role === "review" ? left.shift()! : (edit(t, SAFE), reply())) });
@@ -185,7 +195,10 @@ describe("levi fix", () => {
     programs.set("npm", () => "");
     agents({ codex: (t) => (edit(t, SAFE), reply()) });
     expect(await fix(root, {})).toBe(0);
-    expect(ran.filter((r) => r.cmd === "npm").map((r) => r.args)).toEqual([["test", "--workspace", "src"], ["test", "--workspace", "src"]]);
+    expect(ran.filter((r) => r.cmd === "npm").map((r) => r.args)).toEqual([
+      ["test", "--workspace", "src"],
+      ["test", "--workspace", "src"],
+    ]);
   });
 });
 
@@ -228,7 +241,10 @@ describe("sharing the branch", () => {
     git(root, "remote", "add", "origin", origin);
     programs.set("gh", ghWith("https://github.com/o/r/pull/1"));
     git(root, "branch", "-D", branch());
-    saveFindings(state, state.ledger().findings.map((f) => ({ ...f, status: "open" as const })));
+    saveFindings(
+      state,
+      state.ledger().findings.map((f) => ({ ...f, status: "open" as const })),
+    );
     expect(await fix(root, { pr: true, keepWorktree: true })).toBe(0);
     expect(io.err()).toContain("draft PR: https://github.com/o/r/pull/1");
     expect(ran.find((r) => r.cmd === "gh" && r.args[1] === "create")!.args).toContain("--draft");

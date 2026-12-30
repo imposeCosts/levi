@@ -104,7 +104,11 @@ export async function chat(root: string, question: string | undefined, opts: { b
     const body = renderMarkdown(answer, { width: Math.min(process.stdout.columns || 80, 90) - 2, color }).split("\n");
     console.log(`\n${body.map((l, i) => (i === 0 ? `${color ? magenta("●") : "●"} ${l}` : l && `  ${l}`)).join("\n")}`);
     const cost = (runUsage().cost_usd ?? 0) - spent;
-    log.info(dim(`\n  ${elapsed(Date.now() - started)}${cost > 0 ? ` · $${cost.toFixed(2)}` : ""}${question ? "" : ` · ${session.contextLeft === undefined ? contextStatus(history) : `${session.contextLeft}% context left`}`}`));
+    log.info(
+      dim(
+        `\n  ${elapsed(Date.now() - started)}${cost > 0 ? ` · $${cost.toFixed(2)}` : ""}${question ? "" : ` · ${session.contextLeft === undefined ? contextStatus(history) : `${session.contextLeft}% context left`}`}`,
+      ),
+    );
   };
 
   state.ensure();

@@ -12,7 +12,9 @@ import { capture, finding, git, isolate, levi, programs, ran, repo, sarif, tmp, 
 const answer = vi.hoisted(() => ({ yes: true, asked: [] as string[] }));
 vi.mock("@inquirer/prompts", () => ({
   confirm: async (o: { message: string }) => (answer.asked.push(o.message), answer.yes),
-  checkbox: vi.fn(), input: vi.fn(), select: vi.fn(),
+  checkbox: vi.fn(),
+  input: vi.fn(),
+  select: vi.fn(),
 }));
 vi.mock("../src/util/exec.js", async (orig) => (await import("./support.js")).fakeExec(await orig()));
 isolate();
@@ -40,7 +42,10 @@ describe("dependency folders missing from .gitignore", () => {
 
   it("are not opened by gitleaks, trivy or the code scanner", async () => {
     const seen: Record<string, boolean[]> = {};
-    for (const [tool, flag] of [["gitleaks", "--report-path"], ["trivy", "--output"]] as const) {
+    for (const [tool, flag] of [
+      ["gitleaks", "--report-path"],
+      ["trivy", "--output"],
+    ] as const) {
       programs.set(tool, (a, o) => {
         seen[tool] = ["src/a.js", "apps/web/b.js", "old/node_modules/kept.js", "node_modules", "apps/web/node_modules", "local.tf"].map((f) => existsSync(path.join(o.cwd!, f)));
         writeFileSync(a[a.indexOf(flag) + 1]!, sarif([{ ruleId: "r", file: "src/a.js" }]));
@@ -103,7 +108,9 @@ describe("a folder that holds repositories", () => {
       seen = ["app/b.js", "app/.next/a.js", "app/.env"].map((f) => existsSync(path.join(o.cwd!, f))).concat(existsSync(a[a.indexOf("--config") + 1]!));
       return sarif([{ ruleId: "r", file: "app/b.js" }]);
     });
-    const cfg = Config.parse({ scanners: { rules: ["./rules.yaml"], secrets: false, sca: false, trivy: false, ci: false, agentTooling: false, appChecks: false, modelFiles: false, eol: false, kev: false } });
+    const cfg = Config.parse({
+      scanners: { rules: ["./rules.yaml"], secrets: false, sca: false, trivy: false, ci: false, agentTooling: false, appChecks: false, modelFiles: false, eol: false, kev: false },
+    });
     const r = await scanRepo(dir, cfg, levi(dir).workDir);
     expect(seen).toEqual([true, false, false, true]);
     expect(r.findings.map((f) => f.file)).toEqual(["app/b.js"]);

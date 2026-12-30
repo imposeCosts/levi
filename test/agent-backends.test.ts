@@ -60,7 +60,13 @@ describe("MCP server command", () => {
 describe("choosing a backend", () => {
   it("says which programs are missing", async () => {
     const cfg = Config.parse({});
-    for (const [name, bin] of [["claude-code", "claude"], ["codex", "codex"], ["cursor", "cursor-agent"], ["opencode", "opencode"], ["grok", "grok"]] as const) {
+    for (const [name, bin] of [
+      ["claude-code", "claude"],
+      ["codex", "codex"],
+      ["cursor", "cursor-agent"],
+      ["opencode", "opencode"],
+      ["grok", "grok"],
+    ] as const) {
       expect(await (await getBackend(name)).unavailable(cfg)).toBe(`\`${bin}\` not on PATH`);
       programs.set(bin, () => `${bin} 1.0.118`);
       expect(await (await getBackend(name)).unavailable(cfg)).toBeNull();
@@ -102,14 +108,34 @@ describe("choosing a backend", () => {
 });
 
 describe("Claude Code", () => {
-  const result = { type: "result", subtype: "success", result: "the answer", session_id: "s1", num_turns: 2, total_cost_usd: 0.5, stop_reason: "end_turn", usage: { input_tokens: 10, output_tokens: 5 }, modelUsage: { opus: { contextWindow: 1000 } } };
+  const result = {
+    type: "result",
+    subtype: "success",
+    result: "the answer",
+    session_id: "s1",
+    num_turns: 2,
+    total_cost_usd: 0.5,
+    stop_reason: "end_turn",
+    usage: { input_tokens: 10, output_tokens: 5 },
+    modelUsage: { opus: { contextWindow: 1000 } },
+  };
 
   it("runs with levi's tools only, logs the conversation and tracks the session", async () => {
     process.env.ANTHROPIC_API_KEY = "k";
     programs.set("claude", () =>
       jsonl(
         { type: "system", subtype: "init", model: "opus", tools: ["a"], mcp_servers: [{ name: "levi", status: "connected" }] },
-        { type: "assistant", message: { content: [{ type: "text", text: "hm" }, { type: "thinking", thinking: "deep" }, { type: "tool_use", name: "mcp__levi__read_file", input: { path: "a" } }], usage: { input_tokens: 100, output_tokens: 150 } } },
+        {
+          type: "assistant",
+          message: {
+            content: [
+              { type: "text", text: "hm" },
+              { type: "thinking", thinking: "deep" },
+              { type: "tool_use", name: "mcp__levi__read_file", input: { path: "a" } },
+            ],
+            usage: { input_tokens: 100, output_tokens: 150 },
+          },
+        },
         "not json",
         "{broken",
         { no: "type" },
@@ -158,11 +184,21 @@ describe("Claude Code", () => {
     const b = await getBackend("claude-code");
     // The CLI reports a spent limit as a successful result whose whole text is the notice.
     programs.set("claude", () =>
-      jsonl({ type: "result", subtype: "success", result: "You've hit your 5-hour limit · resets 5:40pm (Africa/Johannesburg)", session_id: "s1", num_turns: 1, total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 } }),
+      jsonl({
+        type: "result",
+        subtype: "success",
+        result: "You've hit your 5-hour limit · resets 5:40pm (Africa/Johannesburg)",
+        session_id: "s1",
+        num_turns: 1,
+        total_cost_usd: 0,
+        usage: { input_tokens: 0, output_tokens: 0 },
+      }),
     );
     await expect(b.run(task())).rejects.toThrow("You've hit your 5-hour limit");
     // The same words inside a real answer are just an answer.
-    programs.set("claude", () => jsonl({ ...result, result: "I parameterised the query so the input can no longer reach the SQL string. The endpoint also has a 5-hour limit on uploads, which is unrelated." }));
+    programs.set("claude", () =>
+      jsonl({ ...result, result: "I parameterised the query so the input can no longer reach the SQL string. The endpoint also has a 5-hour limit on uploads, which is unrelated." }),
+    );
     expect((await b.run(task())).text).toMatch(/^I parameterised/);
   });
 });
@@ -197,7 +233,15 @@ describe("Codex", () => {
     expect(cd.startsWith(root)).toBe(false);
     expect(readdirSync(cd)).toEqual([]);
     for (const f of ["shell_tool", "unified_exec", "view_image", "multi_agent", "plugins", "hooks", "apps"]) expect(set).toContain(`features.${f}=false`);
-    expect(set).toEqual(expect.arrayContaining(['approval_policy="never"', 'web_search="disabled"', "mcp_servers.github.enabled=false", "mcp_servers.levi.enabled=true", 'mcp_servers.levi.default_tools_approval_mode="approve"']));
+    expect(set).toEqual(
+      expect.arrayContaining([
+        'approval_policy="never"',
+        'web_search="disabled"',
+        "mcp_servers.github.enabled=false",
+        "mcp_servers.levi.enabled=true",
+        'mcp_servers.levi.default_tools_approval_mode="approve"',
+      ]),
+    );
     expect(set.find((x) => x.startsWith("mcp_servers.levi.args="))).toContain('"--role","fix","--root"');
     expect(ran.find((x) => x.args[0] === "exec")!.opts.input).toMatch(/^SYSTEM[\s\S]*---\n\nPROMPT$/);
     expect(events("agent.usage")[0]).toMatchObject({ input_tokens: 60, cache_read_tokens: 40, output_tokens: 7 });
@@ -242,7 +286,12 @@ describe("Grok", () => {
     programs.set("grok", (args, o) => {
       dir = o.env!.HOME!;
       const text = (f: string) => readFileSync(f, "utf8");
-      seen = { config: text(path.join(o.env!.GROK_HOME!, "config.toml")), claude: text(path.join(dir, ".claude", "settings.json")), profile: text(args[args.indexOf("--agent") + 1]!), prompt: text(args[args.indexOf("--prompt-file") + 1]!) };
+      seen = {
+        config: text(path.join(o.env!.GROK_HOME!, "config.toml")),
+        claude: text(path.join(dir, ".claude", "settings.json")),
+        profile: text(args[args.indexOf("--agent") + 1]!),
+        prompt: text(args[args.indexOf("--prompt-file") + 1]!),
+      };
       return JSON.stringify(answer);
     });
     const r = await (await getBackend("grok")).run(task("fix", {}, Config.parse({ backends: { grok: { model: "m", passEnv: ["MY_TOKEN"] } } })));
@@ -288,7 +337,15 @@ describe("Cursor", () => {
         "{broken",
         { type: "system", subtype: "init", model: "auto" },
         { type: "thinking", text: "hmm" },
-        { type: "assistant", message: { content: [{ type: "text", text: "partial" }, { type: "thinking", text: "t" }] } },
+        {
+          type: "assistant",
+          message: {
+            content: [
+              { type: "text", text: "partial" },
+              { type: "thinking", text: "t" },
+            ],
+          },
+        },
         { type: "tool_call", subtype: "started", tool_call: { readToolCall: { args: { path: "a" } } } },
         { type: "result", result: "final", subtype: "success", num_turns: 3, total_cost_usd: 0.1, usage: { inputTokens: 7, outputTokens: 2 } },
       );
@@ -304,7 +361,20 @@ describe("Cursor", () => {
   });
 
   it("uses ask mode for read-only roles and joins the text without a result", async () => {
-    programs.set("cursor-agent", () => jsonl({ type: "assistant", message: { content: [{ type: "text", text: "a" }, { type: "text", text: "b" }] } }, { type: "result" }));
+    programs.set("cursor-agent", () =>
+      jsonl(
+        {
+          type: "assistant",
+          message: {
+            content: [
+              { type: "text", text: "a" },
+              { type: "text", text: "b" },
+            ],
+          },
+        },
+        { type: "result" },
+      ),
+    );
     expect((await (await getBackend("cursor")).run(task("review"))).text).toBe("a\nb");
     expect(ran.find((x) => x.args.includes("--mode"))!.args).toContain("ask");
     expect(events("agent.usage")).toHaveLength(0); // nothing reported, nothing claimed
@@ -350,7 +420,12 @@ describe("opencode", () => {
 
   it("reports failures", async () => {
     const b = await getBackend("opencode");
-    for (const [error, want] of [[{ data: { message: "quota" } }, "quota"], [{ message: "bad" }, "bad"], [{ type: "E" }, "E"], [undefined, "unknown error"]] as const) {
+    for (const [error, want] of [
+      [{ data: { message: "quota" } }, "quota"],
+      [{ message: "bad" }, "bad"],
+      [{ type: "E" }, "E"],
+      [undefined, "unknown error"],
+    ] as const) {
       programs.set("opencode", () => jsonl({ type: "error", error }));
       await expect(b.run(task())).rejects.toThrow(`opencode failed: ${want}`);
     }
@@ -371,8 +446,19 @@ describe("opencode", () => {
 });
 
 describe("Anthropic API", () => {
-  const message = (o: object) => ({ id: "m", type: "message", role: "assistant", model: "claude-x", content: [{ type: "text", text: "hello" }], stop_reason: "end_turn", stop_sequence: null, usage: { input_tokens: 3, output_tokens: 2 }, ...o });
-  const failure = (status: number) => new Response(JSON.stringify({ type: "error", error: { type: "e", message: "no" } }), { status, headers: { "content-type": "application/json", "x-should-retry": "false" } });
+  const message = (o: object) => ({
+    id: "m",
+    type: "message",
+    role: "assistant",
+    model: "claude-x",
+    content: [{ type: "text", text: "hello" }],
+    stop_reason: "end_turn",
+    stop_sequence: null,
+    usage: { input_tokens: 3, output_tokens: 2 },
+    ...o,
+  });
+  const failure = (status: number) =>
+    new Response(JSON.stringify({ type: "error", error: { type: "e", message: "no" } }), { status, headers: { "content-type": "application/json", "x-should-retry": "false" } });
   beforeEach(() => void (process.env.ANTHROPIC_API_KEY = "test-key"));
 
   it("finds credentials in the environment or an ant profile", async () => {
@@ -387,18 +473,21 @@ describe("Anthropic API", () => {
   it("runs tools for the model and returns its final text", async () => {
     const bodies: Array<{ messages: Array<{ content: unknown }> }> = [];
     stubFetch([
-      [/v1\/messages/, (_u: string, init: RequestInit) => {
-        bodies.push(JSON.parse(String(init.body)));
-        if (bodies.length > 1) return message({});
-        return message({
-          stop_reason: "tool_use",
-          content: [
-            { type: "thinking", thinking: "let me look", signature: "s" },
-            { type: "tool_use", id: "t1", name: "read_file", input: { path: "src/a.js" } },
-            { type: "tool_use", id: "t2", name: "read_file", input: { path: ".env" } },
-          ],
-        });
-      }],
+      [
+        /v1\/messages/,
+        (_u: string, init: RequestInit) => {
+          bodies.push(JSON.parse(String(init.body)));
+          if (bodies.length > 1) return message({});
+          return message({
+            stop_reason: "tool_use",
+            content: [
+              { type: "thinking", thinking: "let me look", signature: "s" },
+              { type: "tool_use", id: "t1", name: "read_file", input: { path: "src/a.js" } },
+              { type: "tool_use", id: "t2", name: "read_file", input: { path: ".env" } },
+            ],
+          });
+        },
+      ],
     ]);
     const r = await (await getBackend("anthropic-api")).run(task());
     expect(r).toMatchObject({ text: "hello", backend: "anthropic-api" });
@@ -415,6 +504,8 @@ describe("Anthropic API", () => {
     expect((await b.run(task())).text).toBe("hello\n[output truncated at max_tokens]");
     stubFetch([[/v1\/messages/, message({ stop_reason: "refusal" })]]);
     await expect(b.run(task())).rejects.toThrow("the model declined this task (no category)");
+    stubFetch([[/v1\/messages/, message({ stop_reason: "refusal", stop_details: { type: "refusal", category: "cyber", explanation: null } })]]);
+    await expect(b.run(task())).rejects.toThrow("the model declined this task (cyber)");
   });
 
   it("does not take silence for an answer", async () => {
@@ -427,7 +518,11 @@ describe("Anthropic API", () => {
 
   it("explains API errors", async () => {
     const b = await getBackend("anthropic-api");
-    for (const [status, want] of [[401, /authentication failed: run `ant auth login`/], [429, /rate limit hit/], [400, /Anthropic API error 400/]] as const) {
+    for (const [status, want] of [
+      [401, /authentication failed: run `ant auth login`/],
+      [429, /rate limit hit/],
+      [400, /Anthropic API error 400/],
+    ] as const) {
       stubFetch([[/v1\/messages/, failure(status)]]);
       await expect(b.run(task())).rejects.toThrow(want);
     }
@@ -453,11 +548,14 @@ describe("Ollama", () => {
     let done = true;
     const call = (name: string, args: object) => ({ function: { name, arguments: args } });
     stubFetch([
-      [/api\/chat/, (_u: string, init: RequestInit) => {
-        bodies.push(String(init.body));
-        if (done && bodies.length === 2) return { message: { role: "assistant", content: "ok" }, done_reason: "stop" };
-        return { message: { role: "assistant", content: "", thinking: "hm", tool_calls: [call("read_file", { path: "src/a.js" }), call("nope", {}), call("read_file", { path: "../x" })] } };
-      }],
+      [
+        /api\/chat/,
+        (_u: string, init: RequestInit) => {
+          bodies.push(String(init.body));
+          if (done && bodies.length === 2) return { message: { role: "assistant", content: "ok" }, done_reason: "stop" };
+          return { message: { role: "assistant", content: "", thinking: "hm", tool_calls: [call("read_file", { path: "src/a.js" }), call("nope", {}), call("read_file", { path: "../x" })] } };
+        },
+      ],
     ]);
     expect(await b.run(task("verify", {}, cfg))).toMatchObject({ text: "ok", backend: "ollama" });
     expect(bodies[1]).toContain("let a = 1;");

@@ -57,7 +57,12 @@ export async function applyUpdate(cwd: string, c: Candidate, policy?: Pick<DepPo
       if (!isDirectNpmDependency(cwd, c.name)) {
         const inRange = await updateTransitive(cwd, c, exec, policy?.cooldownDays ?? 0);
         if (inRange) return inRange;
-        if (c.from && has(cwd, "pnpm-lock.yaml") && has(cwd, "package-lock.json") && !lockedPackages("pnpm-lock.yaml", readFileSync(path.join(cwd, "pnpm-lock.yaml"), "utf8")).some((p) => p.name === c.name && p.version === c.from))
+        if (
+          c.from &&
+          has(cwd, "pnpm-lock.yaml") &&
+          has(cwd, "package-lock.json") &&
+          !lockedPackages("pnpm-lock.yaml", readFileSync(path.join(cwd, "pnpm-lock.yaml"), "utf8")).some((p) => p.name === c.name && p.version === c.from)
+        )
           return { applied: false, detail: `only package-lock.json has ${c.name} ${c.from}, next to a pnpm-lock.yaml without it: delete package-lock.json if this project uses pnpm` };
         return { applied: false, detail: `${c.name} is transitive: add an "overrides" (npm) / "pnpm.overrides" / "resolutions" (yarn) entry pinning ${c.version}, then re-run` };
       }
@@ -117,7 +122,12 @@ async function updateTransitive(cwd: string, c: Candidate, exec: (dir: string, c
   const lock = path.join(cwd, pnpm ? "pnpm-lock.yaml" : "package-lock.json");
   const manifest = path.join(cwd, "package.json");
   const was = [lock, manifest].map((f) => [f, readFileSync(f, "utf8")] as const);
-  const locked = () => new Set(readLockfiles(cwd).filter((p) => p.ecosystem === "npm" && p.name === c.name).map((p) => p.version));
+  const locked = () =>
+    new Set(
+      readLockfiles(cwd)
+        .filter((p) => p.ecosystem === "npm" && p.name === c.name)
+        .map((p) => p.version),
+    );
   const before = locked();
   const args = pnpm
     ? ["update", c.name, "--depth", "Infinity", "--no-save", "--lockfile-only", "--ignore-scripts"]
@@ -167,9 +177,8 @@ function pinRequirements(cwd: string, c: Candidate): ApplyResult {
     });
     if (next.some((l, i) => l !== lines[i])) writes.push([p, next.join("\n")]);
   }
-  if (hashed) return { applied: false, detail: `${c.name} is pinned with hashes: set ==${c.version} in its source file and regenerate (pip-compile --generate-hashes, or uv pip compile --generate-hashes)` };
+  if (hashed)
+    return { applied: false, detail: `${c.name} is pinned with hashes: set ==${c.version} in its source file and regenerate (pip-compile --generate-hashes, or uv pip compile --generate-hashes)` };
   for (const [p, text] of writes) writeFileSync(p, text);
-  return changed
-    ? { applied: true, detail: `pinned ${c.name}==${c.version} in ${files.join(", ")}` }
-    : { applied: false, detail: `${c.name} is not pinned in a requirements file; update it by hand` };
+  return changed ? { applied: true, detail: `pinned ${c.name}==${c.version} in ${files.join(", ")}` } : { applied: false, detail: `${c.name} is not pinned in a requirements file; update it by hand` };
 }

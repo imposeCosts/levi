@@ -85,7 +85,9 @@ export async function readSources(queue: Source[], known: PriorReports, agent?: 
       known.reports.push(report);
       added.push(report);
       const open = report.findings.filter((f) => f.status !== "fixed" && f.status !== "accepted").length;
-      log.ok(`${report.id} ${report.kind}${report.vendor ? ` from ${oneLine(report.vendor, 60)}` : ""}: ${report.findings.length} findings (${open} not marked fixed)${report.facts.length ? `, ${report.facts.length} facts about the system` : ""} [${report.extraction}]`);
+      log.ok(
+        `${report.id} ${report.kind}${report.vendor ? ` from ${oneLine(report.vendor, 60)}` : ""}: ${report.findings.length} findings (${open} not marked fixed)${report.facts.length ? `, ${report.facts.length} facts about the system` : ""} [${report.extraction}]`,
+      );
       if (note) log.warn(`  ${note}`);
     } catch (e) {
       log.warn(`  ${q.source}: ${(e as Error).message}`);
@@ -234,7 +236,9 @@ export function contextList(root: string, o: { json?: boolean }): number {
   else if (!reports.length) console.log("nothing added yet: levi context add <file, folder or link>");
   else {
     for (const r of reports) {
-      console.log(`${bold(r.id)} ${r.kind}  ${oneLine(r.title || path.basename(r.source), 80)}  ${dim(`${r.findings.length} findings, ${r.facts.length} facts · ${oneLine(r.source, 120)} · ${r.addedAt.slice(0, 10)}`)}`);
+      console.log(
+        `${bold(r.id)} ${r.kind}  ${oneLine(r.title || path.basename(r.source), 80)}  ${dim(`${r.findings.length} findings, ${r.facts.length} facts · ${oneLine(r.source, 120)} · ${r.addedAt.slice(0, 10)}`)}`,
+      );
       for (const f of r.facts) console.log(dim(`   ${f.topic}: ${oneLine(f.text, 200)}`));
     }
   }

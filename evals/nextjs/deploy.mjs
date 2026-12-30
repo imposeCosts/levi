@@ -34,9 +34,14 @@ const replace = (f, text) => {
 const dist = path.join(out, "node_modules/next/dist");
 for (const f of changed) {
   const js = f.replace(/\.tsx?$/, ".js");
-  const compile = (format) => esbuild.transformSync(readFileSync(path.join(patched, f), "utf8"), { loader: f.endsWith("x") ? "tsx" : f.endsWith("ts") ? "ts" : "js", format, target: "es2020", jsx: "automatic", sourcefile: f }).code;
+  const compile = (format) =>
+    esbuild.transformSync(readFileSync(path.join(patched, f), "utf8"), { loader: f.endsWith("x") ? "tsx" : f.endsWith("ts") ? "ts" : "js", format, target: "es2020", jsx: "automatic", sourcefile: f })
+      .code;
   // Next.js reads some of its own modules both as `require(x).default` and as `require(x)`.
-  replace(path.join(dist, js), `${compile("cjs")}\nif ((typeof exports.default === 'function' || (typeof exports.default === 'object' && exports.default !== null)) && typeof exports.default.__esModule === 'undefined') {\n  Object.defineProperty(exports.default, '__esModule', { value: true });\n  Object.assign(exports.default, exports);\n  module.exports = exports.default;\n}\n`);
+  replace(
+    path.join(dist, js),
+    `${compile("cjs")}\nif ((typeof exports.default === 'function' || (typeof exports.default === 'object' && exports.default !== null)) && typeof exports.default.__esModule === 'undefined') {\n  Object.defineProperty(exports.default, '__esModule', { value: true });\n  Object.assign(exports.default, exports);\n  module.exports = exports.default;\n}\n`,
+  );
   replace(path.join(dist, "esm", js), compile("esm"));
 }
 
@@ -46,17 +51,57 @@ wp.init();
 const webpack = wp.webpack;
 const c = "next/dist/compiled";
 const aliases = {
-  react$: `${c}/react`, "react/shared-subset$": `${c}/react/react.shared-subset`, "react-dom/server-rendering-stub$": `${c}/react-dom/server-rendering-stub`,
-  "react-dom$": `${c}/react-dom/server-rendering-stub`, "react/jsx-runtime$": `${c}/react/jsx-runtime`, "react/jsx-dev-runtime$": `${c}/react/jsx-dev-runtime`,
-  "react-dom/client$": `${c}/react-dom/client`, "react-dom/server$": `${c}/react-dom/server`, "react-dom/static$": `${c}/react-dom-experimental/static`,
-  "react-dom/static.edge$": `${c}/react-dom-experimental/static.edge`, "react-dom/static.browser$": `${c}/react-dom-experimental/static.browser`,
-  "react-dom/server.edge$": "next/dist/build/webpack/alias/react-dom-server-edge.js", "react-dom/server.browser$": "react-dom/server.edge",
-  ...Object.fromEntries(["turbopack", "webpack"].flatMap((k) => ["client", "client.edge", "server.edge", "server.node"].map((e) => [`react-server-dom-${k}/${e}$`, `${c}/react-server-dom-${k}/${e}`]))),
+  react$: `${c}/react`,
+  "react/shared-subset$": `${c}/react/react.shared-subset`,
+  "react-dom/server-rendering-stub$": `${c}/react-dom/server-rendering-stub`,
+  "react-dom$": `${c}/react-dom/server-rendering-stub`,
+  "react/jsx-runtime$": `${c}/react/jsx-runtime`,
+  "react/jsx-dev-runtime$": `${c}/react/jsx-dev-runtime`,
+  "react-dom/client$": `${c}/react-dom/client`,
+  "react-dom/server$": `${c}/react-dom/server`,
+  "react-dom/static$": `${c}/react-dom-experimental/static`,
+  "react-dom/static.edge$": `${c}/react-dom-experimental/static.edge`,
+  "react-dom/static.browser$": `${c}/react-dom-experimental/static.browser`,
+  "react-dom/server.edge$": "next/dist/build/webpack/alias/react-dom-server-edge.js",
+  "react-dom/server.browser$": "react-dom/server.edge",
+  ...Object.fromEntries(
+    ["turbopack", "webpack"].flatMap((k) => ["client", "client.edge", "server.edge", "server.node"].map((e) => [`react-server-dom-${k}/${e}$`, `${c}/react-server-dom-${k}/${e}`])),
+  ),
 };
 const shared = { react$: `${c}/react/react.shared-subset`, [`${c}/react$`]: `${c}/react/react.shared-subset` };
 const externals = {
-  common: ["styled-jsx", "styled-jsx/style", "@opentelemetry/api", `${c}/@next/react-dev-overlay/dist/middleware`, `${c}/@ampproject/toolbox-optimizer`, `${c}/edge-runtime`, `${c}/@edge-runtime/ponyfill`, `${c}/undici`, `${c}/raw-body`, "next/dist/server/capsize-font-metrics.json", "critters", `${c}/node-html-parser`, `${c}/compression`, `${c}/jsonwebtoken`, `${c}/@opentelemetry/api`, `${c}/@mswjs/interceptors/ClientRequest`, `${c}/ws`],
-  pages: ["react", "react/package.json", "react/jsx-runtime", "react/jsx-dev-runtime", "react-dom", "react-dom/package.json", "react-dom/client", "react-dom/server", "react-dom/server.browser", "react-dom/server.edge", ...["client", "client.edge", "server.edge", "server.node"].map((e) => `react-server-dom-webpack/${e}`)],
+  common: [
+    "styled-jsx",
+    "styled-jsx/style",
+    "@opentelemetry/api",
+    `${c}/@next/react-dev-overlay/dist/middleware`,
+    `${c}/@ampproject/toolbox-optimizer`,
+    `${c}/edge-runtime`,
+    `${c}/@edge-runtime/ponyfill`,
+    `${c}/undici`,
+    `${c}/raw-body`,
+    "next/dist/server/capsize-font-metrics.json",
+    "critters",
+    `${c}/node-html-parser`,
+    `${c}/compression`,
+    `${c}/jsonwebtoken`,
+    `${c}/@opentelemetry/api`,
+    `${c}/@mswjs/interceptors/ClientRequest`,
+    `${c}/ws`,
+  ],
+  pages: [
+    "react",
+    "react/package.json",
+    "react/jsx-runtime",
+    "react/jsx-dev-runtime",
+    "react-dom",
+    "react-dom/package.json",
+    "react-dom/client",
+    "react-dom/server",
+    "react-dom/server.browser",
+    "react-dom/server.edge",
+    ...["client", "client.edge", "server.edge", "server.node"].map((e) => `react-server-dom-webpack/${e}`),
+  ],
   app: [`${c}/react-dom/cjs/react-dom-server-legacy.browser.development.js`, `${c}/react-dom/cjs/react-dom-server-legacy.browser.production.min.js`],
 };
 const esm = path.join(dist, "esm");
@@ -71,11 +116,26 @@ const bundle = (type, names) =>
     for (const n of names) rmSync(path.join(target, `${n}.runtime.prod.js`), { force: true });
     webpack(
       {
-        context: path.join(dist, ".."), mode: "production", target: "node", devtool: false,
+        context: path.join(dist, ".."),
+        mode: "production",
+        target: "node",
+        devtool: false,
         entry: Object.fromEntries(names.map((n) => [n, path.join(esm, "server/future/route-modules", n, "module.js")])),
         output: { path: target, filename: "[name].runtime.prod.js", libraryTarget: "commonjs2" },
         optimization: { moduleIds: "named", minimize: false, concatenateModules: true },
-        plugins: [new webpack.DefinePlugin({ "typeof window": '"undefined"', "process.env.NEXT_MINIMAL": '"true"', "this.serverOptions.experimentalTestProxy": "false", "this.minimalMode": "true", "this.renderOpts.dev": "false", "process.env.NODE_ENV": '"production"', "process.env.__NEXT_EXPERIMENTAL_REACT": "false", "process.env.NEXT_RUNTIME": '"nodejs"', "process.env.TURBOPACK": "false" })],
+        plugins: [
+          new webpack.DefinePlugin({
+            "typeof window": '"undefined"',
+            "process.env.NEXT_MINIMAL": '"true"',
+            "this.serverOptions.experimentalTestProxy": "false",
+            "this.minimalMode": "true",
+            "this.renderOpts.dev": "false",
+            "process.env.NODE_ENV": '"production"',
+            "process.env.__NEXT_EXPERIMENTAL_REACT": "false",
+            "process.env.NEXT_RUNTIME": '"nodejs"',
+            "process.env.TURBOPACK": "false",
+          }),
+        ],
         resolve: { alias: type === "app" ? aliases : {} },
         module: {
           rules: [
@@ -93,5 +153,9 @@ const bundle = (type, names) =>
 await bundle("app", ["app-page", "app-route"]);
 await bundle("pages", ["pages", "pages-api"]);
 
-execFileSync(process.execPath, ["node_modules/next/dist/bin/next", "build"], { cwd: out, stdio: ["ignore", "ignore", "inherit"], env: { PATH: process.env.PATH, HOME: out, TMPDIR: process.env.TMPDIR ?? "/tmp", NEXT_TELEMETRY_DISABLED: "1" } });
+execFileSync(process.execPath, ["node_modules/next/dist/bin/next", "build"], {
+  cwd: out,
+  stdio: ["ignore", "ignore", "inherit"],
+  env: { PATH: process.env.PATH, HOME: out, TMPDIR: process.env.TMPDIR ?? "/tmp", NEXT_TELEMETRY_DISABLED: "1" },
+});
 console.log("built");

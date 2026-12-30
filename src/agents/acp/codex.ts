@@ -33,7 +33,18 @@ export async function runCodexAcp(task: AgentTask, onPrompt?: () => void): Promi
       },
       { cwd, access: "hidden" },
     );
-    const r = await runAcp({ name: "codex", proc, cwd, prompt: codexPrompt(task), onPrompt, mode: "read-only", model: cfg.backends.codex.model, title: `levi ${task.role}`, onGone: (id) => deleteCodexSession(id, cwd), timeoutMs });
+    const r = await runAcp({
+      name: "codex",
+      proc,
+      cwd,
+      prompt: codexPrompt(task),
+      onPrompt,
+      mode: "read-only",
+      model: cfg.backends.codex.model,
+      title: `levi ${task.role}`,
+      onGone: (id) => deleteCodexSession(id, cwd),
+      timeoutMs,
+    });
     return { text: r.text, backend: "codex" };
   } finally {
     box.close();

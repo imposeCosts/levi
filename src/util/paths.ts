@@ -73,17 +73,4 @@ export function relPath(root: string, p: string): string {
   return s.split(path.sep).join("/").replace(/^\.\//, "");
 }
 
-export const IGNORED_DIRS = new Set([
-  ".git",
-  "node_modules",
-  "vendor",
-  "dist",
-  "build",
-  "target",
-  ".venv",
-  "venv",
-  "__pycache__",
-  ".next",
-  ".levi",
-  "coverage",
-]);
+export const IGNORED_DIRS = new Set([".git", "node_modules", "vendor", "dist", "build", "target", ".venv", "venv", "__pycache__", ".next", ".levi", "coverage"]);

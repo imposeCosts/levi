@@ -74,13 +74,18 @@ export async function estimateFiles(root: string, files: string[], signs: RegExp
   const some = files.slice(0, s.maxFiles);
   log.step(`estimating the risk of ${some.length} file(s) with the local decision model`);
   const out: FileRisk[] = [];
-  await ask(some, CODE_VULNERABLE, (file) => {
-    try {
-      return codeState(file, excerpt(readFileSync(confine(root, file), "utf8"), signs));
-    } catch {
-      return null;
-    }
-  }, (file, e) => out.push({ file, p: e.p, model: e.model }));
+  await ask(
+    some,
+    CODE_VULNERABLE,
+    (file) => {
+      try {
+        return codeState(file, excerpt(readFileSync(confine(root, file), "utf8"), signs));
+      } catch {
+        return null;
+      }
+    },
+    (file, e) => out.push({ file, p: e.p, model: e.model }),
+  );
   return out;
 }
 
@@ -119,5 +124,10 @@ export async function estimateFindings(root: string, findings: LedgerEntry[]): P
   const todo = findings.filter((f) => isCode(f) && f.estimate?.model !== model).sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
   if (!todo.length) return;
   log.step(`estimating ${todo.length} finding(s) with the local decision model`);
-  await ask(todo, FINDING_REAL, (f) => stateOf(root, f), (f, e) => (f.estimate = e));
+  await ask(
+    todo,
+    FINDING_REAL,
+    (f) => stateOf(root, f),
+    (f, e) => (f.estimate = e),
+  );
 }

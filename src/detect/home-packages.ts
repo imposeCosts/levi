@@ -51,12 +51,17 @@ export async function homePackageSettings(home = os.homedir(), env: NodeJS.Proce
   if (npm.get("strict-ssl") === "false") note(npmFile, false, "strict-ssl=false: anyone on the network can replace what npm downloads. Remove it");
   // "${NPM_TOKEN}" is a reference, not a token.
   const stored = [...npm].filter(([k, v]) => /(_authToken|_auth|_password)$/.test(k) && v && !/^\$\{.*\}$/.test(v));
-  if (stored.length) note(npmFile, false, `${stored.length} registry login(s) stored in plain text: every program you run can read them. Use a token that only reads or expires soon, and publish from CI`);
+  if (stored.length)
+    note(npmFile, false, `${stored.length} registry login(s) stored in plain text: every program you run can read them. Use a token that only reads or expires soon, and publish from CI`);
 
   if (await which("pnpm")) {
     const [rc, y] = [path.join(config, "pnpm", "rc"), path.join(config, "pnpm", "config.yaml")];
     const age = yaml(read(y)).minimumReleaseAge ?? npmrc(read(rc)).get("minimum-release-age") ?? npm.get("minimum-release-age");
-    note(read(rc) !== null && read(y) === null ? rc : y, age !== undefined && !zero(age), age !== undefined && !zero(age) ? "pnpm waits before it installs new releases" : "no waiting period set for pnpm (version 11 waits one day by itself): set minimumReleaseAge: 10080");
+    note(
+      read(rc) !== null && read(y) === null ? rc : y,
+      age !== undefined && !zero(age),
+      age !== undefined && !zero(age) ? "pnpm waits before it installs new releases" : "no waiting period set for pnpm (version 11 waits one day by itself): set minimumReleaseAge: 10080",
+    );
   }
   const yarnFile = path.join(home, ".yarnrc.yml");
   const yarn = yaml(read(yarnFile));
@@ -78,15 +83,21 @@ export async function homePackageSettings(home = os.homedir(), env: NodeJS.Proce
   }
   if (/^\s*index-strategy\s*=\s*["']unsafe-/m.test(uv ?? "")) note(uvFile, false, "an unsafe index strategy lets a public package replace a private one of the same name");
 
-  for (const f of new Set([env.PIP_CONFIG_FILE, path.join(config, "pip", "pip.conf"), path.join(home, ".pip", "pip.conf"), path.join(home, "Library", "Application Support", "pip", "pip.conf")].filter((x): x is string => !!x))) {
+  for (const f of new Set(
+    [env.PIP_CONFIG_FILE, path.join(config, "pip", "pip.conf"), path.join(home, ".pip", "pip.conf"), path.join(home, "Library", "Application Support", "pip", "pip.conf")].filter(
+      (x): x is string => !!x,
+    ),
+  )) {
     const pip = read(f);
     if (!pip) continue;
-    if (/^\s*extra-index-url\s*=/m.test(pip)) note(f, false, "extra-index-url: pip takes the highest version from any index, so a public package can replace a private one of the same name. Use one index that serves both");
+    if (/^\s*extra-index-url\s*=/m.test(pip))
+      note(f, false, "extra-index-url: pip takes the highest version from any index, so a public package can replace a private one of the same name. Use one index that serves both");
     if (/^\s*trusted-host\s*=/m.test(pip)) note(f, false, "trusted-host switches off certificate checks for that host");
     if (/^\s*(extra-)?index-url\s*=\s*https?:\/\/[^/\s]*:[^/\s]*@/m.test(pip)) note(f, false, "an index password is stored in plain text");
   }
   const pypirc = path.join(home, ".pypirc");
-  if (/^\s*password[ \t]*[=:][ \t]*\S/m.test(read(pypirc) ?? "")) note(pypirc, false, "a PyPI token is stored in plain text: whoever gets it can publish in your name. Publish from CI with trusted publishing");
+  if (/^\s*password[ \t]*[=:][ \t]*\S/m.test(read(pypirc) ?? ""))
+    note(pypirc, false, "a PyPI token is stored in plain text: whoever gets it can publish in your name. Publish from CI with trusted publishing");
   for (const f of [path.join(env.CARGO_HOME ?? path.join(home, ".cargo"), "credentials.toml"), path.join(home, ".gem", "credentials")])
     if (/^\s*(token|:?rubygems_api_key)[ \t]*[=:][ \t]*\S/m.test(read(f) ?? "")) note(f, false, "a registry token that can publish is stored in plain text. Publish from CI with trusted publishing");
   return out;

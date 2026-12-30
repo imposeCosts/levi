@@ -37,11 +37,22 @@ beforeEach(() => {
 });
 const events = (type: string) => parseEvents(readFileSync(logFile, "utf8")).filter((e) => e.type === type);
 /** What levi asked; without its answers to the agent. */
-const sent = () => readFileSync(record, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { method?: string; params: Record<string, unknown> }).filter((m) => m.method);
+const sent = () =>
+  readFileSync(record, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l) as { method?: string; params: Record<string, unknown> })
+    .filter((m) => m.method);
 const run = async (scenario: string) => {
   process.env.FAKE_SCENARIO = scenario;
   const cfg = Config.parse({ backends: { grok: { model: "b" } }, agents: { sandbox: { mode: "off" } } });
-  return (await getBackend("grok")).run({ role: "verify", system: "SYSTEM", prompt: "PROMPT", ctx: { root, cfg, depPolicy: DepPolicy.parse({}), workDir: path.join(root, ".levi", ".work") }, stateRoot: root });
+  return (await getBackend("grok")).run({
+    role: "verify",
+    system: "SYSTEM",
+    prompt: "PROMPT",
+    ctx: { root, cfg, depPolicy: DepPolicy.parse({}), workDir: path.join(root, ".levi", ".work") },
+    stateRoot: root,
+  });
 };
 
 describe("Grok over ACP", () => {
@@ -77,7 +88,12 @@ describe("Grok over ACP", () => {
   });
 
   it("leaves a failure after the prompt to the router", async () => {
-    expect(await run("mcp-late,limit-error").then((r) => r.text, (e: Error) => classifyFailure(e.message))).toBe("rate_limit");
+    expect(
+      await run("mcp-late,limit-error").then(
+        (r) => r.text,
+        (e: Error) => classifyFailure(e.message),
+      ),
+    ).toBe("rate_limit");
     expect(readFileSync(`${record}.start`, "utf8")).toContain(" agent --no-leader ");
   });
 });

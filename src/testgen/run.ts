@@ -57,7 +57,12 @@ async function runBuiltin(cwd: string, kind: Builtin, files: string[]): Promise<
   const dir = mkdtempSync(path.join(os.tmpdir(), "levi-test-"));
   try {
     const r = await boxed(program, args, { dir, cwd, timeoutMs: 5 * 60_000, readOnly: true, allowRead: packagesAbove(cwd), env: { TMPDIR: dir, NO_COLOR: "1" } });
-    return { exitCode: r.exitCode, timedOut: r.timedOut, output: clip(`${r.stdout}\n${r.stderr}`.trim(), 8_000), command: kind === "node" ? ["node", "--test", ...files] : ["python3", "-m", "unittest", ...files] };
+    return {
+      exitCode: r.exitCode,
+      timedOut: r.timedOut,
+      output: clip(`${r.stdout}\n${r.stderr}`.trim(), 8_000),
+      command: kind === "node" ? ["node", "--test", ...files] : ["python3", "-m", "unittest", ...files],
+    };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

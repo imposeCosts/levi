@@ -133,7 +133,14 @@ describe("run context", () => {
   });
 
   it("describes repository and stack", () => {
-    const root = repo({ "package.json": '{"engines":{"node":">=20"}}', ".nvmrc": "18", "go.mod": "go 1.22\n", "Cargo.toml": 'rust-version = "1.80"\n', "pyproject.toml": 'requires-python = ">=3.12"\n', ".python-version": "3.11\n" });
+    const root = repo({
+      "package.json": '{"engines":{"node":">=20"}}',
+      ".nvmrc": "18",
+      "go.mod": "go 1.22\n",
+      "Cargo.toml": 'rust-version = "1.80"\n',
+      "pyproject.toml": 'requires-python = ">=3.12"\n',
+      ".python-version": "3.11\n",
+    });
     expect(declaredRuntimes(root)).toEqual(["Node >=20", "Go 1.22", "Python >=3.12", "Rust 1.80"]);
     expect(declaredRuntimes(repo({ "package.json": "x", ".node-version": "20" }))).toEqual(["Node 20"]);
     levi(root, {}, { languages: ["Go"], frameworks: ["Gin"], packageManagers: ["npm"] });
@@ -166,7 +173,13 @@ describe("choosing agents", () => {
     const root = repo();
     const cfg = Config.parse({ agents: { light: ["codex", "ollama"] } });
     let mess = false;
-    const a = agents({ codex: () => { if (mess) write(root, { "x.js": "" }); throw new Error("429 rate limit"); }, ollama: () => "ok" });
+    const a = agents({
+      codex: () => {
+        if (mess) write(root, { "x.js": "" });
+        throw new Error("429 rate limit");
+      },
+      ollama: () => "ok",
+    });
     expect((await (await backendFor("verify", cfg)).run(task("verify", root, cfg))).text).toBe("ok");
     expect(io.err()).toMatch(/rate limit: 429 rate limit[\s\S]*falling back to .*Ollama/);
     expect(await (await backendFor("verify", cfg)).unavailable(cfg)).toBeNull();
@@ -176,7 +189,12 @@ describe("choosing agents", () => {
     mess = true;
     await expect(fixer.run(task("fix", root, deep))).rejects.toThrow("429");
     expect(a.ollama.calls).toHaveLength(2);
-    agents({ codex: () => { throw new Error("bug"); }, ollama: () => "ok" });
+    agents({
+      codex: () => {
+        throw new Error("bug");
+      },
+      ollama: () => "ok",
+    });
     await expect((await backendFor("fix", deep)).run(task("fix", root, deep))).rejects.toThrow("bug");
   });
 
@@ -211,9 +229,15 @@ describe("scanner output", () => {
     expect(parseSarif({ runs: [{}] }, root)).toEqual([]);
     const loc = (uri: string, startLine?: number, endLine?: number) => [{ physicalLocation: { artifactLocation: { uri }, region: { startLine, endLine } } }];
     const [a, b, c, d, e] = parseSarif(
-      run([{}, { ruleIndex: 0, locations: loc("a.js", 1, 2) }, { ruleId: "iac", locations: loc("missing.js", 1) }, { ruleId: "vuln" }, { ruleId: "x", locations: loc("a.js") }], [
-        { id: "R0", properties: { tags: ["HIGH", "CWE-89: x", "owasp-a03:2021"], cwe: "CWE-79" } }, { id: "iac", properties: { tags: ["IaC"], cwe: ["CWE-1"] } }, { id: "vuln", properties: { tags: ["vulnerability"] }, defaultConfiguration: { level: "note" } },
-      ], "My Tool"),
+      run(
+        [{}, { ruleIndex: 0, locations: loc("a.js", 1, 2) }, { ruleId: "iac", locations: loc("missing.js", 1) }, { ruleId: "vuln" }, { ruleId: "x", locations: loc("a.js") }],
+        [
+          { id: "R0", properties: { tags: ["HIGH", "CWE-89: x", "owasp-a03:2021"], cwe: "CWE-79" } },
+          { id: "iac", properties: { tags: ["IaC"], cwe: ["CWE-1"] } },
+          { id: "vuln", properties: { tags: ["vulnerability"] }, defaultConfiguration: { level: "note" } },
+        ],
+        "My Tool",
+      ),
       root,
     );
     expect(a).toMatchObject({ tool: "my-tool", ruleId: "unknown", title: "unknown", severity: "medium" });
@@ -226,10 +250,39 @@ describe("scanner output", () => {
 
   it("reads sparse osv-scanner output", () => {
     expect(parseOsvScannerJson({}, root)).toEqual([]);
-    const f = parseOsvScannerJson({ results: [{}, { packages: [{}, { package: { name: "a", version: "1" } }, { package: { name: "a", version: "1" }, groups: [{}, { ids: ["GO-1"] }], vulnerabilities: [
-      { id: "GO-1", affected: [{}, { package: { name: "other" }, ranges: [{ events: [{ fixed: "9" }] }] }, { ranges: [{ type: "GIT", events: [{ fixed: "abc" }] }, {}, { events: [{}, { fixed: "2" }] }] }] },
-    ] }, { package: { name: "m", version: "1" }, vulnerabilities: [{ id: "MAL-1" }] }] }] }, root);
-    expect(f.map((x) => [x.ruleId, x.severity, x.fixedVersions, x.category])).toEqual([["GO-1", "medium", ["2"], "vulnerable-dependency"], ["MAL-1", "critical", [], "malicious-package"]]);
+    const f = parseOsvScannerJson(
+      {
+        results: [
+          {},
+          {
+            packages: [
+              {},
+              { package: { name: "a", version: "1" } },
+              {
+                package: { name: "a", version: "1" },
+                groups: [{}, { ids: ["GO-1"] }],
+                vulnerabilities: [
+                  {
+                    id: "GO-1",
+                    affected: [
+                      {},
+                      { package: { name: "other" }, ranges: [{ events: [{ fixed: "9" }] }] },
+                      { ranges: [{ type: "GIT", events: [{ fixed: "abc" }] }, {}, { events: [{}, { fixed: "2" }] }] },
+                    ],
+                  },
+                ],
+              },
+              { package: { name: "m", version: "1" }, vulnerabilities: [{ id: "MAL-1" }] },
+            ],
+          },
+        ],
+      },
+      root,
+    );
+    expect(f.map((x) => [x.ruleId, x.severity, x.fixedVersions, x.category])).toEqual([
+      ["GO-1", "medium", ["2"], "vulnerable-dependency"],
+      ["MAL-1", "critical", [], "malicious-package"],
+    ]);
   });
 
   it("collapses one defect reported twice", () => {
@@ -248,7 +301,14 @@ describe("scanner output", () => {
   });
 
   it("maps to OWASP", () => {
-    expect([normalizeCwe("none"), normalizeTop10("x"), normalizeTop10("A03:2017"), normalizeTop10("A99:2021"), normalizeTop10("A99"), normalizeTop10("a05:2025")]).toEqual([null, null, null, null, null, "A05"]);
+    expect([normalizeCwe("none"), normalizeTop10("x"), normalizeTop10("A03:2017"), normalizeTop10("A99:2021"), normalizeTop10("A99"), normalizeTop10("a05:2025")]).toEqual([
+      null,
+      null,
+      null,
+      null,
+      null,
+      "A05",
+    ]);
     expect(mapOwasp(["zzz", "CWE-99999"], ["bogus"], "config")).toEqual({ owaspTop10: ["A02"], asvs: ["V13"] });
     expect([top10Label("A99"), asvsLabel("V99")]).toEqual(["A99:2025 ?", "V99 ?"]);
   });
@@ -263,7 +323,17 @@ describe("scanner output", () => {
     let uses = "no list";
     programs.set("cryptogrep", (a) => (a.includes("cbom") ? "{}" : uses));
     expect(await note(cfg(["a.js"]))).toContain("gave no JSON");
-    uses = JSON.stringify([{ uri: "a.js", text: "MD5", policies: [{ policy: "p", status: "violation" }, { policy: "p", status: "violation", rules: [{ id: "R" }] }] }, { uri: "a.js", text: "ok" }]);
+    uses = JSON.stringify([
+      {
+        uri: "a.js",
+        text: "MD5",
+        policies: [
+          { policy: "p", status: "violation" },
+          { policy: "p", status: "violation", rules: [{ id: "R" }] },
+        ],
+      },
+      { uri: "a.js", text: "ok" },
+    ]);
     expect((await runCryptogrep(root, cfg(["a.js"]), tmp())).findings.map((f) => [f.file, f.line])).toEqual([["a.js", 1]]);
   });
 });
@@ -293,11 +363,48 @@ describe("the findings ledger", () => {
   it("follows findings from scan to scan", async () => {
     const root = tmp();
     const e = (fp: string, o: Partial<LedgerEntry> = {}) => finding({ fingerprint: fp, ruleId: fp, ...o });
-    const ledger = { version: 1 as const, updatedAt: "", findings: [e("open"), e("fixed", { status: "fixed", baseline: true }), e("fp", { status: "false_positive" }), e("gone"), e("goneFp", { status: "false_positive" }), e("other", { tool: "x" }), e("accept"), e("absorbed")] };
-    const suppressions = { version: 1 as const, suppressions: [{ match: "rule:accept", reason: "ok", owner: "me" }, { match: "path:lib/**/?.js", reason: "vendored", owner: "me", expires: "2999-01-01" }, { match: "new", reason: "old", owner: "me", expires: "2001-01-01" }] };
-    const s = await mergeScan(ledger, [e("open", { absorbed: ["absorbed"] }), e("fixed"), e("fp"), e("accept"), e("new"), e("lib", { file: "lib/x/a.js" })], { cfg: Config.parse({}), project: null, suppressions, root, completeTools: ["opengrep"] });
+    const ledger = {
+      version: 1 as const,
+      updatedAt: "",
+      findings: [
+        e("open"),
+        e("fixed", { status: "fixed", baseline: true }),
+        e("fp", { status: "false_positive" }),
+        e("gone"),
+        e("goneFp", { status: "false_positive" }),
+        e("other", { tool: "x" }),
+        e("accept"),
+        e("absorbed"),
+      ],
+    };
+    const suppressions = {
+      version: 1 as const,
+      suppressions: [
+        { match: "rule:accept", reason: "ok", owner: "me" },
+        { match: "path:lib/**/?.js", reason: "vendored", owner: "me", expires: "2999-01-01" },
+        { match: "new", reason: "old", owner: "me", expires: "2001-01-01" },
+      ],
+    };
+    const s = await mergeScan(ledger, [e("open", { absorbed: ["absorbed"] }), e("fixed"), e("fp"), e("accept"), e("new"), e("lib", { file: "lib/x/a.js" })], {
+      cfg: Config.parse({}),
+      project: null,
+      suppressions,
+      root,
+      completeTools: ["opengrep"],
+    });
     expect(s).toEqual({ new: 1, reopened: 1, fixed: 1, stillOpen: 2, suppressed: 1 });
-    expect(Object.fromEntries(ledger.findings.map((f) => [f.fingerprint, f.status]))).toEqual({ open: "open", fixed: "reopened", fp: "false_positive", gone: "fixed", goneFp: "false_positive", other: "open", accept: "accepted", absorbed: "open", new: "open", lib: "accepted" });
+    expect(Object.fromEntries(ledger.findings.map((f) => [f.fingerprint, f.status]))).toEqual({
+      open: "open",
+      fixed: "reopened",
+      fp: "false_positive",
+      gone: "fixed",
+      goneFp: "false_positive",
+      other: "open",
+      accept: "accepted",
+      absorbed: "open",
+      new: "open",
+      lib: "accepted",
+    });
     expect(ledger.findings.at(-1)).toMatchObject({ note: "vendored (owner: me, until 2999-01-01)", dueAt: undefined });
     ledger.findings[0]!.baseline = true;
     expect(markBaseline(ledger)).toBe(4);
@@ -308,17 +415,47 @@ describe("the findings ledger", () => {
 describe("earlier reports", () => {
   it("guesses kinds, severities and states", () => {
     expect(["bugcrowd.csv", "pentest.pdf", "xbow.json", "soc2.md", "x.md"].map((s) => guessKind(s))).toEqual(["bug-bounty", "pentest", "agentic", "audit", "other"]);
-    expect(["Critical", "P2", "moderate", "S4", "informational", "9.1", "7", "4.5", "2", "0", ""].map((s) => reportSeverity(s))).toEqual(["critical", "high", "medium", "low", "info", "critical", "high", "medium", "low", "info", "medium"]);
+    expect(["Critical", "P2", "moderate", "S4", "informational", "9.1", "7", "4.5", "2", "0", ""].map((s) => reportSeverity(s))).toEqual([
+      "critical",
+      "high",
+      "medium",
+      "low",
+      "info",
+      "critical",
+      "high",
+      "medium",
+      "low",
+      "info",
+      "medium",
+    ]);
     expect(["Resolved", "won't fix", "triaged", undefined].map(normalizeStatus)).toEqual(["fixed", "accepted", "open", "unknown"]);
   });
 
   it("reads SARIF exports", async () => {
     const loc = (startLine?: number) => [{ physicalLocation: { artifactLocation: { uri: "a.js" }, region: { startLine } } }];
-    const doc = { runs: [{}, { tool: { driver: { name: "Xbow", rules: [{ id: "r", shortDescription: { text: "SQLi" }, properties: { tags: ["CWE-89"], "security-severity": "9.1" } }] } }, results: [{ ruleId: "r", locations: loc(3), suppressions: [{}] }, { message: { text: "first\nsecond" }, level: "error", locations: loc(), baselineState: "absent" }, { level: "note" }, { ruleId: "cwe-79" }] }] };
+    const doc = {
+      runs: [
+        {},
+        {
+          tool: { driver: { name: "Xbow", rules: [{ id: "r", shortDescription: { text: "SQLi" }, properties: { tags: ["CWE-89"], "security-severity": "9.1" } }] } },
+          results: [
+            { ruleId: "r", locations: loc(3), suppressions: [{}] },
+            { message: { text: "first\nsecond" }, level: "error", locations: loc(), baselineState: "absent" },
+            { level: "note" },
+            { ruleId: "cwe-79" },
+          ],
+        },
+      ],
+    };
     expect(parseSarifReport({}).findings).toEqual([]);
     const { tool, findings } = parseSarifReport(doc);
     expect(tool).toBe("Xbow");
-    expect(findings.map((f) => [f.title, f.severity, f.status, f.location, f.cwe[0], f.owaspTop10.length])).toEqual([["SQLi", "critical", "accepted", "a.js:3", "CWE-89", 1], ["first", "high", "fixed", "a.js", undefined, 0], ["finding", "low", "open", "", undefined, 0], ["cwe-79", "medium", "open", "", "CWE-79", 1]]);
+    expect(findings.map((f) => [f.title, f.severity, f.status, f.location, f.cwe[0], f.owaspTop10.length])).toEqual([
+      ["SQLi", "critical", "accepted", "a.js:3", "CWE-89", 1],
+      ["first", "high", "fixed", "a.js", undefined, 0],
+      ["finding", "low", "open", "", undefined, 0],
+      ["cwe-79", "medium", "open", "", "CWE-79", 1],
+    ]);
     const dir = tmp();
     write(dir, { "r.sarif": JSON.stringify(doc), "bad.json": "{", "other.json": "{}" });
     expect((await ingestReport(path.join(dir, "r.sarif"), { id: "R1" })).report).toMatchObject({ kind: "agentic", extraction: "parsed", vendor: "Xbow" });
@@ -330,7 +467,10 @@ describe("earlier reports", () => {
     expect(parseCsv("a\n")).toEqual([["a"]]);
     expect(parseCsvReport("title")).toBeNull();
     expect(parseCsvReport("a,b\n1,2")).toBeNull();
-    expect(parseCsvReport("id,title,cvss,weakness,url\n7,XSS,6.1,CWE-79,/x\n9,\n,B")).toMatchObject([{ id: "7", severity: "medium", cwe: ["CWE-79"], location: "/x", summary: "CWE-79" }, { id: "F3", title: "B" }]);
+    expect(parseCsvReport("id,title,cvss,weakness,url\n7,XSS,6.1,CWE-79,/x\n9,\n,B")).toMatchObject([
+      { id: "7", severity: "medium", cwe: ["CWE-79"], location: "/x", summary: "CWE-79" },
+      { id: "F3", title: "B" },
+    ]);
     const dir = tmp();
     write(dir, { "x.csv": "a,b\n1,2" });
     expect((await ingestReport(path.join(dir, "x.csv"), { id: "R1" })).report.extraction).toBe("none");
@@ -364,7 +504,8 @@ describe("earlier reports", () => {
 
   it("digests findings for prompts", () => {
     const f = { id: "1", title: "t", severity: "high" as const, status: "open" as const, location: "/x", cwe: ["CWE-1"], owaspTop10: [], summary: "s", recommendation: "" };
-    const report = (o: object, n = 1) => ({ id: "R1", kind: "pentest", vendor: "", date: "", title: "", source: "", extraction: "none", addedAt: "", facts: [], findings: Array(n).fill(f), ...o }) as PriorReport;
+    const report = (o: object, n = 1) =>
+      ({ id: "R1", kind: "pentest", vendor: "", date: "", title: "", source: "", extraction: "none", addedAt: "", facts: [], findings: Array(n).fill(f), ...o }) as PriorReport;
     const d = priorFindingsDigest([report({ vendor: "Acme", date: "2025" }, 3), report({ findings: [{ ...f, location: "", cwe: [], summary: "" }] })], 2);
     expect(d).toMatch(/^- \[R1 pentest Acme 2025\] 1 HIGH open: t @ \/x.*CWE-1/);
     expect(d).toContain("- ... 2 more");
@@ -373,18 +514,50 @@ describe("earlier reports", () => {
 });
 
 const TM = ThreatModel.parse({
-  system: "s", context: "c",
+  system: "s",
+  context: "c",
   assets: [{ name: "DB", description: "a|b", sensitivity: "high" }],
-  entryPoints: [{ name: "API", description: "", trustBoundary: "", reachableAssets: ["db", "nothing"] }, { name: "Admin", description: "x", trustBoundary: "vpn" }],
-  threats: [["T1", "low", "rare", "V8"], ["T2", "high", "rare", "V1"], ["T3", "high", "likely", "V99"]].map(([id, impact, likelihood, v]) => ({ id, threat: `threat ${id}`, stride: ["tampering"], actor: "insider", impact, likelihood, status: "unmitigated", asvs: [v], owaspTop10: ["A05", "A01"] })),
-  deprioritized: [{ threat: "x", reason: "y" }], openQuestions: ["who?"],
+  entryPoints: [
+    { name: "API", description: "", trustBoundary: "", reachableAssets: ["db", "nothing"] },
+    { name: "Admin", description: "x", trustBoundary: "vpn" },
+  ],
+  threats: [
+    ["T1", "low", "rare", "V8"],
+    ["T2", "high", "rare", "V1"],
+    ["T3", "high", "likely", "V99"],
+  ].map(([id, impact, likelihood, v]) => ({ id, threat: `threat ${id}`, stride: ["tampering"], actor: "insider", impact, likelihood, status: "unmitigated", asvs: [v], owaspTop10: ["A05", "A01"] })),
+  deprioritized: [{ threat: "x", reason: "y" }],
+  openQuestions: ["who?"],
   mitigations: [{ mitigation: "encode", threatIds: ["T1", "T2"], closesClass: "yes", effort: "S" }],
   provenance: { mode: "bootstrap", date: "2026-01-01" },
 });
 
 describe("the threat model as Markdown", () => {
-  const report = (o = {}) => ({ id: "R1", kind: "pentest", vendor: "A|B", date: "", title: "", source: "", extraction: "none", addedAt: "", facts: [], findings: [{ id: "1", title: "XSS", severity: "high", status: "open", location: "", cwe: [], owaspTop10: [], summary: "", recommendation: "" }, { id: "2", title: "x", severity: "low", status: "fixed", location: "/", cwe: [], owaspTop10: [], summary: "", recommendation: "" }], ...o }) as PriorReport;
-  const facts = (ci?: object) => ProjectFacts.parse({ name: "n", detectedAt: "", profileBy: "agent", exposureEvidence: ["e"], ...(ci ? { ciSecurity: { checkedAt: "", providers: [], tooling: {}, gaps: [], findings: 0, ...ci } } : {}) });
+  const report = (o = {}) =>
+    ({
+      id: "R1",
+      kind: "pentest",
+      vendor: "A|B",
+      date: "",
+      title: "",
+      source: "",
+      extraction: "none",
+      addedAt: "",
+      facts: [],
+      findings: [
+        { id: "1", title: "XSS", severity: "high", status: "open", location: "", cwe: [], owaspTop10: [], summary: "", recommendation: "" },
+        { id: "2", title: "x", severity: "low", status: "fixed", location: "/", cwe: [], owaspTop10: [], summary: "", recommendation: "" },
+      ],
+      ...o,
+    }) as PriorReport;
+  const facts = (ci?: object) =>
+    ProjectFacts.parse({
+      name: "n",
+      detectedAt: "",
+      profileBy: "agent",
+      exposureEvidence: ["e"],
+      ...(ci ? { ciSecurity: { checkedAt: "", providers: [], tooling: {}, gaps: [], findings: 0, ...ci } } : {}),
+    });
 
   it("orders threats and shows what was tested", () => {
     const md = renderThreatModel(TM, facts({ providers: ["gha"], tooling: { sast: ["semgrep"] }, gaps: ["dast"], findings: 2 }), { reports: [report()], detailed: true });
@@ -453,9 +626,36 @@ describe("the context pack", () => {
 });
 
 describe("plans", () => {
-  const dep = (final: string, o: object = {}) => ({ candidate: { ecosystem: "npm", name: final, version: "2", reason: "outdated" }, final, gate: { verdict: final, reasons: final === "hold" ? ["too new"] : [], signals: [] }, evidence: {}, ...o }) as never;
-  const input = (o: Partial<PlanInput> = {}): PlanInput => ({ project: ProjectFacts.parse({ name: "n", detectedAt: "" }), threatModel: null, findings: [], deps: [], removals: [], ci: { providers: [], files: [], tooling: [], gaps: [], findings: [] }, priorReports: [], scan: { ran: [], skipped: [] }, ...o }) as PlanInput;
-  const prior = { id: "R1", kind: "pentest", facts: [], findings: [{ id: "1", title: "a", severity: "high", status: "open", location: "/x" }, { id: "2", title: "b", severity: "low", status: "fixed", location: "" }, { id: "3", title: "c", severity: "low", status: "unknown", location: "" }] } as never;
+  const dep = (final: string, o: object = {}) =>
+    ({
+      candidate: { ecosystem: "npm", name: final, version: "2", reason: "outdated" },
+      final,
+      gate: { verdict: final, reasons: final === "hold" ? ["too new"] : [], signals: [] },
+      evidence: {},
+      ...o,
+    }) as never;
+  const input = (o: Partial<PlanInput> = {}): PlanInput =>
+    ({
+      project: ProjectFacts.parse({ name: "n", detectedAt: "" }),
+      threatModel: null,
+      findings: [],
+      deps: [],
+      removals: [],
+      ci: { providers: [], files: [], tooling: [], gaps: [], findings: [] },
+      priorReports: [],
+      scan: { ran: [], skipped: [] },
+      ...o,
+    }) as PlanInput;
+  const prior = {
+    id: "R1",
+    kind: "pentest",
+    facts: [],
+    findings: [
+      { id: "1", title: "a", severity: "high", status: "open", location: "/x" },
+      { id: "2", title: "b", severity: "low", status: "fixed", location: "" },
+      { id: "3", title: "c", severity: "low", status: "unknown", location: "" },
+    ],
+  } as never;
   const full = input({
     findings: [
       finding({ fingerprint: "gitleaks:0123456789abcdef01", tool: "gitleaks", ruleId: "key", title: "Secret", line: undefined }),
@@ -470,18 +670,53 @@ describe("plans", () => {
     priorReports: [prior],
     scan: { ran: ["opengrep"], skipped: ["trivy"] },
   });
-  const agentPlan = (items: object[], notInPlan: object[] = []) => ({ summary: "sum", items: items.map((i) => ({ title: "t", priority: "next", kind: "code-fix", refs: [], threats: [], why: "", approach: "", effort: "S", risk: "", manualSteps: [], ...i })), notInPlan, openQuestions: ["q?"] }) as never;
+  const agentPlan = (items: object[], notInPlan: object[] = []) =>
+    ({
+      summary: "sum",
+      items: items.map((i) => ({ title: "t", priority: "next", kind: "code-fix", refs: [], threats: [], why: "", approach: "", effort: "S", risk: "", manualSteps: [], ...i })),
+      notInPlan,
+      openQuestions: ["q?"],
+    }) as never;
   const meta = { backend: "codex", project: "n", allFingerprints: full.findings.map((f) => f.fingerprint) };
 
   it("describes everything to the agent", () => {
     const text = planPrompt(full, buildContext(full, 1), "TM");
-    for (const s of ["CI/CD: gha; tooling: sast:semgrep", "skipped: trivy", "F1 HIGH [gitleaks key] Secret @ src/db.js:?", "true_positive (real)", "a@undefined", "repository settings on GitHub", "gate: too new", "reviewer: ok", "M1 CRITICAL remove npm:evil@? ", "R1/1 HIGH pentest: a @ /x", "G1 LOW"]) expect(text).toContain(s);
+    for (const s of [
+      "CI/CD: gha; tooling: sast:semgrep",
+      "skipped: trivy",
+      "F1 HIGH [gitleaks key] Secret @ src/db.js:?",
+      "true_positive (real)",
+      "a@undefined",
+      "repository settings on GitHub",
+      "gate: too new",
+      "reviewer: ok",
+      "M1 CRITICAL remove npm:evil@? ",
+      "R1/1 HIGH pentest: a @ /x",
+      "G1 LOW",
+    ])
+      expect(text).toContain(s);
     expect(text).not.toContain("R1/2");
     expect(planPrompt(input(), buildContext(input(), 0), "")).toMatch(/no pipelines found[\s\S]*Scanners that ran: none\n/);
   });
 
   it("turns the agent's plan into commands", () => {
-    const p = finalizePlan(agentPlan([{ refs: ["f1", "F2", "F2", "F99"], threats: ["T1", "x"], risk: "a lot", why: "w", approach: "a", manualSteps: ["look"] }, { refs: ["F3", "F4"], kind: "upgrade" }, { refs: ["D1", "D2", "D3", "M1"], kind: "dependency" }, { refs: [] }, { refs: [], kind: "design" }], [{ refs: ["F5"], reason: "fine | ok" }, { refs: ["nope"], reason: "" }]), buildContext(full, 0), meta);
+    const p = finalizePlan(
+      agentPlan(
+        [
+          { refs: ["f1", "F2", "F2", "F99"], threats: ["T1", "x"], risk: "a lot", why: "w", approach: "a", manualSteps: ["look"] },
+          { refs: ["F3", "F4"], kind: "upgrade" },
+          { refs: ["D1", "D2", "D3", "M1"], kind: "dependency" },
+          { refs: [] },
+          { refs: [], kind: "design" },
+        ],
+        [
+          { refs: ["F5"], reason: "fine | ok" },
+          { refs: ["nope"], reason: "" },
+        ],
+      ),
+      buildContext(full, 0),
+      meta,
+    );
     const by = (r: string) => p.items.find((i) => i.refs.includes(r))!;
     expect(by("F1").commands).toEqual(["levi fix gitleaks:0123456789abcdef01 gitleaks:0123456789abcdef02"]);
     expect(by("F1").manualSteps[0]).toContain("Rotate or revoke");
@@ -489,9 +724,23 @@ describe("plans", () => {
     expect(by("D2").commands).toEqual(["levi deps --test"]);
     expect(by("D2").manualSteps.join("\n")).toMatch(/the gate said hold \(too new\)[\s\S]*see the deps report[\s\S]*Remove evil@\?/);
     expect(p.droppedRefs).toEqual(["nope", "F99"]);
-    expect(p.items.filter((i) => i.autoAdded).map((i) => [i.title, i.priority])).toEqual([["Earlier report findings not yet covered", "now"], ["CI/CD coverage gaps", "later"]]);
+    expect(p.items.filter((i) => i.autoAdded).map((i) => [i.title, i.priority])).toEqual([
+      ["Earlier report findings not yet covered", "now"],
+      ["CI/CD coverage gaps", "later"],
+    ]);
     const md = renderPlan(p);
-    for (const s of ["**Could break:** a lot", "threats T1", "added by levi", "(verifier: true positive)", "(not verified)", "fine \\| ok", "unknown reference(s), ignored: nope, F99", "- q?", "levi deps --test\n```\n\nOr run"]) expect(md).toContain(s);
+    for (const s of [
+      "**Could break:** a lot",
+      "threats T1",
+      "added by levi",
+      "(verifier: true positive)",
+      "(not verified)",
+      "fine \\| ok",
+      "unknown reference(s), ignored: nope, F99",
+      "- q?",
+      "levi deps --test\n```\n\nOr run",
+    ])
+      expect(md).toContain(s);
   });
 
   it("renders an empty plan, and one of design work only", () => {
@@ -527,7 +776,11 @@ describe("regression tests an agent writes", () => {
   });
 
   it("are thrown away when the agent breaks the rules", async () => {
-    expect(await run(() => { throw new Error("limit"); })).toBe("unverified: test writer failed: limit");
+    expect(
+      await run(() => {
+        throw new Error("limit");
+      }),
+    ).toBe("unverified: test writer failed: limit");
     expect(await run((r) => (write(r, { "src/db.js": "changed" }), ""))).toBe("unverified: test writer modified the patch");
     expect(await run(() => "")).toBe("unverified: no test file written");
     expect(await run((r) => (write(r, { "src/new.js": "" }), add(r)))).toBe("unverified: test writer touched non-test files: src/new.js");
@@ -559,7 +812,12 @@ describe("project state", () => {
     expect(io.err()).toContain("git mv .seccli .levi");
     expect(() => state.project()).toThrow("run `levi init` first");
     expect(state.repoConfigRaw()).toEqual({});
-    write(root, { ".levi/.gitignore": ".work/", ".levi/config.yaml": "", ".levi/project.yaml": "name: 5\n", ".levi/suppressions.yaml": "suppressions: [{match: x, reason: r, owner: o, expires: someday}]\n" });
+    write(root, {
+      ".levi/.gitignore": ".work/",
+      ".levi/config.yaml": "",
+      ".levi/project.yaml": "name: 5\n",
+      ".levi/suppressions.yaml": "suppressions: [{match: x, reason: r, owner: o, expires: someday}]\n",
+    });
     state.ensure();
     expect(readFileSync(path.join(root, ".levi/.gitignore"), "utf8")).toBe(".work/\nprivate/\n");
     expect(state.repoConfigRaw()).toEqual({});

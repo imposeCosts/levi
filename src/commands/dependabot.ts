@@ -53,7 +53,9 @@ export async function originRepo(root: string): Promise<string | null> {
 
 const severities = (w: RepoWork) => SEVERITY_ORDER.map((s) => [s, w.alerts.filter((a) => a.severity === s).length] as const).filter(([, n]) => n);
 const summary = (w: RepoWork) => {
-  const alerts = severities(w).map(([s, n]) => `${n} ${s}`).join(", ");
+  const alerts = severities(w)
+    .map(([s, n]) => `${n} ${s}`)
+    .join(", ");
   const failing = w.prs.filter((p) => p.checks === "fail").length;
   return `${alerts ? `alerts: ${alerts}` : w.unread.some((u) => u.startsWith("alerts:")) ? "alerts not read" : w.skip && !w.branch ? "not read" : "no alerts"} · ${w.prs.length} Dependabot PR(s)${failing ? `, checks fail on ${failing}` : ""}`;
 };
@@ -102,7 +104,11 @@ async function prepare(root: string, w: RepoWork, own: string | null): Promise<T
   return { work: w, state, base: at.base, cloned: !mine, cfg: state.config() };
 }
 
-const esc = (s: string) => s.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ").replace(/[<>]/g, (c) => (c === "<" ? "&lt;" : "&gt;"));
+const esc = (s: string) =>
+  s
+    .replace(/\|/g, "\\|")
+    .replace(/\s*\n\s*/g, " ")
+    .replace(/[<>]/g, (c) => (c === "<" ? "&lt;" : "&gt;"));
 const WORD: Record<Item["outcome"], string> = { done: "updated", adapted: "updated, code adapted by an agent", held: "held by the gate", blocked: "blocked by the gate", "left-out": "left out" };
 const onBranch = (i: Item) => i.outcome === "done" || i.outcome === "adapted";
 const testLine = (r: RepoResult) => `${r.tests === "pass" ? "pass" : r.tests === "fail" ? "**fail**" : "**not run**"}${r.testNote ? ` (${esc(r.testNote)})` : ""}`;
@@ -118,25 +124,37 @@ export function repoReport(r: RepoResult): string {
     out.push("", "| package | from → to | severity | result | why |", "|---|---|---|---|---|");
     for (const i of r.items) {
       const c = (i.decision ?? i.update).candidate;
-      out.push(`| \`${c.ecosystem}:${c.name}\`${c.dir && c.dir !== "." ? ` in \`${esc(c.dir)}\`` : ""} | ${c.from ?? "?"} → ${c.version} | ${i.update.severity ?? "—"} | ${WORD[i.outcome]} | ${esc(i.detail).slice(0, 400) || i.update.alerts.map((a) => a.id).join(", ") || "—"} |`);
+      out.push(
+        `| \`${c.ecosystem}:${c.name}\`${c.dir && c.dir !== "." ? ` in \`${esc(c.dir)}\`` : ""} | ${c.from ?? "?"} → ${c.version} | ${i.update.severity ?? "—"} | ${WORD[i.outcome]} | ${esc(i.detail).slice(0, 400) || i.update.alerts.map((a) => a.id).join(", ") || "—"} |`,
+      );
     }
   }
   if (r.manual.length) out.push("", "For you to do:", "", ...r.manual.map((m) => `- ${esc(m)}`));
   if (!out.length) out.push("- Nothing left to update: the code is ahead of the alerts and pull requests.");
   // Messages of tools name paths on this computer; this text may become public.
-  return out.join("\n").replaceAll(r.root || "\0", ".").replaceAll(os.homedir(), "~");
+  return out
+    .join("\n")
+    .replaceAll(r.root || "\0", ".")
+    .replaceAll(os.homedir(), "~");
 }
 
 function printResult(r: RepoResult): void {
   const mark = r.error ? red("✗") : r.branch && r.tests === "pass" ? green("✓") : yellow("!");
   log.info(`${mark} ${bold(r.repo)}  ${r.branch ? `${r.branch} · tests ${r.tests}${r.testNote ? ` (${r.testNote})` : ""}` : (r.error ?? "no branch")}`);
-  for (const i of r.items) log.info(`    ${(onBranch(i) ? green : yellow)(WORD[i.outcome])}: ${i.update.candidate.name} ${i.update.candidate.from ?? "?"} → ${(i.decision ?? i.update).candidate.version}${i.detail ? dim(`  ${i.detail.slice(0, 200)}`) : ""}`);
+  for (const i of r.items)
+    log.info(
+      `    ${(onBranch(i) ? green : yellow)(WORD[i.outcome])}: ${i.update.candidate.name} ${i.update.candidate.from ?? "?"} → ${(i.decision ?? i.update).candidate.version}${i.detail ? dim(`  ${i.detail.slice(0, 200)}`) : ""}`,
+    );
   for (const m of r.manual) log.info(`    ${yellow("for you:")} ${m}`);
 }
 
 export async function dependabot(root: string, o: DependabotOptions): Promise<number> {
   if (o.agents !== undefined && !(Number.isInteger(o.agents) && o.agents >= 1 && o.agents <= MAX_AGENTS)) throw new Error(`--agents must be a number from 1 to ${MAX_AGENTS}`);
-  for (const [name, v] of [["--budget", o.budget], ["--max-minutes", o.maxMinutes]] as const) if (v !== undefined && !(v > 0)) throw new Error(`${name} must be a number above 0`);
+  for (const [name, v] of [
+    ["--budget", o.budget],
+    ["--max-minutes", o.maxMinutes],
+  ] as const)
+    if (v !== undefined && !(v > 0)) throw new Error(`${name} must be a number above 0`);
   if (!(await which("gh"))) throw new Error("gh is not installed: levi reads alerts and pull requests with your gh login (https://cli.github.com)");
   hardenGit();
 
@@ -210,12 +228,25 @@ export async function dependabot(root: string, o: DependabotOptions): Promise<nu
   let agents = o.agents ?? DEFAULT_AGENTS;
   if (targets.length && tty) {
     if (o.agent !== false) {
-      const names = o.backend ? [o.backend] : [...new Set((await Promise.all((["upgrade", "review", "deps"] as const).map((r) => candidates(r, targets[0]!.cfg)))).map((l) => l[0]).filter((n) => !!n))];
-      if (names.length) log.info(`Agents judge unclear updates and repair code that an update breaks. They cost money or use up your plan. Code goes to: ${[...new Set(names.map((n) => agentTarget(n!, targets[0]!.cfg).where))].join(", ")}.`);
+      const names = o.backend
+        ? [o.backend]
+        : [...new Set((await Promise.all((["upgrade", "review", "deps"] as const).map((r) => candidates(r, targets[0]!.cfg)))).map((l) => l[0]).filter((n) => !!n))];
+      if (names.length)
+        log.info(
+          `Agents judge unclear updates and repair code that an update breaks. They cost money or use up your plan. Code goes to: ${[...new Set(names.map((n) => agentTarget(n!, targets[0]!.cfg).where))].join(", ")}.`,
+        );
       else log.warn("no agent is available: unclear updates are held, and updates that break the tests are left out (see `levi doctor`)");
-      if (o.agents === undefined && names.length) agents = await select({ message: "How many agents may work at the same time?", default: DEFAULT_AGENTS, choices: Array.from({ length: MAX_AGENTS }, (_, i) => ({ name: String(i + 1), value: i + 1 })) });
+      if (o.agents === undefined && names.length)
+        agents = await select({
+          message: "How many agents may work at the same time?",
+          default: DEFAULT_AGENTS,
+          choices: Array.from({ length: MAX_AGENTS }, (_, i) => ({ name: String(i + 1), value: i + 1 })),
+        });
     }
-    const go = await confirm({ message: `Start on ${targets.length === 1 ? targets[0]!.work.repo : `${targets.length} repositories`}? levi works on new branches and pushes nothing without asking.`, default: true });
+    const go = await confirm({
+      message: `Start on ${targets.length === 1 ? targets[0]!.work.repo : `${targets.length} repositories`}? levi works on new branches and pushes nothing without asking.`,
+      default: true,
+    });
     if (!go) return end("Nothing was changed.");
   }
 
@@ -242,7 +273,17 @@ export async function dependabot(root: string, o: DependabotOptions): Promise<nu
 
   // 4. What came of it. A run over other repositories is reported outside the current project.
   const home = ownRepoOnly(o, root) ? new ProjectState(root) : new ProjectState(fleetHome());
-  const report = () => home.writeReport(`dependabot-${stamp}.md`, [`# levi dependabot`, "", `_Generated ${new Date().toISOString()}_`, "", ...results.flatMap((r) => [`## ${r.repo}`, "", repoReport(r), ...(links.get(r.repo) ? [`- Draft PR: ${links.get(r.repo)}`] : []), ""])].join("\n"));
+  const report = () =>
+    home.writeReport(
+      `dependabot-${stamp}.md`,
+      [
+        `# levi dependabot`,
+        "",
+        `_Generated ${new Date().toISOString()}_`,
+        "",
+        ...results.flatMap((r) => [`## ${r.repo}`, "", repoReport(r), ...(links.get(r.repo) ? [`- Draft PR: ${links.get(r.repo)}`] : []), ""]),
+      ].join("\n"),
+    );
   const links = new Map<string, string>();
   const file = report(); // before the question, so that Ctrl-C does not lose it
   log.info("");
@@ -254,7 +295,10 @@ export async function dependabot(root: string, o: DependabotOptions): Promise<nu
   const ready = results.filter((r) => r.branch);
   let push = o.pr ? ready.filter((r) => r.tests === "pass") : [];
   if (o.pr === undefined && tty && ready.length) {
-    const picked = await checkbox({ message: "Push which branches and open draft pull requests?", choices: ready.map((r) => ({ name: `${r.repo}  ${r.commits} commit(s), tests ${r.tests}`, value: r.repo, checked: false })) });
+    const picked = await checkbox({
+      message: "Push which branches and open draft pull requests?",
+      choices: ready.map((r) => ({ name: `${r.repo}  ${r.commits} commit(s), tests ${r.tests}`, value: r.repo, checked: false })),
+    });
     push = ready.filter((r) => picked.includes(r.repo));
   }
   let unpushed = 0;

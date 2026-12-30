@@ -102,7 +102,8 @@ describe("SAST", () => {
   it("keeps the findings of the packs that worked", async () => {
     programs.set("semgrep", (a) => {
       if (a.includes("a.yaml")) return sarif([{ ruleId: "sqli" }]);
-      if (a.includes("b.yaml")) return { exitCode: 7, stdout: sarif([], { invocations: [{ executionSuccessful: false, toolExecutionNotifications: [{ level: "error", message: { text: "invalid rule" } }] }] }) };
+      if (a.includes("b.yaml"))
+        return { exitCode: 7, stdout: sarif([], { invocations: [{ executionSuccessful: false, toolExecutionNotifications: [{ level: "error", message: { text: "invalid rule" } }] }] }) };
       if (a.includes("c.yaml")) return { exitCode: 2, stdout: "{oops", stderr: "one\ntwo" };
       return { exitCode: 2, stdout: sarif([]), stderr: "config missing" };
     });
@@ -150,7 +151,12 @@ describe("osv-scanner", () => {
   });
 
   it("leaves out the inventory that levi wrote itself", async () => {
-    osv("2.0.0", () => osvJson([{ name: "old", version: "1.0.0", lock: ".levi/sbom.cdx.json" }, { name: "now", version: "1.0.0", lock: "package-lock.json" }]));
+    osv("2.0.0", () =>
+      osvJson([
+        { name: "old", version: "1.0.0", lock: ".levi/sbom.cdx.json" },
+        { name: "now", version: "1.0.0", lock: "package-lock.json" },
+      ]),
+    );
     expect((await rescanDependencies(root)).map((f) => f.file)).toEqual(["package-lock.json"]);
   });
 
@@ -174,8 +180,18 @@ describe("CI and agent configuration", () => {
   const workflow = "on: push\npermissions: {}\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: actions/checkout@v4\n      - uses: other/thing@v1\n";
 
   it("uses zizmor's findings, except what GitHub's lock file pins", async () => {
-    write(root, { ".github/workflows/ci.yml": workflow, ".github/workflows/actions.lock": `workflows: {.github/workflows/ci.yml: ["actions/checkout@v4"]}\ndependencies: {"actions/checkout@v4": {commit: ${"a".repeat(40)}}}\n` });
-    programs.set("zizmor", () => sarif([{ ruleId: "zizmor/unpinned-uses", file: ".github/workflows/ci.yml", line: 7 }, { ruleId: "zizmor/unpinned-uses", file: ".github/workflows/ci.yml", line: 8 }, { ruleId: "zizmor/unpinned-uses", file: ".github/workflows/ci.yml", line: 99, snippet: "gone" }, { ruleId: "zizmor/template-injection", file: ".github/workflows/ci.yml", line: 5 }]));
+    write(root, {
+      ".github/workflows/ci.yml": workflow,
+      ".github/workflows/actions.lock": `workflows: {.github/workflows/ci.yml: ["actions/checkout@v4"]}\ndependencies: {"actions/checkout@v4": {commit: ${"a".repeat(40)}}}\n`,
+    });
+    programs.set("zizmor", () =>
+      sarif([
+        { ruleId: "zizmor/unpinned-uses", file: ".github/workflows/ci.yml", line: 7 },
+        { ruleId: "zizmor/unpinned-uses", file: ".github/workflows/ci.yml", line: 8 },
+        { ruleId: "zizmor/unpinned-uses", file: ".github/workflows/ci.yml", line: 99, snippet: "gone" },
+        { ruleId: "zizmor/template-injection", file: ".github/workflows/ci.yml", line: 5 },
+      ]),
+    );
     const r = await scanRepo(root, cfgWith({ ci: true }), work);
     expect(r.completeTools).toEqual(["levi-ci", "zizmor"]);
     const z = r.findings.filter((f) => f.tool === "zizmor");
@@ -211,9 +227,17 @@ describe("re-scanning files after a fix", () => {
     expect(await rescanFiles(root, cfg, work, ["gone.js"])).toEqual({ findings: [], failed: [] });
     programs.set("opengrep", () => ({ exitCode: 2, stderr: "bad" }));
     const r = await rescanFiles(root, cfg, work, ["src/db.js"]);
-    expect(r.failed).toEqual([{ tool: "opengrep", reason: "builtin: no SARIF (exit 2): bad", configs: ["builtin"] }, { tool: "gitleaks", reason: "gitleaks not on PATH" }]);
+    expect(r.failed).toEqual([
+      { tool: "opengrep", reason: "builtin: no SARIF (exit 2): bad", configs: ["builtin"] },
+      { tool: "gitleaks", reason: "gitleaks not on PATH" },
+    ]);
     programs.set("opengrep", () => sarif([{ ruleId: "sqli" }]));
-    const again = await rescanFiles(root, Config.parse({ scanners: { rules: ["builtin"], secrets: false, ci: false, agentTooling: false, appChecks: false, modelFiles: false, respectGitignore: false } }), work, ["src/db.js"]);
+    const again = await rescanFiles(
+      root,
+      Config.parse({ scanners: { rules: ["builtin"], secrets: false, ci: false, agentTooling: false, appChecks: false, modelFiles: false, respectGitignore: false } }),
+      work,
+      ["src/db.js"],
+    );
     expect(again.failed).toEqual([]);
     expect(again.findings).toHaveLength(1);
   });

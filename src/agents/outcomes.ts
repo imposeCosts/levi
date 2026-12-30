@@ -35,8 +35,17 @@ export type Outcome = z.infer<typeof Outcome>;
 export type Told = Pick<Outcome, "role" | "attempt" | "result" | "check"> & { run?: AgentResult };
 
 const LANGUAGES: Array<[RegExp, string]> = [
-  [/\.[cm]?tsx?$/i, "TypeScript"], [/\.[cm]?jsx?$/i, "JavaScript"], [/\.py$/i, "Python"], [/\.go$/i, "Go"], [/\.(java|kt)$/i, "Java/Kotlin"],
-  [/\.rs$/i, "Rust"], [/\.rb$/i, "Ruby"], [/\.php$/i, "PHP"], [/\.cs$/i, "C#"], [/\.(c|cc|cpp|h|hpp)$/i, "C/C++"], [/\.(ya?ml|json|toml|tf|hcl)$/i, "configuration"],
+  [/\.[cm]?tsx?$/i, "TypeScript"],
+  [/\.[cm]?jsx?$/i, "JavaScript"],
+  [/\.py$/i, "Python"],
+  [/\.go$/i, "Go"],
+  [/\.(java|kt)$/i, "Java/Kotlin"],
+  [/\.rs$/i, "Rust"],
+  [/\.rb$/i, "Ruby"],
+  [/\.php$/i, "PHP"],
+  [/\.cs$/i, "C#"],
+  [/\.(c|cc|cpp|h|hpp)$/i, "C/C++"],
+  [/\.(ya?ml|json|toml|tf|hcl)$/i, "configuration"],
 ];
 const languageOf = (file = "") => LANGUAGES.find(([re]) => re.test(file))?.[1] ?? "other";
 
@@ -82,14 +91,16 @@ export function recordOutcome(state: ProjectState, f: LedgerEntry, level: Outcom
 export function readOutcomes(state: ProjectState): Outcome[] {
   const file = state.p("private", FILE);
   if (!existsSync(file) || !lstatSync(file).isFile()) return [];
-  return readFileSync(file, "utf8").split("\n").flatMap((l) => {
-    try {
-      const o = Outcome.safeParse(JSON.parse(l));
-      return o.success ? [o.data] : [];
-    } catch {
-      return [];
-    }
-  });
+  return readFileSync(file, "utf8")
+    .split("\n")
+    .flatMap((l) => {
+      try {
+        const o = Outcome.safeParse(JSON.parse(l));
+        return o.success ? [o.data] : [];
+      } catch {
+        return [];
+      }
+    });
 }
 
 function groupBy<T>(list: T[], key: (t: T) => string): Map<string, T[]> {
@@ -111,17 +122,29 @@ export interface ModelScore {
 }
 
 export function scores(all: Outcome[]): ModelScore[] {
-  const groups = groupBy(all.filter((o) => o.backend), (o) => JSON.stringify([o.role, o.level, `${o.backend}${o.model ? ` ${o.model}` : " (its default model)"}`]));
-  return [...groups].map(([key, list]) => {
-    const [role, level, model] = JSON.parse(key) as [Outcome["role"], Outcome["level"], string];
-    const checks = [...groupBy(list.filter((o) => o.check), (o) => o.check!)].sort((a, b) => b[1].length - a[1].length);
-    const costs = list.flatMap((o) => o.cost ?? []);
-    return {
-      role, level, model,
-      tries: list.length,
-      accepted: list.filter((o) => o.result === "accepted").length,
-      stoppedBy: checks[0]?.[0],
-      cost: costs.length ? costs.reduce((a, b) => a + b, 0) / costs.length : undefined,
-    };
-  }).sort((a, b) => `${a.role}${a.level}`.localeCompare(`${b.role}${b.level}`) || b.tries - a.tries);
+  const groups = groupBy(
+    all.filter((o) => o.backend),
+    (o) => JSON.stringify([o.role, o.level, `${o.backend}${o.model ? ` ${o.model}` : " (its default model)"}`]),
+  );
+  return [...groups]
+    .map(([key, list]) => {
+      const [role, level, model] = JSON.parse(key) as [Outcome["role"], Outcome["level"], string];
+      const checks = [
+        ...groupBy(
+          list.filter((o) => o.check),
+          (o) => o.check!,
+        ),
+      ].sort((a, b) => b[1].length - a[1].length);
+      const costs = list.flatMap((o) => o.cost ?? []);
+      return {
+        role,
+        level,
+        model,
+        tries: list.length,
+        accepted: list.filter((o) => o.result === "accepted").length,
+        stoppedBy: checks[0]?.[0],
+        cost: costs.length ? costs.reduce((a, b) => a + b, 0) / costs.length : undefined,
+      };
+    })
+    .sort((a, b) => `${a.role}${a.level}`.localeCompare(`${b.role}${b.level}`) || b.tries - a.tries);
 }

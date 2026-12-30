@@ -14,18 +14,7 @@ import { fromPurl } from "../deps/ecosystems.js";
 import type { Candidate } from "../deps/evidence.js";
 import { detectUsages, fetchCycles, supportedTarget, type Usage } from "../detect/eol.js";
 import { upgradeScopeViolations } from "../fix/scope.js";
-import {
-  changedFiles,
-  commitAll,
-  commitCount,
-  createWorktree,
-  discardChanges,
-  exportPatches,
-  removeWorktree,
-  runStamp,
-  workingDiff,
-  type Worktree,
-} from "../git/worktree.js";
+import { changedFiles, commitAll, commitCount, createWorktree, discardChanges, exportPatches, removeWorktree, runStamp, workingDiff, type Worktree } from "../git/worktree.js";
 import { rescanFiles } from "../scanners/run.js";
 import type { ToolContext } from "../tools/registry.js";
 import { agentBadge } from "../util/agent-ui.js";
@@ -63,9 +52,7 @@ const FRAMEWORK_PACKAGES: Record<string, { ecosystem: EcosystemId; name: string 
   symfony: { ecosystem: "packagist", name: "symfony/framework-bundle" },
 };
 
-export type UpgradeTarget =
-  | { kind: "runtime"; product: string; label: string; to: string; usage?: Usage }
-  | { kind: "package"; product?: string; candidate: Candidate };
+export type UpgradeTarget = { kind: "runtime"; product: string; label: string; to: string; usage?: Usage } | { kind: "package"; product?: string; candidate: Candidate };
 
 /** The ecosystem of a bare package name, from the manifests at the root. */
 export function guessEcosystem(root: string): EcosystemId | null {
@@ -307,7 +294,14 @@ export async function adaptCode(
       by = reviewer.name;
       let reason = "";
       try {
-        const rv = await reviewer.run({ role: "review", system: upgradeReviewSystem(), prompt: upgradeReviewPrompt(what, await workingDiff(wt.path)), ctx, stateRoot: state.root, label: `review upgrade ${what}` });
+        const rv = await reviewer.run({
+          role: "review",
+          system: upgradeReviewSystem(),
+          prompt: upgradeReviewPrompt(what, await workingDiff(wt.path)),
+          ctx,
+          stateRoot: state.root,
+          label: `review upgrade ${what}`,
+        });
         by = rv.backend; // another one than asked for, when that one failed
         verdict = (field(rv.text, "REVIEW") ?? "").toUpperCase();
         reason = field(rv.text, "REASON") ?? "";
@@ -320,9 +314,17 @@ export async function adaptCode(
         continue;
       }
     }
-    await commitAll(wt.path, `fix: adapt code to ${what}\n\n${tag(text, "summary") ?? ""}${needs ? `\n\nStill needed: ${needs}` : ""}`, cfg.output.commitDetails ? { agent: wrote, reviewer: by } : null);
+    await commitAll(
+      wt.path,
+      `fix: adapt code to ${what}\n\n${tag(text, "summary") ?? ""}${needs ? `\n\nStill needed: ${needs}` : ""}`,
+      cfg.output.commitDetails ? { agent: wrote, reviewer: by } : null,
+    );
     const reviewed = reviewedBy(cfg, wrote, by);
-    return yes(`tests pass after the agent adapted the code (${wrote}${reviewed === "none" ? ", not reviewed" : reviewed === "same" ? `, reviewed by ${by}: the same model, so not an independent second opinion` : `, reviewed by ${by}`})`, needs, reviewed);
+    return yes(
+      `tests pass after the agent adapted the code (${wrote}${reviewed === "none" ? ", not reviewed" : reviewed === "same" ? `, reviewed by ${by}: the same model, so not an independent second opinion` : `, reviewed by ${by}`})`,
+      needs,
+      reviewed,
+    );
   }
   return no(`the version change is committed, but the code could not be adapted: ${feedback ?? "gave up"}`, needs);
 }
@@ -350,7 +352,9 @@ export async function upgrade(root: string, spec: string, opts: { backend?: Back
   const report = `${lines.join("\n")}\n`;
   if (r.commits > 0 && r.outcome === "committed" && (opts.pr ?? cfg.output.draftPr)) {
     try {
-      log.ok(`draft PR: ${await openDraftPr(wt.path, { branch: wt.branch, title: `levi: upgrade ${r.what}`, since: wt.base, body: await prBody(wt.path, wt.base, wt.branch, [`Result: ${r.detail}`, ...(r.needs ? [`Still needed: ${code(r.needs, 500)}`] : [])]) })}`);
+      log.ok(
+        `draft PR: ${await openDraftPr(wt.path, { branch: wt.branch, title: `levi: upgrade ${r.what}`, since: wt.base, body: await prBody(wt.path, wt.base, wt.branch, [`Result: ${r.detail}`, ...(r.needs ? [`Still needed: ${code(r.needs, 500)}`] : [])]) })}`,
+      );
     } catch (e) {
       log.warn(`draft PR not opened: ${(e as Error).message}`);
     }

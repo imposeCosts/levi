@@ -54,7 +54,11 @@ export async function runClaudeAcp(task: AgentTask, onPrompt?: () => void): Prom
   const cwd = sessionDir();
   let used = 0;
   let result: StreamEvent | undefined;
-  const box = await openAgentBox(cfg, { login: "claude", file: process.execPath, args: [script], needs: [script, claude] }, mcpServerCommand(task.role, task.ctx.root, task.stateRoot, { all: true, maxTurns }));
+  const box = await openAgentBox(
+    cfg,
+    { login: "claude", file: process.execPath, args: [script], needs: [script, claude] },
+    mcpServerCommand(task.role, task.ctx.root, task.stateRoot, { all: true, maxTurns }),
+  );
   try {
     const timeoutMs = 45 * 60_000;
     const proc = box.open(

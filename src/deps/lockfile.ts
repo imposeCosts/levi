@@ -104,12 +104,14 @@ const composerLock: LockParser = (text) => {
 const nugetLock: LockParser = (text) => {
   const j = JSON.parse(text);
   const out: Array<{ name: string; version: string }> = [];
-  for (const fw of Object.values<Record<string, { resolved?: string }>>(j.dependencies ?? {}))
-    for (const [name, v] of Object.entries(fw)) if (v.resolved) out.push({ name, version: v.resolved });
+  for (const fw of Object.values<Record<string, { resolved?: string }>>(j.dependencies ?? {})) for (const [name, v] of Object.entries(fw)) if (v.resolved) out.push({ name, version: v.resolved });
   return out;
 };
 
-const named = (parse: (text: string) => Entry[]): LockParser => (text) => parse(text).filter((e) => !e.local);
+const named =
+  (parse: (text: string) => Entry[]): LockParser =>
+  (text) =>
+    parse(text).filter((e) => !e.local);
 
 export const LOCKFILES: Array<{ file: string; ecosystem: EcosystemId; parse: LockParser }> = [
   { file: "package-lock.json", ecosystem: "npm", parse: npmLock },
@@ -139,10 +141,7 @@ export function readLockfiles(dir: string, files: string[] = LOCKFILES.map((l) =
  * Like readLockfiles, and also lists the lockfiles that exist but could not be
  * parsed. A gate comparing lockfiles must not read "could not parse" as "no changes".
  */
-export function readLockfilesChecked(
-  dir: string,
-  files: string[] = LOCKFILES.map((l) => l.file),
-): { packages: PackageRef[]; errors: Array<{ file: string; error: string }> } {
+export function readLockfilesChecked(dir: string, files: string[] = LOCKFILES.map((l) => l.file)): { packages: PackageRef[]; errors: Array<{ file: string; error: string }> } {
   const out = new Map<string, PackageRef>();
   const errors: Array<{ file: string; error: string }> = [];
   for (const lf of LOCKFILES) {

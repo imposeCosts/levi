@@ -68,8 +68,18 @@ describe("evidence sources", () => {
   });
 
   it("deps.dev", async () => {
-    const urls = stubFetch([[/projects/, { scorecard: { overallScore: 6.1 } }], [/deps\.dev/, { publishedAt: "2020", isDeprecated: true, attestations: [1], relatedProjects: [{ relationType: "SOURCE_REPO", projectKey: { id: "github.com/a/b" } }] }]]);
-    expect(await depsDevLookup({ ecosystem: "go", name: "m", version: "1.0.0" })).toEqual({ ok: true, publishedAt: "2020", deprecated: true, provenance: true, sourceRepo: "github.com/a/b", scorecard: 6.1 });
+    const urls = stubFetch([
+      [/projects/, { scorecard: { overallScore: 6.1 } }],
+      [/deps\.dev/, { publishedAt: "2020", isDeprecated: true, attestations: [1], relatedProjects: [{ relationType: "SOURCE_REPO", projectKey: { id: "github.com/a/b" } }] }],
+    ]);
+    expect(await depsDevLookup({ ecosystem: "go", name: "m", version: "1.0.0" })).toEqual({
+      ok: true,
+      publishedAt: "2020",
+      deprecated: true,
+      provenance: true,
+      sourceRepo: "github.com/a/b",
+      scorecard: 6.1,
+    });
     expect(urls[0]).toContain("/versions/v1.0.0");
     expect(await depsDevLookup({ ecosystem: "packagist", name: "a/b", version: "1" })).toMatchObject({ skipped: true });
     stubFetch([[/deps/, 404]]);
@@ -83,7 +93,16 @@ describe("evidence sources", () => {
   it("the npm registry, with changes since the version in use", async () => {
     const v = (user: string, scripts: object, m: string[]) => ({ _npmUser: { name: user }, scripts, maintainers: m.map((name) => ({ name })) });
     const urls = stubFetch([[/npmjs/, { time: { "1.0.0": "2020" }, versions: { "0.9.0": v("ann", {}, ["ann"]), "1.0.0": v("bob", { postinstall: "x" }, ["ann", "bob"]) } }]]);
-    expect(await registryLookup({ ...npm, from: "0.9.0" })).toEqual({ ok: true, publishedAt: "2020", installScripts: ["postinstall"], previousInstallScripts: [], publisher: "bob", previousPublisher: "ann", maintainersAdded: ["bob"], health: {} });
+    expect(await registryLookup({ ...npm, from: "0.9.0" })).toEqual({
+      ok: true,
+      publishedAt: "2020",
+      installScripts: ["postinstall"],
+      previousInstallScripts: [],
+      publisher: "bob",
+      previousPublisher: "ann",
+      maintainersAdded: ["bob"],
+      health: {},
+    });
     expect(urls[0]).toBe("https://registry.npmjs.org/@scope%2Fx");
     expect(await registryLookup({ ...npm, version: "3.0.0" })).toMatchObject({ error: "npm: version 3.0.0 not found (unpublished?)" });
   });
@@ -131,7 +150,12 @@ describe("package contents", () => {
   it("compares two crate versions", async () => {
     const a = crate({ "build.rs": "// 1.0.0", "src/lib.rs": "a" }, "1.0.0", "krate");
     const b = crate({ "build.rs": "// 1.1.0\nsteal();", "src/lib.rs": "b" }, "1.1.0", "krate");
-    stubFetch([[/static.*1\.0\.0/, reply(a)], [/static.*1\.1\.0/, reply(b)], [/api.*1\.0\.0/, { version: { checksum: sha(a) } }], [/api.*1\.1\.0/, { version: { checksum: sha(b) } }]]);
+    stubFetch([
+      [/static.*1\.0\.0/, reply(a)],
+      [/static.*1\.1\.0/, reply(b)],
+      [/api.*1\.0\.0/, { version: { checksum: sha(a) } }],
+      [/api.*1\.1\.0/, { version: { checksum: sha(b) } }],
+    ]);
     const p = { ecosystem: "cargo" as const, name: "krate", version: "1.1.0" };
     expect(await contentsCheck({ ...p, from: "1.0.0" })).toEqual({ ok: true, changes: ["changes build.rs: build.rs (runs at compile time)"] });
     const diff = await contentsDiff(await packageContents(p), await packageContents({ ...p, version: "1.0.0" }), tmp());
@@ -143,7 +167,11 @@ describe("package contents", () => {
     const sdist = tarGz({ "p-1/setup.py": "x", "p-1/evil.pth": "import os" });
     const wheel = zip({ "p/__init__.py": "", "p-1.dist-info/METADATA": "m", "p/": "" });
     const file = (packagetype: string, filename: string, b: Buffer) => ({ packagetype, filename, url: `https://files.pythonhosted.org/${filename}`, digests: { sha256: sha(b) } });
-    stubFetch([[/hosted.*gz/, reply(sdist)], [/hosted.*whl/, reply(wheel)], [/pypi\.org/, { urls: [file("sdist", "p-1.tar.gz", sdist), file("bdist_wheel", "p-1-cp39-manylinux1_x86_64.whl", wheel)] }]]);
+    stubFetch([
+      [/hosted.*gz/, reply(sdist)],
+      [/hosted.*whl/, reply(wheel)],
+      [/pypi\.org/, { urls: [file("sdist", "p-1.tar.gz", sdist), file("bdist_wheel", "p-1-cp39-manylinux1_x86_64.whl", wheel)] }],
+    ]);
     const p = { ecosystem: "pypi" as const, name: "pyp", version: "1" };
     expect([...(await packageContents(p)).keys()]).toEqual(["sdist/setup.py", "sdist/evil.pth", "wheel/p/__init__.py", "wheel/dist-info/METADATA"]);
     expect(await collectDeepEvidence(p, DepPolicy.parse({ guarddog: true }))).toEqual({
@@ -158,7 +186,10 @@ describe("package contents", () => {
     const file = (o: object) => ({ urls: [{ packagetype: "bdist_wheel", filename: "x.whl", url: "https://files.pythonhosted.org/x.whl", digests: { sha256: sha(b) }, ...o }] });
     let n = 0;
     const err = async (meta: unknown, archive: unknown = reply(b)) => {
-      stubFetch([[/pypi\.org/, meta], [/./, archive]]);
+      stubFetch([
+        [/pypi\.org/, meta],
+        [/./, archive],
+      ]);
       const r = await contentsCheck({ ecosystem: "pypi", name: `r${n++}`, version: "1" });
       return r.ok ? "" : r.error;
     };
@@ -174,11 +205,18 @@ describe("package contents", () => {
 
   it("spots files that start running by themselves", () => {
     const m = (o: Record<string, string>) => new Map(Object.entries(o).map(([k, v]) => [k, Buffer.from(v)]));
-    expect(riskyChanges(m({ "sdist/setup.py": "v2", "wheel/sitecustomize.py": "x" }), m({ "sdist/setup.py": "v1" }), { to: "2", from: "1" })).toEqual(["adds wheel/sitecustomize.py: sitecustomize (runs at every Python start)"]);
+    expect(riskyChanges(m({ "sdist/setup.py": "v2", "wheel/sitecustomize.py": "x" }), m({ "sdist/setup.py": "v1" }), { to: "2", from: "1" })).toEqual([
+      "adds wheel/sitecustomize.py: sitecustomize (runs at every Python start)",
+    ]);
   });
 
   it("keeps a big diff readable", async () => {
-    const to = new Map([["bin", Buffer.from([0, 1])], ["pyproject.toml", Buffer.from("x\n")], ["tests/a", Buffer.from("a\n")], ["z", Buffer.from("same but new\n")]]);
+    const to = new Map([
+      ["bin", Buffer.from([0, 1])],
+      ["pyproject.toml", Buffer.from("x\n")],
+      ["tests/a", Buffer.from("a\n")],
+      ["z", Buffer.from("same but new\n")],
+    ]);
     const from = new Map([["old", Buffer.from("gone\n")]]);
     const text = await contentsDiff(to, from, tmp(), 3);
     expect(text).toMatch(/A pyproject.toml\nA bin\nD old\nA z\nA tests\/a/);
@@ -213,8 +251,23 @@ describe("archives", () => {
       b.write(body);
       return Buffer.concat([h, b]);
     };
-    const tar = gzipSync(Buffer.concat([entry("L", "l", "long/gnu\0"), entry("0", "short", "1"), entry("x", "p", "17 path=long/pax\n"), entry("0", "short", "2"), entry("g", "g", "z"), entry("x", "p", "nothing"), entry("5", "dir", ""), entry("0", "plain", "")]));
-    expect([...readTarGz(tar)].map(([n, b]) => [n, b.toString()])).toEqual([["long/gnu", "1"], ["long/pax", "2"], ["plain", ""]]);
+    const tar = gzipSync(
+      Buffer.concat([
+        entry("L", "l", "long/gnu\0"),
+        entry("0", "short", "1"),
+        entry("x", "p", "17 path=long/pax\n"),
+        entry("0", "short", "2"),
+        entry("g", "g", "z"),
+        entry("x", "p", "nothing"),
+        entry("5", "dir", ""),
+        entry("0", "plain", ""),
+      ]),
+    );
+    expect([...readTarGz(tar)].map(([n, b]) => [n, b.toString()])).toEqual([
+      ["long/gnu", "1"],
+      ["long/pax", "2"],
+      ["plain", ""],
+    ]);
   });
 });
 
@@ -248,7 +301,16 @@ describe("GuardDog", () => {
 describe("the gate", () => {
   const no = { ok: false as const, error: "down" };
   const old = "2020-01-01T00:00:00Z";
-  const ev = (o: Partial<Evidence>): Evidence => ({ package: npm, collectedAt: "", osv: { ok: true, ids: [], malicious: [] }, ghsa: no, socket: no, depsDev: no, registry: { ok: true, publishedAt: old }, ...o });
+  const ev = (o: Partial<Evidence>): Evidence => ({
+    package: npm,
+    collectedAt: "",
+    osv: { ok: true, ids: [], malicious: [] },
+    ghsa: no,
+    socket: no,
+    depsDev: no,
+    registry: { ok: true, publishedAt: old },
+    ...o,
+  });
   const gate = (o: Partial<Evidence>, policy: object = {}, c: object = {}) => evaluate({ ...npm, reason: "transitive", ...c }, ev(o), DepPolicy.parse(policy));
   const alert = (o: object) => ({ socket: { ok: true as const, alerts: [{ type: "odd", ...o }] } });
 
@@ -282,7 +344,9 @@ describe("the gate", () => {
     expect(signals({ tariff: { ...tariff, knownExploited: ["CVE-1"] } })).toContain("known-exploited CVE-1 (CISA KEV)");
     expect(gate({ registry: { ok: false, error: "npm: version 1.0.0 not found (unpublished?)" } }).reasons).toContain("version is not on the registry (unpublished or yanked)");
     expect(signals({ registry: { ok: true, publishedAt: old, publisher: "eve", previousPublisher: "ann" } })).toContain("published by eve, previous version by ann");
-    expect(signals({ depsDev: { ok: true, provenance: false }, previous: { ok: true, provenance: true } as never }, {}, { from: "0.9.0" })).toContain("provenance disappeared: 0.9.0 was published with an attestation, 1.0.0 was not");
+    expect(signals({ depsDev: { ok: true, provenance: false }, previous: { ok: true, provenance: true } as never }, {}, { from: "0.9.0" })).toContain(
+      "provenance disappeared: 0.9.0 was published with an attestation, 1.0.0 was not",
+    );
     expect(signals({ contents: { ok: true, changes: ["adds x.pth"] }, guarddog: { ok: true, risks: ["exfil"] } })).toMatch(/package adds x.pth.*GuardDog matches: exfil/);
     expect(signals({ contents: { ok: false, error: "too big" }, guarddog: { ok: true, risks: [] } })).toContain("package contents not compared: too big");
   });
@@ -294,7 +358,10 @@ describe("the gate", () => {
 });
 
 describe("lockfiles", () => {
-  const parse = (file: string, text: string) => LOCKFILES.find((l) => l.file === file)!.parse(text).map((p) => `${p.name}@${p.version}`);
+  const parse = (file: string, text: string) =>
+    LOCKFILES.find((l) => l.file === file)!
+      .parse(text)
+      .map((p) => `${p.name}@${p.version}`);
 
   it("reads every format", () => {
     expect(parse("package-lock.json", JSON.stringify({ dependencies: { a: { version: "1", dependencies: { b: { version: "2" } } }, l: { version: "file:../l" } } }))).toEqual(["a@1", "b@2"]);
@@ -304,7 +371,11 @@ describe("lockfiles", () => {
     expect(parse("pnpm-lock.yaml", "---\npackages:\n  '@pnpm/exe@12.0.0': {}\n---\npackages:\n  a@1.0.0: {}\n")).toEqual(["@pnpm/exe@12.0.0", "a@1.0.0"]);
     expect(() => parse("pnpm-lock.yaml", "packages: {}\n---\na: [")).toThrow();
     expect(parse("pnpm-lock.yaml", "packages:\n  /a@1.0.0: {}\n  '@s/b@2.0.0(p@1)': {}\n  odd: {}\n")).toEqual(["a@1.0.0", "@s/b@2.0.0"]);
-    expect(parse("yarn.lock", '# yarn\n__metadata:\n  version: 8\n\n"@s/a@npm:^1", "@s/a@npm:^2":\n  version: 1.2.0\n\nb@^1:\n  version "1.0.0"\nplain:\n  version "3"\n')).toEqual(["@s/a@1.2.0", "b@1.0.0", "plain@3"]);
+    expect(parse("yarn.lock", '# yarn\n__metadata:\n  version: 8\n\n"@s/a@npm:^1", "@s/a@npm:^2":\n  version: 1.2.0\n\nb@^1:\n  version "1.0.0"\nplain:\n  version "3"\n')).toEqual([
+      "@s/a@1.2.0",
+      "b@1.0.0",
+      "plain@3",
+    ]);
     expect(parse("Cargo.lock", '[[package]]\nname = "a"\nversion = "1"\n[[package]]\nname = "x"\n')).toEqual(["a@1"]);
     expect(parse("go.sum", "m v1.0.0 h1:x\nm v1.0.0/go.mod h1:y\n")).toEqual(["m@1.0.0"]);
     expect(parse("Gemfile.lock", "GEM\n  specs:\n    rails (7.0-x86)\n      dep (1)\nPLATFORMS\n  ruby\n")).toEqual(["rails@7.0"]);
@@ -324,12 +395,45 @@ describe("lockfiles", () => {
 
   it("knows where locked packages come from", () => {
     const get = (f: string, t: string) => lockedPackages(f, t).map((p) => [p.name, p.version, p.elsewhere]);
-    expect(get("package-lock.json", JSON.stringify({ dependencies: { a: { version: "1", resolved: "https://registry.npmjs.org/a", dependencies: { b: { version: "1", resolved: "https://x.example/b" } } } } }))).toEqual([["a", "1", undefined], ["b", "1", "x.example"]]);
-    expect(get("pnpm-lock.yaml", "packages:\n  a@1.0.0:\n    resolution: {integrity: x}\n  g@https://codeload.example/g:\n    version: 2.0.0\n    resolution: {type: git, repo: r}\n  t@1.0.0:\n    resolution: {tarball: 'https://t.example/t.tgz'}\n  noat: {}\n").map((x) => x[2])).toEqual([undefined, "git", "t.example"]);
-    expect(get("uv.lock", '[[package]]\nname = "a"\nversion = "1"\nsource = { registry = "https://pypi.org/simple" }\n[[package]]\nname = "g"\nversion = "1"\nsource = { git = "https://h/g" }\n[[package]]\nname = "u"\nversion = "1"\nsource = { url = "https://u.example/u.whl" }\n[[package]]\nname = "me"\nversion = "1"\nsource = { editable = "." }\n[[package]]\nname = "n"\n')).toEqual([["a", "1", undefined], ["g", "1", "git"], ["u", "1", "u.example"]]);
-    expect(get("poetry.lock", '[[package]]\nname = "a"\nversion = "1"\n[[package]]\nname = "g"\nversion = "1"\n[package.source]\ntype = "git"\nurl = "https://h/g"\n[[package]]\nname = "l"\nversion = "1"\n[package.source]\ntype = "legacy"\nurl = "https://p.example/simple"\n').map((x) => x[2])).toEqual([undefined, "git", "another source"]);
-    expect(get("Cargo.lock", '[[package]]\nname = "g"\nversion = "1"\nsource = "git+https://h/g"\n[[package]]\nname = "o"\nversion = "1"\nsource = "registry+https://other"\n')).toEqual([["g", "1", "git"], ["o", "1", "another registry"]]);
-    expect(get("yarn.lock", '"a@npm:1":\n  version: 1.0.0\n  resolution: "a@npm:1.0.0"\n\nb@1:\n  version "1.0.0"\n  resolved "https://b.example/b.tgz"\n').map((x) => x[2])).toEqual([undefined, "b.example"]);
+    expect(
+      get(
+        "package-lock.json",
+        JSON.stringify({ dependencies: { a: { version: "1", resolved: "https://registry.npmjs.org/a", dependencies: { b: { version: "1", resolved: "https://x.example/b" } } } } }),
+      ),
+    ).toEqual([
+      ["a", "1", undefined],
+      ["b", "1", "x.example"],
+    ]);
+    expect(
+      get(
+        "pnpm-lock.yaml",
+        "packages:\n  a@1.0.0:\n    resolution: {integrity: x}\n  g@https://codeload.example/g:\n    version: 2.0.0\n    resolution: {type: git, repo: r}\n  t@1.0.0:\n    resolution: {tarball: 'https://t.example/t.tgz'}\n  noat: {}\n",
+      ).map((x) => x[2]),
+    ).toEqual([undefined, "git", "t.example"]);
+    expect(
+      get(
+        "uv.lock",
+        '[[package]]\nname = "a"\nversion = "1"\nsource = { registry = "https://pypi.org/simple" }\n[[package]]\nname = "g"\nversion = "1"\nsource = { git = "https://h/g" }\n[[package]]\nname = "u"\nversion = "1"\nsource = { url = "https://u.example/u.whl" }\n[[package]]\nname = "me"\nversion = "1"\nsource = { editable = "." }\n[[package]]\nname = "n"\n',
+      ),
+    ).toEqual([
+      ["a", "1", undefined],
+      ["g", "1", "git"],
+      ["u", "1", "u.example"],
+    ]);
+    expect(
+      get(
+        "poetry.lock",
+        '[[package]]\nname = "a"\nversion = "1"\n[[package]]\nname = "g"\nversion = "1"\n[package.source]\ntype = "git"\nurl = "https://h/g"\n[[package]]\nname = "l"\nversion = "1"\n[package.source]\ntype = "legacy"\nurl = "https://p.example/simple"\n',
+      ).map((x) => x[2]),
+    ).toEqual([undefined, "git", "another source"]);
+    expect(get("Cargo.lock", '[[package]]\nname = "g"\nversion = "1"\nsource = "git+https://h/g"\n[[package]]\nname = "o"\nversion = "1"\nsource = "registry+https://other"\n')).toEqual([
+      ["g", "1", "git"],
+      ["o", "1", "another registry"],
+    ]);
+    expect(get("yarn.lock", '"a@npm:1":\n  version: 1.0.0\n  resolution: "a@npm:1.0.0"\n\nb@1:\n  version "1.0.0"\n  resolved "https://b.example/b.tgz"\n').map((x) => x[2])).toEqual([
+      undefined,
+      "b.example",
+    ]);
   });
 
   it("sorts files into readable and not, and fails on empty results", () => {
@@ -354,7 +458,12 @@ describe("outdated packages from the registries", () => {
       "composer.json": '{"require":{"php":"8","a/b":"1"}}',
     });
     const got = directDependencies(d);
-    expect([...got.pypi!]).toEqual([["flask", "2.0"], ["requests", "2.0"], ["rich", undefined], ["django", undefined]]);
+    expect([...got.pypi!]).toEqual([
+      ["flask", "2.0"],
+      ["requests", "2.0"],
+      ["rich", undefined],
+      ["django", undefined],
+    ]);
     expect([...got.rubygems!.keys()]).toEqual(["rails"]);
     expect([...got.packagist!.keys()]).toEqual(["a/b"]);
     expect(directDependencies("/nonexistent")).toEqual({});
@@ -386,7 +495,10 @@ describe("outdated packages from the registries", () => {
   it("proposes the newest version in the same line", async () => {
     const d = tmp();
     write(d, { "requirements.txt": "a==1.0\nb\nc==1.0\nd==9.0\n" });
-    stubFetch([[/\/c\//, 404], [/pypi/, { releases: { "1.5": [{}], "2.0": [{}] } }]]);
+    stubFetch([
+      [/\/c\//, 404],
+      [/pypi/, { releases: { "1.5": [{}], "2.0": [{}] } }],
+    ]);
     expect(await registryOutdated(d, false)).toEqual({ candidates: [{ ecosystem: "pypi", name: "a", version: "1.5", from: "1.0", reason: "outdated" }], unknown: ["pypi:c"] });
   });
 });

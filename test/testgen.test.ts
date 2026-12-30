@@ -175,19 +175,23 @@ describe("a project without a test command", () => {
       expect(readFileSync(path.join(dir, "src", "greet.js"), "utf8")).toBe(FIXED);
     }, 60_000);
 
-    it.runIf(python)("runs a Python test with unittest", async () => {
-      const dir = repo();
-      mkdirSync(path.join(dir, "tests"));
-      writeFileSync(path.join(dir, "calc.py"), "def add(a, b):\n    return a + b\n");
-      const test = (want: number) => `import unittest\nfrom calc import add\n\nclass T(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(1, 1), ${want})\n`;
-      writeFileSync(path.join(dir, "tests", "test_ok.py"), test(2));
-      writeFileSync(path.join(dir, "tests", "test_bad.py"), test(3));
-      const [ok, bad] = await Promise.all(["ok", "bad"].map((n) => runTests(dir, none, [`tests/test_${n}.py`])));
-      expect(ok!.output).toMatch(/Ran 1 test[\s\S]*OK/);
-      expect(ok!.exitCode).toBe(0);
-      expect(bad!.output).toContain("AssertionError: 2 != 3");
-      expect(bad!.exitCode).toBe(1);
-    }, 60_000);
+    it.runIf(python)(
+      "runs a Python test with unittest",
+      async () => {
+        const dir = repo();
+        mkdirSync(path.join(dir, "tests"));
+        writeFileSync(path.join(dir, "calc.py"), "def add(a, b):\n    return a + b\n");
+        const test = (want: number) => `import unittest\nfrom calc import add\n\nclass T(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(1, 1), ${want})\n`;
+        writeFileSync(path.join(dir, "tests", "test_ok.py"), test(2));
+        writeFileSync(path.join(dir, "tests", "test_bad.py"), test(3));
+        const [ok, bad] = await Promise.all(["ok", "bad"].map((n) => runTests(dir, none, [`tests/test_${n}.py`])));
+        expect(ok!.output).toMatch(/Ran 1 test[\s\S]*OK/);
+        expect(ok!.exitCode).toBe(0);
+        expect(bad!.output).toContain("AssertionError: 2 != 3");
+        expect(bad!.exitCode).toBe(1);
+      },
+      60_000,
+    );
 
     it("gives a test no network, no home directory and no way to change the project", async () => {
       const secret = path.join(os.homedir(), `.levi-test-${process.pid}`);

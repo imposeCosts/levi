@@ -16,7 +16,10 @@ interface Leak {
   Date?: string;
 }
 
-const clean = (s: unknown, max: number) => String(s ?? "").replace(/[\u0000-\u001f\u007f`]/g, " ").slice(0, max);
+const clean = (s: unknown, max: number) =>
+  String(s ?? "")
+    .replace(/[\u0000-\u001f\u007f`]/g, " ")
+    .slice(0, max);
 
 /**
  * Secrets in every commit, also those deleted since. The findings have no `file`: there is

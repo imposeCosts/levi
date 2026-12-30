@@ -92,7 +92,10 @@ export async function runScan(root: string, opts: ScanOptions): Promise<{ exitCo
   state.saveLedger(ledger);
   hunted?.commit();
   if (opts.verify !== false && decisionSettings()) {
-    await estimateFindings(root, openFindings(ledger).filter((f) => severityRank(f.severity) >= severityRank(opts.minSeverity)));
+    await estimateFindings(
+      root,
+      openFindings(ledger).filter((f) => severityRank(f.severity) >= severityRank(opts.minSeverity)),
+    );
     state.saveLedger(ledger);
   }
 
@@ -101,8 +104,7 @@ export async function runScan(root: string, opts: ScanOptions): Promise<{ exitCo
     if (agentsOn) await recheckHunted(root, state, opts);
     await verifyFindings(root, state, opts);
     await checkReachability(root, state, opts);
-  }
-  else log.info("no agent read the code or checked the findings (--no-verify)");
+  } else log.info("no agent read the code or checked the findings (--no-verify)");
 
   const final = state.ledger();
   const reportPath = state.writeReport(`scan-${runStamp()}.md`, ledgerReport(final, `levi scan — ${project.name}`, riskSection(hunted?.risk ?? [])));
@@ -113,7 +115,14 @@ export async function runScan(root: string, opts: ScanOptions): Promise<{ exitCo
   if (inBaseline && !opts.includeBaseline) log.info(`${inBaseline} baseline finding(s) not counted in the exit code`);
   if (opts.json) console.log(JSON.stringify(open, null, 2));
   if (opts.sarif) writeSarif(opts.sarif, open);
-  if (inActions()) writeStepSummary(stepSummary(open.length ? `levi: ${open.length} open finding${open.length === 1 ? "" : "s"}` : "levi: no open findings", open, outcome.skipped.map((s) => `Not checked by ${code(s.scanner)}: ${code(s.reason)}`)));
+  if (inActions())
+    writeStepSummary(
+      stepSummary(
+        open.length ? `levi: ${open.length} open finding${open.length === 1 ? "" : "s"}` : "levi: no open findings",
+        open,
+        outcome.skipped.map((s) => `Not checked by ${code(s.scanner)}: ${code(s.reason)}`),
+      ),
+    );
   return { exitCode: open.length > 0 ? 2 : 0, ran: [...outcome.ran, ...(hunted?.read ? ["agents reading the code"] : [])], skipped: outcome.skipped.map((s) => s.scanner) };
 }
 
@@ -153,7 +162,9 @@ async function verifyFindings(root: string, state: ProjectState, opts: ScanOptio
     return;
   }
   const context = threatContext(state.threatModel(), state.project(), state.priorReports().reports);
-  log.step(`verifying ${targets.length} findings with ${n} verifier(s) each via ${[...new Set(voters.map((v) => v.name))].map(agentBadge).join(" + ")}${pending.length > targets.length ? ` (${pending.length - targets.length} more on the next scan)` : ""}`);
+  log.step(
+    `verifying ${targets.length} findings with ${n} verifier(s) each via ${[...new Set(voters.map((v) => v.name))].map(agentBadge).join(" + ")}${pending.length > targets.length ? ` (${pending.length - targets.length} more on the next scan)` : ""}`,
+  );
 
   for (const f of targets) {
     const votes = { tp: 0, fp: 0, unsure: 0 };
@@ -174,7 +185,11 @@ async function verifyFindings(root: string, state: ProjectState, opts: ScanOptio
     for (const r of results) {
       if (r.status === "rejected") {
         // A verifier that failed to run has not voted.
-        failures.push(String((r.reason as Error)?.message ?? r.reason).split("\n")[0]!.slice(0, 160));
+        failures.push(
+          String((r.reason as Error)?.message ?? r.reason)
+            .split("\n")[0]!
+            .slice(0, 160),
+        );
         continue;
       }
       const verdict = (field(r.value.text, "VERDICT") ?? "").toUpperCase();

@@ -56,7 +56,14 @@ export async function secureFolder(root: string, repos: string[], opts: SecureOp
     }
   }
 
-  if (opts.json) console.log(JSON.stringify(results.map(({ repo, plan, outcome }) => ({ repo, outcome, plan: plan ?? null })), null, 2));
+  if (opts.json)
+    console.log(
+      JSON.stringify(
+        results.map(({ repo, plan, outcome }) => ({ repo, outcome, plan: plan ?? null })),
+        null,
+        2,
+      ),
+    );
   log.info(bold("\n━━━━ all repositories ━━━━\n"));
   for (const r of results) log.info(`${r.code === 0 ? "✓" : "✗"} ${bold(JSON.stringify(r.repo))} ${dim(r.outcome)}`);
   log.info(dim("\nEach plan is in the reports folder of its repository's .levi/. Run the commands of a plan inside that repository."));
@@ -89,4 +96,8 @@ async function choose(root: string, repos: string[], opts: SecureOptions): Promi
   });
 }
 
-const list = (repos: string[]) => `${repos.slice(0, 8).map((r) => JSON.stringify(r)).join(", ")}${repos.length > 8 ? ", …" : ""}`;
+const list = (repos: string[]) =>
+  `${repos
+    .slice(0, 8)
+    .map((r) => JSON.stringify(r))
+    .join(", ")}${repos.length > 8 ? ", …" : ""}`;
