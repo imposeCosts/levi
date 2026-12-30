@@ -1,0 +1,5 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 200,
+  "ignorePatterns": ["evals/cases", "evals/.cache", "evals/results", "test/fixtures"]
+}
