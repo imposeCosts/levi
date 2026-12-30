@@ -80,7 +80,8 @@ export const anthropicBackend: Backend = {
         stop_reason: final.stop_reason,
       });
       if (final.stop_reason === "refusal") {
-        throw new Error(`the model declined this task (${final.stop_details?.category ?? "no category"})`);
+        const why = final.stop_details?.type === "refusal" ? final.stop_details.category : null;
+        throw new Error(`the model declined this task (${why ?? "no category"})`);
       }
       const text = final.content
         .filter((b): b is Anthropic.Beta.Messages.BetaTextBlock => b.type === "text")

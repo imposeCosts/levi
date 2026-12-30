@@ -504,6 +504,8 @@ describe("Anthropic API", () => {
     expect((await b.run(task())).text).toBe("hello\n[output truncated at max_tokens]");
     stubFetch([[/v1\/messages/, message({ stop_reason: "refusal" })]]);
     await expect(b.run(task())).rejects.toThrow("the model declined this task (no category)");
+    stubFetch([[/v1\/messages/, message({ stop_reason: "refusal", stop_details: { type: "refusal", category: "cyber", explanation: null } })]]);
+    await expect(b.run(task())).rejects.toThrow("the model declined this task (cyber)");
   });
 
   it("does not take silence for an answer", async () => {
