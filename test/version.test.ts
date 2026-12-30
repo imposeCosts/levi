@@ -9,5 +9,6 @@ it("VERSION, package.json and the newest entry in CHANGES.md agree", () => {
   const pkg = JSON.parse(read("package.json"));
   expect(pkg.version).toBe(VERSION);
   expect(pkg.files).toContain("VERSION"); // read at run time
-  expect(/^## (\S+)/m.exec(read("CHANGES.md"))?.[1]).toBe(VERSION);
+  // Changes that are not released yet may come first.
+  expect(/^## (?!Unreleased$)(\S+)/m.exec(read("CHANGES.md"))?.[1]).toBe(VERSION);
 });

@@ -7,7 +7,7 @@ import { runScan } from "../src/commands/scan.js";
 import type { ProjectState } from "../src/config/state.js";
 import { scanRepo } from "../src/scanners/run.js";
 import { toolsFor } from "../src/tools/registry.js";
-import { codeFiles, HUNT_TOOL, makeBatches, readRecord, recheckHunted, toFinding } from "../src/triage/hunt.js";
+import { codeFiles, HUNT_TOOL, makeBatches, readRecord, recheckHunted, STRIPS_CHARACTERS, toFinding } from "../src/triage/hunt.js";
 import { agents } from "./agents.js";
 import { capture, finding, isolate, levi, repo, saveFindings, stubFetch, tmp, write } from "./support.js";
 
@@ -321,5 +321,36 @@ describe("is it still there", () => {
     rmSync(path.join(root, "src/api.js"));
     expect((await recheck("")).f.status).toBe("fixed");
     expect(await recheck(FALSE, found({ file: "../../etc/passwd" }))).toMatchObject({ calls: 0, f: { status: "triaged" } });
+  });
+});
+
+describe("filters that take out characters", () => {
+  it.each([
+    "$t = str_replace( array_keys( $substitutions ), $substitutions, $t );",
+    "$c = str_replace([';', '&&'], '', $c);",
+    "$f = str_replace(array('../', '..\\\\'), '', $f);",
+    "$f = str_replace('../', '', $f);",
+    "$ip = preg_replace('/[\\$|`;&<>]/', '', $ip);",
+    "cmd = cmd.replace(/[;&|]/g, '')",
+    'name = name.replace(/\\.\\.\\//g, "")',
+    "cmd = cmd.replace(';', '')",
+    "cmd = re.sub(r'[;&|]', '', cmd)",
+  ])("are a sign: %s", (code) => expect(STRIPS_CHARACTERS.test(code)).toBe(true));
+
+  it.each([
+    "$s = preg_replace('/[^a-z0-9]+/i', '-', $s);",
+    "$s = preg_replace('/\\s+/', ' ', trim($s));",
+    "$s = str_replace('&', '&amp;', $s);",
+    "$s = str_replace(' ', '', $s);",
+    "s = s.replace(/<[^>]+>/g, '')",
+    "s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')",
+    "price = price.replace(/[$,]/g, '')",
+    "$ok = filter_var($ip, FILTER_VALIDATE_IP); shell_exec('ping ' . escapeshellarg($ip));",
+  ])("are not tidying or an allow-list: %s", (code) => expect(STRIPS_CHARACTERS.test(code)).toBe(false));
+
+  it("takes no long time on odd input", () => {
+    const t0 = Date.now();
+    for (const s of ["str_replace([" + "'a',".repeat(50_000), "preg_replace('" + "[;".repeat(50_000), ".replace(/" + "[;".repeat(50_000)]) STRIPS_CHARACTERS.test(s);
+    expect(Date.now() - t0).toBeLessThan(2_000);
   });
 });

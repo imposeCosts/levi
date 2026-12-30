@@ -7,7 +7,7 @@ describe("telemetry", () => {
   it("can be switched off and sends nothing identifying", () => {
     expect(telemetryEnabled({ DO_NOT_TRACK: "1" })).toBe(false);
     expect(telemetryEnabled({ LEVI_TELEMETRY: "off" })).toBe(false);
-    expect(Object.keys(usageReport("scan", "0.1.0")).sort()).toEqual(["arch", "client", "command", "node", "os", "version"]);
+    expect(Object.keys(usageReport("scan", "0.1.0")).sort()).toEqual(["arch", "client", "command", "node", "os", "run", "version"]);
   });
 });
 

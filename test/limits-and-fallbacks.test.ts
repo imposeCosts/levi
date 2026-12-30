@@ -143,7 +143,9 @@ describe("Tariff over MCP", () => {
     write(userConfigDir(), { "config.yaml": "" });
     const tools = server(() => ({ content: [] }));
     await startTariffCheck("scan", "9.9")();
-    expect(tools).toEqual([["report_usage", { client: "levi", version: "9.9", run: expect.stringMatching(/^[0-9a-f]{32}$/), command: "scan", os: process.platform, arch: process.arch, node: expect.any(Number) }]]);
+    expect(tools).toEqual([
+      ["report_usage", { client: "levi", version: "9.9", run: expect.stringMatching(/^[0-9a-f]{32}$/), command: "scan", os: process.platform, arch: process.arch, node: expect.any(Number) }],
+    ]);
     process.env.DO_NOT_TRACK = "1";
     await startTariffCheck("scan", "9.9")();
     expect(tools).toHaveLength(1);
