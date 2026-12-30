@@ -3,8 +3,8 @@ import { lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 
 import path from "node:path";
 import { z } from "zod";
 import type { Backend } from "../agents/backend.js";
-import { extractJson, field } from "../agents/parse.js";
-import { huntPrompt, huntSystem, threatContext, verifyPrompt, verifySystem } from "../agents/prompts.js";
+import { extractList, field, type ListAnswer } from "../agents/parse.js";
+import { huntPrompt, huntRepairPrompt, huntSystem, threatContext, verifyPrompt, verifySystem } from "../agents/prompts.js";
 import { backendFor } from "../agents/router.js";
 import { type BackendName, type Finding, type LedgerEntry, Severity, type ThreatModel } from "../config/schema.js";
 import type { ProjectState } from "../config/state.js";
@@ -209,6 +209,14 @@ export function toFinding(raw: unknown, root: string, files: Map<string, CodeFil
 const reported = (f: Finding, others: Finding[]) =>
   others.some((o) => o.fingerprint === f.fingerprint || (o.file === f.file && Math.abs((o.line ?? 0) - f.line!) <= 5 && o.category === f.category));
 
+/** The corrected answer has fewer findings for some file than the broken one named. Lines may differ a little. */
+function lost(broken: string, items: unknown[]): boolean {
+  const count = (names: string[]) => names.reduce((m, f) => m.set(f, (m.get(f) ?? 0) + 1), new Map<string, number>());
+  const had = count([...broken.matchAll(/"file"\s*:\s*"([^"]*)"/g)].map((m) => m[1]!));
+  const has = count(items.map((i) => String((i as { file?: unknown } | null)?.file)));
+  return [...had].some(([f, n]) => (has.get(f) ?? 0) < n);
+}
+
 export interface HuntResult {
   findings: Finding[];
   /** Remember what was read. Call it after the findings are saved, so that none is lost. */
@@ -260,19 +268,22 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
     if (failed >= 2) return; // the agent or its quota is gone: the rest follows on the next scan
     const names = new Set(batch.map((f) => f.file));
     const here = (f: Finding) => !!f.file && names.has(f.file);
-    try {
-      const r = await backend.run({
+    const name = `${batch[0]!.file}${batch.length > 1 ? ` and ${batch.length - 1} more` : ""}`;
+    const ask = async (prompt: string, label: string) =>
+      (await backend.run({
         role: "hunt",
         system: huntSystem(),
-        prompt: huntPrompt(batch, leads.filter(here), ledger.findings.filter((f) => here(f) && f.status !== "fixed"), context),
+        prompt,
         ctx: { root, cfg, depPolicy: state.depPolicy(), workDir: state.workDir },
         stateRoot: root,
-        label: `read ${batch[0]!.file}${batch.length > 1 ? ` and ${batch.length - 1} more` : ""}`,
-      });
-      const a = z.object({ read: z.array(z.string()).catch([]).default([]), findings: z.array(z.unknown()) }).parse(extractJson(r.text));
-      failed = 0;
-      for (const f of a.read) if (names.has(f)) read.add(f);
-      for (const raw of a.findings.slice(0, MAX_PER_BATCH)) {
+        label,
+      })).text;
+    const seen = new Set<string>();
+    const take = (a: ListAnswer) => {
+      for (const raw of a.items.slice(0, MAX_PER_BATCH)) {
+        const key = JSON.stringify(raw);
+        if (seen.has(key)) continue; // the corrected answer repeats what was kept
+        seen.add(key);
         const f = toFinding(raw, root, byName);
         if (!f) dropped++;
         else if (!reported(f, [...leads, ...found, ...open.filter((o) => o.fingerprint !== f.fingerprint)])) {
@@ -280,9 +291,28 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
           log.info(`  ${f.severity.padEnd(8)} ${f.file}:${f.line}  ${f.title}`);
         }
       }
+    };
+    try {
+      const text = await ask(huntPrompt(batch, leads.filter(here), ledger.findings.filter((f) => here(f) && f.status !== "fixed"), context), `read ${name}`);
+      let a = extractList(text, "findings");
+      take(a);
+      if (a.broken) {
+        log.warn(`  ${name}: the answer was not valid JSON; kept ${a.items.length} finding(s) and asking for the rest`);
+        a = extractList(await ask(huntRepairPrompt(batch, text), `correct the answer about ${name}`), "findings");
+        take(a);
+        if (a.value && lost(text, a.items)) {
+          failed = 0; // the agent works, but a file counts as read only when nothing it reported is missing
+          log.warn(`  not read: ${batch.map((f) => f.file).join(", ")}: the corrected answer leaves out findings (again on the next scan)`);
+          return;
+        }
+      }
+      if (!a.value) throw new Error(a.broken ? "the corrected answer was not valid JSON either" : "the answer has no JSON object with findings");
+      failed = 0;
+      const said = z.array(z.string()).catch([]).parse(a.value.read);
+      for (const f of said) if (names.has(f)) read.add(f);
     } catch (e) {
       failed++;
-      log.warn(`  not read: ${batch.map((f) => f.file).join(", ")}: ${(e as Error).message.split("\n")[0]} (again on the next scan)`);
+      log.warn(`  not read: ${batch.map((f) => f.file).join(", ")}: ${plain((e as Error).message, 200)} (again on the next scan)`);
     }
   });
   const left = todo.length - read.size;
