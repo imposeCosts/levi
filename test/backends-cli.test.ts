@@ -5,6 +5,9 @@ import { describe, expect, it } from "vitest";
 import { cursorPermissions, handleCursorLine, installCursorConfig, newCursorState } from "../src/agents/cursor.js";
 import { finalText, handleOpencodeLine, newStreamState, opencodeConfig } from "../src/agents/opencode.js";
 import { type AgentEndInfo, emit, initEvents, withAgent } from "../src/util/events.js";
+import { isolate } from "./support.js";
+
+isolate();
 
 const mcp = { command: "/usr/bin/node", args: ["/x/cli.js", "mcp", "--role", "fix"] };
 
