@@ -104,9 +104,28 @@ export function scanModelFiles(root: string): Finding[] {
       const calls = pickled || kind === "zip" ? pickleCalls(b) : [];
       // Keras keeps Python code of Lambda layers in the file; NumPy pickles arrays of objects.
       if (/"class_name":\s*"Lambda"/.test(text) && kind) calls.push("a Keras Lambda layer");
-      if (calls.length) add(mk("model.runs-code", file, 1, calls.sort().join(), `Loading it calls ${calls.slice(0, 5).join(", ")}. Do not load it. Find out where it came from, and treat a computer that has loaded it as read by an attacker.`));
-      else if (pickled) add(mk("model.unsafe-format", file, 1, "pickle", `${text.startsWith("version https://git-lfs") ? "Its content is in Git LFS and not here, so it was not looked at. " : ""}It is made of Python's pickle, which can run code when it is loaded. ${SAFER}`));
-      else if (/\.np[yz]$/i.test(file) && /'descr':\s*'\|O/.test(text)) add(mk("model.unsafe-format", file, 1, "npy", `It holds Python objects, which NumPy stores as pickle: loading it needs allow_pickle=True, and that can run code. ${SAFER}`));
+      if (calls.length)
+        add(
+          mk(
+            "model.runs-code",
+            file,
+            1,
+            calls.sort().join(),
+            `Loading it calls ${calls.slice(0, 5).join(", ")}. Do not load it. Find out where it came from, and treat a computer that has loaded it as read by an attacker.`,
+          ),
+        );
+      else if (pickled)
+        add(
+          mk(
+            "model.unsafe-format",
+            file,
+            1,
+            "pickle",
+            `${text.startsWith("version https://git-lfs") ? "Its content is in Git LFS and not here, so it was not looked at. " : ""}It is made of Python's pickle, which can run code when it is loaded. ${SAFER}`,
+          ),
+        );
+      else if (/\.np[yz]$/i.test(file) && /'descr':\s*'\|O/.test(text))
+        add(mk("model.unsafe-format", file, 1, "npy", `It holds Python objects, which NumPy stores as pickle: loading it needs allow_pickle=True, and that can run code. ${SAFER}`));
       continue;
     }
     if (!/\.(py|ipynb)$/.test(file) || /(^|\/)(tests?|fixtures?|examples?|docs?)\//.test(file)) continue;

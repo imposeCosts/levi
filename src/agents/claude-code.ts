@@ -79,7 +79,13 @@ export const claudeCodeBackend: Backend = {
     return (await which("claude")) ? null : "`claude` not on PATH";
   },
 
-  run: (task) => acpFirst("claude", task, async (prompted) => (await import("./acp/claude.js")).runClaudeAcp(task, prompted), () => runCli(task)),
+  run: (task) =>
+    acpFirst(
+      "claude",
+      task,
+      async (prompted) => (await import("./acp/claude.js")).runClaudeAcp(task, prompted),
+      () => runCli(task),
+    ),
 };
 
 /** `claude -p`, for when ACP cannot be used or `backends.transport` is `cli`. */
@@ -100,20 +106,24 @@ async function runCli(task: AgentTask): Promise<AgentResult> {
       maxTurns: cfg.backends.claudeCode.maxTurns,
       model: cfg.backends.claudeCode.model,
     });
-    const r = await box.run(args, {
-      cwd: task.ctx.root,
-      timeoutMs: 45 * 60_000,
-      keepEnv: claudeEnv(),
-      onStdoutLine: (line) => {
-        const ev = parseStreamLine(line);
-        if (ev) {
-          if (ev.type === "result") result = ev;
-          used = tokensUsed(ev) ?? used;
-          logStreamEvent(ev);
-        }
+    const r = await box.run(
+      args,
+      {
+        cwd: task.ctx.root,
+        timeoutMs: 45 * 60_000,
+        keepEnv: claudeEnv(),
+        onStdoutLine: (line) => {
+          const ev = parseStreamLine(line);
+          if (ev) {
+            if (ev.type === "result") result = ev;
+            used = tokensUsed(ev) ?? used;
+            logStreamEvent(ev);
+          }
+        },
+        // Its own tools are off, so it needs no files: the project is reached through levi's tools.
       },
-      // Its own tools are off, so it needs no files: the project is reached through levi's tools.
-    }, { cwd: task.ctx.root, access: "hidden", scratch: [mcp.dir] });
+      { cwd: task.ctx.root, access: "hidden", scratch: [mcp.dir] },
+    );
     if (!result) {
       // Older claude versions, or a crash before the result line: look for it in the buffered output.
       for (const line of r.stdout.split("\n").reverse()) {

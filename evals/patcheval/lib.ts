@@ -60,6 +60,6 @@ export function interval(k: number, n: number): [number, number] {
   if (!n) return [0, 100];
   const z2 = 1.96 ** 2;
   const mid = (k / n + z2 / (2 * n)) / (1 + z2 / n);
-  const half = (1.96 * Math.sqrt((k / n) * (1 - k / n) / n + z2 / (4 * n * n))) / (1 + z2 / n);
+  const half = (1.96 * Math.sqrt(((k / n) * (1 - k / n)) / n + z2 / (4 * n * n))) / (1 + z2 / n);
   return [Math.max(0, mid - half) * 100, Math.min(1, mid + half) * 100];
 }

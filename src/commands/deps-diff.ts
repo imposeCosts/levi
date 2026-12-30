@@ -143,7 +143,9 @@ export async function depsDiff(root: string, baseRef: string, opts: DepsDiffOpti
   const { packages, swapped } = compareLocks(before.locks, after.locks);
 
   const held: Array<{ what: string; why: string }> = [];
-  for (const [f, id] of after.unreadable) if (before.unreadable.get(f) !== id) held.push({ what: f, why: `changed, and levi ${lockKind(f) === "listed" ? "has no sources to check packages of this kind" : "cannot read this lockfile"}: check its packages by hand` });
+  for (const [f, id] of after.unreadable)
+    if (before.unreadable.get(f) !== id)
+      held.push({ what: f, why: `changed, and levi ${lockKind(f) === "listed" ? "has no sources to check packages of this kind" : "cannot read this lockfile"}: check its packages by hand` });
   for (const p of swapped) held.push({ what: `${pkgKey(p)}@${p.version}`, why: "same version, but its download location or hash changed in the lockfile" });
   const manifests = await changedManifests(top, start, head, after);
   held.push(...manifests.held);

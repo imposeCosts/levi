@@ -13,7 +13,20 @@ export function mcpServerCommand(role: Role, workRoot: string, stateRoot: string
   return {
     command: process.execPath,
     // The event-log args make the server's tool calls show up in this run's log (and live with --debug).
-    args: [...process.execArgv, entry, "mcp", "--role", role, "--root", workRoot, "--state", stateRoot, ...(opts.all ? ["--all"] : []), ...(opts.maxTurns ? ["--max-turns", String(opts.maxTurns)] : []), ...mcpEventArgs()],
+    args: [
+      ...process.execArgv,
+      entry,
+      "mcp",
+      "--role",
+      role,
+      "--root",
+      workRoot,
+      "--state",
+      stateRoot,
+      ...(opts.all ? ["--all"] : []),
+      ...(opts.maxTurns ? ["--max-turns", String(opts.maxTurns)] : []),
+      ...mcpEventArgs(),
+    ],
   };
 }
 

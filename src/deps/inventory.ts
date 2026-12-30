@@ -40,7 +40,11 @@ export function inventory(root: string, o: { sboms?: boolean } = {}): Inventory 
     else {
       try {
         const text = readFileSync(abs, "utf8");
-        const packages = sbom ? readSbom(text).packages : kind === "listed" ? listedPackages(file, text) : lockedPackages(file, text).map((p) => ({ type: purlType(p.ecosystem), name: p.name, version: p.version }));
+        const packages = sbom
+          ? readSbom(text).packages
+          : kind === "listed"
+            ? listedPackages(file, text)
+            : lockedPackages(file, text).map((p) => ({ type: purlType(p.ecosystem), name: p.name, version: p.version }));
         out.sources.push({ file, kind: sbom ? "sbom" : "lockfile", packages });
       } catch (e) {
         out.gaps.push({ file, why: `could not be read: ${(e as Error).message.slice(0, 120)}` });

@@ -88,7 +88,11 @@ export async function registryVersions(eco: EcosystemId, name: string, fetcher: 
       case "pypi": {
         const r = await get(`https://pypi.org/pypi/${encodeURIComponent(name)}/json`);
         const j = r ? ((await r.json()) as { releases?: Record<string, Array<{ yanked?: boolean }>> }) : null;
-        return j?.releases ? Object.entries(j.releases).filter(([, files]) => files.length && !files.every((f) => f.yanked)).map(([v]) => v) : null;
+        return j?.releases
+          ? Object.entries(j.releases)
+              .filter(([, files]) => files.length && !files.every((f) => f.yanked))
+              .map(([v]) => v)
+          : null;
       }
       case "cargo": {
         // Sparse index: one JSON line per version.

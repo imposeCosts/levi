@@ -12,16 +12,7 @@ export const severityRank = (s: Severity) => SEVERITY_ORDER.length - SEVERITY_OR
 export const BackendName = z.enum(["claude-code", "codex", "opencode", "cursor", "grok", "anthropic-api", "ollama"]);
 export type BackendName = z.infer<typeof BackendName>;
 
-export const EcosystemId = z.enum([
-  "npm",
-  "pypi",
-  "go",
-  "cargo",
-  "maven",
-  "nuget",
-  "rubygems",
-  "packagist",
-]);
+export const EcosystemId = z.enum(["npm", "pypi", "go", "cargo", "maven", "nuget", "rubygems", "packagist"]);
 export type EcosystemId = z.infer<typeof EcosystemId>;
 
 // ---------------------------------------------------------------------------
@@ -48,54 +39,50 @@ export type CveMcpExtraTool = z.infer<typeof CveMcpExtraTool>;
 
 export const Config = z.object({
   version: z.literal(1).default(1),
-  backends: z.object({
-    /**
-     * How levi talks to an agent's program. acp: the Agent Client Protocol, with its command line
-     * as the backup when that cannot start; cli: only the command line. Cursor always uses cli.
-     */
-    transport: z.enum(["acp", "cli"]).default("acp"),
-    /** Tried in order; the first one that is installed/configured is used. */
-    // cursor and grok are left out until chosen (-b cursor, or add them here): see the README.
-    order: z.array(BackendName).default(["claude-code", "codex", "anthropic-api", "ollama", "opencode"]),
-    anthropic: z
-      .object({
-        model: z.string().default("claude-opus-5-5"),
-        /** Model for light roles (verify votes, dependency review, regression tests). */
-        lightModel: z.string().default("claude-sonnet-5-6"),
-        effort: z.enum(["low", "medium", "high", "xhigh", "max"]).default("high"),
-        maxIterations: z.number().int().positive().default(40),
-      })
-      .prefault({}),
-    claudeCode: z
-      .object({ model: z.string().optional(), lightModel: z.string().optional().default("sonnet"), maxTurns: z.number().int().positive().default(40) })
-      .prefault({}),
-    codex: z.object({ model: z.string().optional(), lightModel: z.string().optional() }).prefault({}),
-    /** `opencode run`; model as provider/model (default: opencode's own default). */
-    opencode: z
-      .object({
-        model: z.string().optional(),
-        lightModel: z.string().optional(),
-        maxSteps: z.number().int().positive().default(40),
-        /** Extra env vars to pass through even if they look secret (e.g. a provider token ending in _TOKEN). */
-        passEnv: z.array(z.string()).default([]),
-      })
-      .prefault({}),
-    /** `cursor-agent -p`; uses your Cursor login or CURSOR_API_KEY. */
-    cursor: z
-      .object({ model: z.string().optional(), lightModel: z.string().optional(), passEnv: z.array(z.string()).default([]) })
-      .prefault({}),
-    /** `grok` (Grok Build); uses your Grok login or XAI_API_KEY. */
-    grok: z
-      .object({ model: z.string().optional(), lightModel: z.string().optional(), passEnv: z.array(z.string()).default([]) })
-      .prefault({}),
-    ollama: z
-      .object({
-        host: z.string().default("http://127.0.0.1:11434"),
-        model: z.string().default("qwen3-coder"),
-        maxIterations: z.number().int().positive().default(30),
-      })
-      .prefault({}),
-  }).prefault({}),
+  backends: z
+    .object({
+      /**
+       * How levi talks to an agent's program. acp: the Agent Client Protocol, with its command line
+       * as the backup when that cannot start; cli: only the command line. Cursor always uses cli.
+       */
+      transport: z.enum(["acp", "cli"]).default("acp"),
+      /** Tried in order; the first one that is installed/configured is used. */
+      // cursor and grok are left out until chosen (-b cursor, or add them here): see the README.
+      order: z.array(BackendName).default(["claude-code", "codex", "anthropic-api", "ollama", "opencode"]),
+      anthropic: z
+        .object({
+          model: z.string().default("claude-opus-5-5"),
+          /** Model for light roles (verify votes, dependency review, regression tests). */
+          lightModel: z.string().default("claude-sonnet-5-6"),
+          effort: z.enum(["low", "medium", "high", "xhigh", "max"]).default("high"),
+          maxIterations: z.number().int().positive().default(40),
+        })
+        .prefault({}),
+      claudeCode: z.object({ model: z.string().optional(), lightModel: z.string().optional().default("sonnet"), maxTurns: z.number().int().positive().default(40) }).prefault({}),
+      codex: z.object({ model: z.string().optional(), lightModel: z.string().optional() }).prefault({}),
+      /** `opencode run`; model as provider/model (default: opencode's own default). */
+      opencode: z
+        .object({
+          model: z.string().optional(),
+          lightModel: z.string().optional(),
+          maxSteps: z.number().int().positive().default(40),
+          /** Extra env vars to pass through even if they look secret (e.g. a provider token ending in _TOKEN). */
+          passEnv: z.array(z.string()).default([]),
+        })
+        .prefault({}),
+      /** `cursor-agent -p`; uses your Cursor login or CURSOR_API_KEY. */
+      cursor: z.object({ model: z.string().optional(), lightModel: z.string().optional(), passEnv: z.array(z.string()).default([]) }).prefault({}),
+      /** `grok` (Grok Build); uses your Grok login or XAI_API_KEY. */
+      grok: z.object({ model: z.string().optional(), lightModel: z.string().optional(), passEnv: z.array(z.string()).default([]) }).prefault({}),
+      ollama: z
+        .object({
+          host: z.string().default("http://127.0.0.1:11434"),
+          model: z.string().default("qwen3-coder"),
+          maxIterations: z.number().int().positive().default(30),
+        })
+        .prefault({}),
+    })
+    .prefault({}),
   /**
    * Which agent does what. levi sorts roles into "deep" (fix, review, threat model, plan, upgrade)
    * and "light" (verify votes, dependency review, regression tests) and picks per role. Best set in
@@ -210,9 +197,7 @@ export const Config = z.object({
       /** What to do with split votes: drop (precision) or keep (recall). */
       noiseTolerance: z.enum(["precision", "recall"]).default("precision"),
       /** Days to remediate per severity; drives due dates in findings.json. */
-      slaDays: z
-        .record(Severity, z.number().int().positive())
-        .default({ critical: 7, high: 30, medium: 90, low: 180, info: 365 }),
+      slaDays: z.record(Severity, z.number().int().positive()).default({ critical: 7, high: 30, medium: 90, low: 180, info: 365 }),
     })
     .prefault({}),
   fix: z
@@ -346,9 +331,7 @@ export const DepPolicy = z.object({
   socket: z
     .object({
       /** Alert types that block outright. */
-      blockAlerts: z
-        .array(z.string())
-        .default(["malware", "gptMalware", "troll", "protestware", "manifestConfusion"]),
+      blockAlerts: z.array(z.string()).default(["malware", "gptMalware", "troll", "protestware", "manifestConfusion"]),
       /** Alert types that send the update to the dependency agent for review. */
       reviewAlerts: z
         .array(z.string())
@@ -487,23 +470,8 @@ export type PriorReports = z.infer<typeof PriorReports>;
 // ---------------------------------------------------------------------------
 
 export const Level = z.enum(["low", "medium", "high", "critical"]);
-export const Actor = z.enum([
-  "remote_unauth",
-  "remote_auth",
-  "adjacent_network",
-  "local_user",
-  "local_admin",
-  "supply_chain",
-  "insider",
-]);
-export const Stride = z.enum([
-  "spoofing",
-  "tampering",
-  "repudiation",
-  "information_disclosure",
-  "denial_of_service",
-  "elevation_of_privilege",
-]);
+export const Actor = z.enum(["remote_unauth", "remote_auth", "adjacent_network", "local_user", "local_admin", "supply_chain", "insider"]);
+export const Stride = z.enum(["spoofing", "tampering", "repudiation", "information_disclosure", "denial_of_service", "elevation_of_privilege"]);
 
 export const Threat = z.object({
   /** T1, T2... stable across edits; never renumbered. */
@@ -530,9 +498,7 @@ export const ThreatModel = z.object({
   version: z.literal(1).default(1),
   system: z.string(),
   context: z.string(),
-  assets: z
-    .array(z.object({ name: z.string(), description: z.string(), sensitivity: Level }))
-    .default([]),
+  assets: z.array(z.object({ name: z.string(), description: z.string(), sensitivity: Level })).default([]),
   entryPoints: z
     .array(
       z.object({
@@ -558,14 +524,13 @@ export const ThreatModel = z.object({
     )
     .default([]),
   openQuestions: z.array(z.string()).default([]),
-  provenance: z
-    .object({
-      mode: z.enum(["bootstrap", "interview", "bootstrap-then-interview"]),
-      date: z.string(),
-      commit: z.string().optional(),
-      backend: z.string().optional(),
-      owner: z.string().optional(),
-    }),
+  provenance: z.object({
+    mode: z.enum(["bootstrap", "interview", "bootstrap-then-interview"]),
+    date: z.string(),
+    commit: z.string().optional(),
+    backend: z.string().optional(),
+    owner: z.string().optional(),
+  }),
 });
 export type ThreatModel = z.infer<typeof ThreatModel>;
 
@@ -584,14 +549,7 @@ export type Estimate = z.infer<typeof Estimate>;
 // Findings and their lifecycle (findings.json in .levi/private/, or in .levi/ with findings.store: repo)
 // ---------------------------------------------------------------------------
 
-export const FindingStatus = z.enum([
-  "open",
-  "triaged",
-  "false_positive",
-  "accepted",
-  "fixed",
-  "reopened",
-]);
+export const FindingStatus = z.enum(["open", "triaged", "false_positive", "accepted", "fixed", "reopened"]);
 export type FindingStatus = z.infer<typeof FindingStatus>;
 
 export const Finding = z.object({
@@ -643,13 +601,9 @@ export const LedgerEntry = Finding.extend({
       rationale: z.string(),
     })
     .optional(),
-  fix: z
-    .object({ branch: z.string(), commit: z.string().optional(), patch: z.string().optional(), /** That the fix is complete. */ estimate: Estimate.optional() })
-    .optional(),
+  fix: z.object({ branch: z.string(), commit: z.string().optional(), patch: z.string().optional(), /** That the fix is complete. */ estimate: Estimate.optional() }).optional(),
   /** Whether your code reaches the vulnerable part of this package, as an agent traced it. Says where to look first, nothing more. */
-  reachability: z
-    .object({ verdict: z.enum(["reachable", "not-found", "unknown"]), path: z.array(z.string()), why: z.string(), version: z.string(), at: z.string() })
-    .optional(),
+  reachability: z.object({ verdict: z.enum(["reachable", "not-found", "unknown"]), path: z.array(z.string()), why: z.string(), version: z.string(), at: z.string() }).optional(),
   /** That the finding is real, from the optional decision model. Decides nothing. */
   estimate: Estimate.optional(),
   /** Open when `levi scan --baseline` ran: known debt that does not fail scans (legacy projects). */

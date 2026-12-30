@@ -9,9 +9,19 @@ import { capture, commit, isolate, programs, repo, stubFetch, write } from "./su
 vi.mock("../src/util/exec.js", async (orig) => (await import("./support.js")).fakeExec(await orig()));
 process.env.XDG_CACHE_HOME = path.join(isolate(), ".cache");
 
-const lock = (o: Record<string, string>) => JSON.stringify({ lockfileVersion: 3, packages: Object.fromEntries([["", {}], ...Object.entries(o).map(([n, v]) => [`node_modules/${n}`, { version: v, resolved: `https://registry.npmjs.org/${n}/-/x.tgz`, integrity: "sha512-x" }])]) });
+const lock = (o: Record<string, string>) =>
+  JSON.stringify({
+    lockfileVersion: 3,
+    packages: Object.fromEntries([["", {}], ...Object.entries(o).map(([n, v]) => [`node_modules/${n}`, { version: v, resolved: `https://registry.npmjs.org/${n}/-/x.tgz`, integrity: "sha512-x" }])]),
+  });
 const MAL = { id: "MAL-2026-7", summary: "worm in left-otter", affected: [{ package: { name: "left-otter", ecosystem: "npm" }, versions: ["1.2.1"] }] };
-const VULN = { id: "GHSA-2222-3333-4444", summary: "bad regex", details: "", database_specific: { cwe_ids: ["CWE-1333"] }, affected: [{ package: { name: "left-otter", ecosystem: "npm" }, ranges: [{ type: "SEMVER", events: [{ introduced: "0" }, { fixed: "1.2.2" }] }] }] };
+const VULN = {
+  id: "GHSA-2222-3333-4444",
+  summary: "bad regex",
+  details: "",
+  database_specific: { cwe_ids: ["CWE-1333"] },
+  affected: [{ package: { name: "left-otter", ecosystem: "npm" }, ranges: [{ type: "SEMVER", events: [{ introduced: "0" }, { fixed: "1.2.2" }] }] }],
+};
 
 let io: ReturnType<typeof capture>;
 let root: string;
@@ -26,7 +36,10 @@ const set = (v: Record<string, string>) => (write(root, { "package-lock.json": l
 describe("levi incident", () => {
   it("finds a package that is gone again, says when, and what it could read", async () => {
     stubFetch([[/vulns\/MAL-2026-7/, MAL]]);
-    write(root, { ".github/workflows/ci.yml": "on: push\njobs:\n  a:\n    steps:\n      - run: npm ci\n        env:\n          T: ${{ secrets.NPM_TOKEN }}\n          # ${{ secrets.OLD }}\n", ".github/workflows/x.yml": "steps:\n  - run: echo ${{ secrets.OTHER }}\n" });
+    write(root, {
+      ".github/workflows/ci.yml": "on: push\njobs:\n  a:\n    steps:\n      - run: npm ci\n        env:\n          T: ${{ secrets.NPM_TOKEN }}\n          # ${{ secrets.OLD }}\n",
+      ".github/workflows/x.yml": "steps:\n  - run: echo ${{ secrets.OTHER }}\n",
+    });
     const bad = set({ "left-otter": "1.2.1" });
     const good = set({ "left-otter": "1.2.2" });
     expect(await incident(root, "mal-2026-7")).toBe(2);
@@ -89,7 +102,8 @@ describe("which versions an advisory is about", () => {
 });
 
 describe("levi watch", () => {
-  const osv = (ids: string[], more: Parameters<typeof stubFetch>[0] = []) => stubFetch([[/querybatch/, (_u: string, i: RequestInit) => ({ results: JSON.parse(String(i.body)).queries.map(() => ({ vulns: ids.map((id) => ({ id })) })) })], ...more]);
+  const osv = (ids: string[], more: Parameters<typeof stubFetch>[0] = []) =>
+    stubFetch([[/querybatch/, (_u: string, i: RequestInit) => ({ results: JSON.parse(String(i.body)).queries.map(() => ({ vulns: ids.map((id) => ({ id })) })) })], ...more]);
 
   it("passes when nothing is reported, and sends names and versions only", async () => {
     let sent = "";

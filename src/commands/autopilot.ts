@@ -186,7 +186,10 @@ export function forgetRuns(state: ProjectState, branch: string): void {
 /** The newest run, finished or not. */
 export function latestRun(state: ProjectState): RunFile | null {
   if (!existsSync(runsDir(state))) return null;
-  for (const f of readdirSync(runsDir(state)).filter((x) => x.endsWith(".json")).sort().reverse()) {
+  for (const f of readdirSync(runsDir(state))
+    .filter((x) => x.endsWith(".json"))
+    .sort()
+    .reverse()) {
     try {
       return JSON.parse(readFileSync(path.join(runsDir(state), f), "utf8")) as RunFile;
     } catch {
@@ -323,7 +326,12 @@ export async function applyPlan(root: string, plan: Plan, planFile: string, opts
         await applyDecisions(wt, work.deps, policy, depAgent, cfg.output.commitDetails);
         const applied = work.deps.filter((d) => d.applied);
         failures += work.deps.length - applied.length;
-        details.push(`${applied.length}/${work.deps.length} update(s) applied${work.deps.filter((d) => !d.applied).map((d) => `; ${d.candidate.name} held: ${(d.note ?? "").slice(0, 100)}`).join("")}`);
+        details.push(
+          `${applied.length}/${work.deps.length} update(s) applied${work.deps
+            .filter((d) => !d.applied)
+            .map((d) => `; ${d.candidate.name} held: ${(d.note ?? "").slice(0, 100)}`)
+            .join("")}`,
+        );
       }
     } catch (e) {
       failures++;
@@ -372,11 +380,17 @@ export async function applyPlan(root: string, plan: Plan, planFile: string, opts
     try {
       const total = (n: Record<Severity, number>) => SEVERITY_ORDER.reduce((sum, s) => sum + n[s], 0);
       const undone = Object.values(run.items).filter((i) => i.outcome !== "done").length;
-      const body = await prBody(wt.path, wt.base, wt.branch, [
-        `Open findings: ${total(run.before)} before, ${after ? `${total(after)} after` : "**not rescanned after**"}.${undone ? ` ${undone} plan item(s) not fully done.` : ""}`,
-        ...(reviews ? [reviews] : []),
-        "CI changes: check that jobs needing more than `contents: read` declare their own `permissions:`.",
-      ], state.ledger().findings);
+      const body = await prBody(
+        wt.path,
+        wt.base,
+        wt.branch,
+        [
+          `Open findings: ${total(run.before)} before, ${after ? `${total(after)} after` : "**not rescanned after**"}.${undone ? ` ${undone} plan item(s) not fully done.` : ""}`,
+          ...(reviews ? [reviews] : []),
+          "CI changes: check that jobs needing more than `contents: read` declare their own `permissions:`.",
+        ],
+        state.ledger().findings,
+      );
       const url = await openDraftPr(wt.path, { branch: wt.branch, title: `levi: security fixes and updates (${committed})`, body, since: wt.base, findings: state.ledger().findings });
       log.ok(`draft PR: ${url}`);
     } catch (e) {
@@ -407,7 +421,11 @@ export async function applyPlan(root: string, plan: Plan, planFile: string, opts
 
 function summarizeFixes(results: Attempt[]): string {
   const by = (o: Attempt["outcome"]) => results.filter((r) => r.outcome === o).length;
-  return [`${by("committed")} fixed`, by("false_positive") ? `${by("false_positive")} false positive` : "", by("rejected") + by("not_fixable") + by("error") ? `${by("rejected") + by("not_fixable") + by("error")} not fixed` : ""]
+  return [
+    `${by("committed")} fixed`,
+    by("false_positive") ? `${by("false_positive")} false positive` : "",
+    by("rejected") + by("not_fixable") + by("error") ? `${by("rejected") + by("not_fixable") + by("error")} not fixed` : "",
+  ]
     .filter(Boolean)
     .join(", ");
 }

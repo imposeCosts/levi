@@ -71,7 +71,20 @@ async function combine(cwd: string, pull: Pull, head: string, tip: string, cover
     if (m.exitCode !== 0 || !/^[0-9a-f]{40,64}$/.test(tree)) return null; // a conflict: for a person
   }
   if (tree === (await treeOf(head))) return { pull, commit: null, how: "included" };
-  const commit = await git(cwd, ["-c", "user.name=levi", "-c", "user.email=levi@localhost", "commit-tree", tree, "-p", head, "-p", tip, "-m", `levi: ${covers ? "replace with" : "add"} the fixes of ${branch}`]);
+  const commit = await git(cwd, [
+    "-c",
+    "user.name=levi",
+    "-c",
+    "user.email=levi@localhost",
+    "commit-tree",
+    tree,
+    "-p",
+    head,
+    "-p",
+    tip,
+    "-m",
+    `levi: ${covers ? "replace with" : "add"} the fixes of ${branch}`,
+  ]);
   return { pull, commit, how: covers ? "superset" : "merged" };
 }
 
@@ -190,7 +203,9 @@ export async function openDraftPr(cwd: string, p: NewPull): Promise<string> {
     if (u.commit) {
       await push(cwd, u.commit, u.pull.headRefName);
       const start = await git(cwd, ["merge-base", `refs/remotes/origin/${u.pull.baseRefName}`, u.commit]);
-      const notes = ["levi combined two of its branches with a git merge. **The combination was not tested**: let CI run, or run the tests yourself.", checksIn(u.pull.body), checksIn(p.body)].filter(Boolean);
+      const notes = ["levi combined two of its branches with a git merge. **The combination was not tested**: let CI run, or run the tests yourself.", checksIn(u.pull.body), checksIn(p.body)].filter(
+        Boolean,
+      );
       const body = u.how === "merged" ? await prBody(cwd, start, u.commit, notes, p.findings) : p.body;
       await describe(cwd, u.pull, block(body, (await fixIds(cwd, start, u.commit)).ids));
       log.info(`  ${u.pull.url} was open for the same: it has the new commits now, and no second one was opened`);
@@ -199,7 +214,12 @@ export async function openDraftPr(cwd: string, p: NewPull): Promise<string> {
     return u.pull.url;
   }
 
-  const overlap = e.same.length ? `\n\n## Overlap\n\n${e.same.slice(0, 5).map((s) => `- ${s.pull.url} is open and has ${s.fixes} of these fixes too.`).join("\n")}` : "";
+  const overlap = e.same.length
+    ? `\n\n## Overlap\n\n${e.same
+        .slice(0, 5)
+        .map((s) => `- ${s.pull.url} is open and has ${s.fixes} of these fixes too.`)
+        .join("\n")}`
+    : "";
   const body = block(p.body + overlap, e.ids);
   await push(cwd, `refs/heads/${p.branch}`, p.branch);
   if (e.own?.state === "OPEN") {

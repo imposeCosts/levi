@@ -39,9 +39,7 @@ describe("supply-chain gate", () => {
 
   it("blocks Socket malware and critical supply-chain alerts", () => {
     expect(evaluate(cand(), ev({ socket: { ok: true, alerts: [{ type: "malware", severity: "critical" }] } }), policy, now).verdict).toBe("block");
-    expect(
-      evaluate(cand(), ev({ socket: { ok: true, alerts: [{ type: "somethingNew", severity: "critical", category: "supplyChainRisk" }] } }), policy, now).verdict,
-    ).toBe("block");
+    expect(evaluate(cand(), ev({ socket: { ok: true, alerts: [{ type: "somethingNew", severity: "critical", category: "supplyChainRisk" }] } }), policy, now).verdict).toBe("block");
   });
 
   it("malware beats urgency: a severe fix that is malicious is still blocked", () => {

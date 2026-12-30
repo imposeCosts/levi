@@ -85,7 +85,12 @@ else { console.log(${JSON.stringify(o.status)}); process.exitCode = 1; }
     expect(r.note).toContain("dependabot-alerts");
     // An earlier finding about a setting that could not be read stays open.
     expect(r.tools).not.toContain("gh-secure/dependabot-alerts");
-    expect(readFileSync(log, "utf8").trim().split("\n").filter((l) => l.includes("secure"))).toEqual(["extension exec secure status --repo o/r"]);
+    expect(
+      readFileSync(log, "utf8")
+        .trim()
+        .split("\n")
+        .filter((l) => l.includes("secure")),
+    ).toEqual(["extension exec secure status --repo o/r"]);
   });
 
   it("allows for rulesets, private repositories and code scanning in the pipeline", async () => {

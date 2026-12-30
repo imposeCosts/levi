@@ -18,12 +18,21 @@ vi.mock("../src/knowledge/tariff.js", async (orig) => ({
   tariffTool: async (...a: unknown[]) => (tariff.calls.push(a), tariff.reply),
 }));
 const transport = vi.hoisted(() => ({ value: undefined as unknown }));
-vi.mock("@modelcontextprotocol/sdk/server/stdio.js", () => ({ StdioServerTransport: function () { return transport.value; } }));
+vi.mock("@modelcontextprotocol/sdk/server/stdio.js", () => ({
+  StdioServerTransport: function () {
+    return transport.value;
+  },
+}));
 isolate();
 
 let root: string;
 let ctx: ToolContext;
-const call = async (name: string, input?: unknown, c = ctx) => callTool(c, TOOLS.find((t) => t.name === name)!, input);
+const call = async (name: string, input?: unknown, c = ctx) =>
+  callTool(
+    c,
+    TOOLS.find((t) => t.name === name)!,
+    input,
+  );
 const text = async (name: string, input?: unknown, c = ctx) => (await call(name, input, c)).text;
 
 beforeEach(() => {
@@ -143,7 +152,10 @@ describe("packages", () => {
 
 describe("knowledge", () => {
   it("offers Tariff only when configured", async () => {
-    const names = (r: Role) => toolsFor(r).map((t) => t.name).filter((n) => n.startsWith("tariff_"));
+    const names = (r: Role) =>
+      toolsFor(r)
+        .map((t) => t.name)
+        .filter((n) => n.startsWith("tariff_"));
     expect(names("plan")).toEqual([]);
     tariff.on = true;
     expect(names("plan")).toHaveLength(6);
@@ -154,7 +166,14 @@ describe("knowledge", () => {
     await call("tariff_requirements", { topic: "jwt" });
     await call("tariff_vuln", { purl: "pkg:npm/a@1" });
     await call("tariff_policies", {});
-    expect(tariff.calls).toEqual([["search", { query: "sql", limit: 2 }], ["get", { id: "cwe:89" }], ["related", { id: "cwe:89" }], ["requirements", { topic: "jwt" }], ["vuln", { purl: "pkg:npm/a@1" }], ["policy_templates", {}]]);
+    expect(tariff.calls).toEqual([
+      ["search", { query: "sql", limit: 2 }],
+      ["get", { id: "cwe:89" }],
+      ["related", { id: "cwe:89" }],
+      ["requirements", { topic: "jwt" }],
+      ["vuln", { purl: "pkg:npm/a@1" }],
+      ["policy_templates", {}],
+    ]);
     expect(await text("tariff_vuln", {})).toBe("Error: give id or purl");
     tariff.reply = { text: "down", isError: true };
     expect(await call("tariff_get", { id: "xx" })).toEqual({ text: "Error: down", isError: true });
@@ -165,7 +184,11 @@ describe("knowledge", () => {
     vi.stubEnv("XDG_DATA_HOME", tmp());
     expect(listSkills()).toEqual([]);
     write(path.join(process.env.XDG_DATA_HOME!, "levi/skills/trailofbits", TOB_COMMIT, "plugins"), {
-      "p/skills/z/SKILL.md": "---\ndescription: finds\n  bugs\n---\nbody", "p/skills/a/SKILL.md": "no front matter", "p/skills/bad/SKILL.md": "---\na: [\n---\n", "p/skills/empty/x": "", "q/readme": "",
+      "p/skills/z/SKILL.md": "---\ndescription: finds\n  bugs\n---\nbody",
+      "p/skills/a/SKILL.md": "no front matter",
+      "p/skills/bad/SKILL.md": "---\na: [\n---\n",
+      "p/skills/empty/x": "",
+      "q/readme": "",
     });
     expect(toolsFor("chat").map((t) => t.name)).toContain("read_skill");
     expect(await text("list_skills")).toBe("p:a: \np:bad: \np:z: finds bugs");

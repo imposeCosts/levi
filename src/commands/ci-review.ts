@@ -42,7 +42,10 @@ export async function reviewPipelines(root: string, b: Backend, ctx: ToolContext
   const res = await b.run({
     role: "pipeline",
     system: pipelineSystem(),
-    prompt: pipelinePrompt(files, report.findings.filter((f) => f.file && files.includes(f.file)).map((f) => `${f.file}:${f.line ?? 1} ${f.title}`)),
+    prompt: pipelinePrompt(
+      files,
+      report.findings.filter((f) => f.file && files.includes(f.file)).map((f) => `${f.file}:${f.line ?? 1} ${f.title}`),
+    ),
     ctx,
     stateRoot: root,
     label: "review CI pipelines",
@@ -96,6 +99,8 @@ export async function ciReview(root: string, o: CiReviewOptions): Promise<number
   }
   if (dropped) log.warn(`${dropped} finding(s) left out: they name places that do not exist`);
   if (unread.length) log.warn(`not read: ${unread.slice(0, 10).join(", ")}`);
-  log.ok(`${kept.length ? SEVERITY_ORDER.flatMap((s) => (kept.some((f) => f.severity === s) ? [`${kept.filter((f) => f.severity === s).length} ${s}`] : [])).join(" · ") : "no findings"}; report: ${file}`);
+  log.ok(
+    `${kept.length ? SEVERITY_ORDER.flatMap((s) => (kept.some((f) => f.severity === s) ? [`${kept.filter((f) => f.severity === s).length} ${s}`] : [])).join(" · ") : "no findings"}; report: ${file}`,
+  );
   return failing.length ? 2 : unread.length || dropped ? 1 : 0;
 }

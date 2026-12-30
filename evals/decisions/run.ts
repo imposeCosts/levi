@@ -46,7 +46,9 @@ const usable = raw.flatMap((c) => {
   const text = (fs: Array<z.infer<typeof Func>>) => fs.map((f) => f.snippet).join("\n\n");
   const d = p.data;
   const [before, after] = [text(d.vul_func), text(d.fix_func)];
-  return before === after ? [] : [{ id: d.cve_id, file: d.vul_func[0]!.file_path, before, after, problem: { title: "Reported vulnerability", message: d.cve_description, cwe: Object.keys(d.cwe_info) } }];
+  return before === after
+    ? []
+    : [{ id: d.cve_id, file: d.vul_func[0]!.file_path, before, after, problem: { title: "Reported vulnerability", message: d.cve_description, cwe: Object.keys(d.cwe_info) } }];
 });
 // The same random CVEs every time: the dataset is sorted, so its first ones would all be alike.
 const order = (id: string) => createHash("sha256").update(`levi ${id}`).digest("hex");

@@ -73,7 +73,10 @@ export function showPlan(plan: Plan): void {
 /** `levi go`: check, fix and offer a draft pull request, for people who do not work in security. */
 export async function go(root: string, o: GoOptions, tty = canAsk()): Promise<number> {
   if (!tty && !o.yes) throw new Error("levi go asks a few questions, so it needs a terminal (or --yes)");
-  if (!(await isGitRepo(root))) throw new Error("levi keeps your app safe by working on a copy, and needs git for that. In your app's folder: put files with passwords (such as .env) in .gitignore, run `git init`, then `git add -A` and `git commit -m start`. Or ask your coding assistant to do it");
+  if (!(await isGitRepo(root)))
+    throw new Error(
+      "levi keeps your app safe by working on a copy, and needs git for that. In your app's folder: put files with passwords (such as .env) in .gitignore, run `git init`, then `git add -A` and `git commit -m start`. Or ask your coding assistant to do it",
+    );
   if (!(await headCommit(root))) throw new Error("nothing is saved in git yet: put files with passwords (such as .env) in .gitignore, then run `git add -A` and `git commit -m start`");
   const budget = o.budget ?? GO_BUDGET;
   const maxMinutes = o.maxMinutes ?? GO_MINUTES;
@@ -81,7 +84,10 @@ export async function go(root: string, o: GoOptions, tty = canAsk()): Promise<nu
 
   const state = new ProjectState(root);
   const agent = o.backend ?? (await candidates("fix", state.config()))[0];
-  if (!agent) throw new Error("levi needs an AI assistant that can write code. The simplest is Claude Code: install it from https://claude.com/claude-code, run `claude` once to log in, then run `levi go` again");
+  if (!agent)
+    throw new Error(
+      "levi needs an AI assistant that can write code. The simplest is Claude Code: install it from https://claude.com/claude-code, run `claude` once to log in, then run `levi go` again",
+    );
   const missing = await missingScanners(state);
   const unfinished = state.exists() ? resumableRun(state) : null;
 
@@ -97,7 +103,8 @@ export async function go(root: string, o: GoOptions, tty = canAsk()): Promise<nu
   say("");
   if (!o.yes && !(await confirm({ message: "Start?", default: true }))) return 0;
 
-  if (missing.length && (await quietly(() => setup(root, { yes: true, tools: missing }))) !== 0) say(yellow("Some checking tools could not be installed, so some problems may be missed. `levi setup` shows why."));
+  if (missing.length && (await quietly(() => setup(root, { yes: true, tools: missing }))) !== 0)
+    say(yellow("Some checking tools could not be installed, so some problems may be missed. `levi setup` shows why."));
 
   // 2. Set up. Later runs only ask what is still unknown.
   const known = state.exists() && state.project().exposure !== "unknown";
@@ -117,7 +124,9 @@ export async function go(root: string, o: GoOptions, tty = canAsk()): Promise<nu
     if (!plan) throw new Error("the check did not finish: `levi logs latest` shows what happened");
     const skipped = plan.context.stats.scannersSkipped.length;
     if (!plan.items.length) {
-      say(`\n${green("✓")} levi found nothing to fix.${skipped ? " Some checks could not run: `levi doctor` shows which." : ""}\n  No check finds everything. Run \`levi go\` again when your app has changed.`);
+      say(
+        `\n${green("✓")} levi found nothing to fix.${skipped ? " Some checks could not run: `levi doctor` shows which." : ""}\n  No check finds everything. Run \`levi go\` again when your app has changed.`,
+      );
       return 0;
     }
     showPlan(plan);
@@ -138,7 +147,16 @@ export async function go(root: string, o: GoOptions, tty = canAsk()): Promise<nu
   const committed = items.reduce((n, i) => n + i.commits, 0);
   say(`\n${bold("Result")}`);
   for (const i of items) {
-    const [mark, word] = i.outcome === "done" ? [green("✓"), "fixed"] : i.outcome === "partial" ? [yellow("◐"), "partly fixed"] : i.outcome === "by-hand" ? ["·", "needs you, see above"] : i.outcome === "skipped" ? ["·", "nothing had to change"] : [red("✗"), "not fixed: no safe fix was found"];
+    const [mark, word] =
+      i.outcome === "done"
+        ? [green("✓"), "fixed"]
+        : i.outcome === "partial"
+          ? [yellow("◐"), "partly fixed"]
+          : i.outcome === "by-hand"
+            ? ["·", "needs you, see above"]
+            : i.outcome === "skipped"
+              ? ["·", "nothing had to change"]
+              : [red("✗"), "not fixed: no safe fix was found"];
     say(`  ${mark} ${oneLine(i.title)}: ${word}`);
   }
   const cost = runUsage().cost_usd;
@@ -171,4 +189,3 @@ export async function go(root: string, o: GoOptions, tty = canAsk()): Promise<nu
   }
   return 0;
 }
-

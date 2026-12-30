@@ -16,7 +16,7 @@ export function readTarGz(data: Buffer): Map<string, Buffer> {
   const tar = gunzipSync(data, { maxOutputLength: MAX_UNPACKED });
   const files = new Map<string, Buffer>();
   let longName: string | null = null;
-  for (let off = 0; off + 512 <= tar.length; ) {
+  for (let off = 0; off + 512 <= tar.length;) {
     const h = tar.subarray(off, off + 512);
     if (h[0] === 0) break;
     const size = Number.parseInt(str(h.subarray(124, 136)).trim() || "0", 8);

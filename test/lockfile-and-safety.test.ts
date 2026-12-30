@@ -129,7 +129,10 @@ describe("agent output parsing", () => {
       expect(list(t)).toEqual({ value: JSON.parse(good), items: [ok], broken: false });
     }
     // Broken: wherever the bad entry is, the others stay.
-    for (const t of [[bad, JSON.stringify(ok)], [JSON.stringify(ok), bad]]) {
+    for (const t of [
+      [bad, JSON.stringify(ok)],
+      [JSON.stringify(ok), bad],
+    ]) {
       expect(list(`{"read": [], "findings": [${t.join(", ")}]}`)).toEqual({ value: undefined, items: [ok], broken: true });
     }
     expect(list(`{"findings": [${JSON.stringify(ok)}, {"file": "c.p`)).toMatchObject({ items: [ok], broken: true }); // cut off

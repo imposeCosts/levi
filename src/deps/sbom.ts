@@ -31,7 +31,8 @@ export function parsePurl(purl: string): { type: string; name: string; version?:
 }
 
 /** Names that mean the same package: PyPI ignores case and separators; Go versions may start with v. */
-export const sameName = (type: string, name: string) => (type === "pypi" ? name.toLowerCase().replace(/[-_.]+/g, "-") : ["npm", "nuget", "composer", "github"].includes(type) ? name.toLowerCase() : name);
+export const sameName = (type: string, name: string) =>
+  type === "pypi" ? name.toLowerCase().replace(/[-_.]+/g, "-") : ["npm", "nuget", "composer", "github"].includes(type) ? name.toLowerCase() : name;
 export const sameVersion = (type: string, v: string) => (type === "golang" || type === "composer" ? v.replace(/^v/, "") : v);
 export const listedKey = (p: Pick<Listed, "type" | "name">) => `${p.type}:${sameName(p.type, p.name)}`;
 
@@ -101,7 +102,8 @@ export function diffLists(before: Listed[], after: Listed[]): ListDiff {
   for (const [k, g] of b) {
     const old = a.get(k);
     if (!old) out.added.push(...each(g));
-    else if (g.versions.size !== old.versions.size || [...g.versions].some((v) => !old.versions.has(v))) out.changed.push({ type: g.p.type, name: g.p.name, from: [...old.versions].sort(), to: [...g.versions].sort() });
+    else if (g.versions.size !== old.versions.size || [...g.versions].some((v) => !old.versions.has(v)))
+      out.changed.push({ type: g.p.type, name: g.p.name, from: [...old.versions].sort(), to: [...g.versions].sort() });
   }
   for (const [k, g] of a) if (!b.has(k)) out.removed.push(...each(g));
   const by = (x: { type: string; name: string }, y: { type: string; name: string }) => x.type.localeCompare(y.type) || x.name.localeCompare(y.name);

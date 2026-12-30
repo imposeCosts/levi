@@ -14,8 +14,18 @@ import { capture, finding, isolate, levi, repo, saveFindings, stubFetch, tmp, wr
 vi.mock("../src/scanners/run.js", async (orig) => ({ ...(await orig<object>()), scanRepo: vi.fn() }));
 isolate();
 
-const ROUTE = 'export function GET(req) {\n  const id = req.query.id;\n  return db.invoice(id);\n}\n';
-const claim = (o: object = {}) => ({ file: "src/api.js", line: 3, quote: "return db.invoice(id);", cwe: "CWE-639", severity: "high", title: "Anyone can read any invoice", problem: "No owner check.", attack: "GET ?id=2", ...o });
+const ROUTE = "export function GET(req) {\n  const id = req.query.id;\n  return db.invoice(id);\n}\n";
+const claim = (o: object = {}) => ({
+  file: "src/api.js",
+  line: 3,
+  quote: "return db.invoice(id);",
+  cwe: "CWE-639",
+  severity: "high",
+  title: "Anyone can read any invoice",
+  problem: "No owner check.",
+  attack: "GET ?id=2",
+  ...o,
+});
 const answer = (findings: unknown[], read = ["src/api.js"]) => `\`\`\`json\n${JSON.stringify({ read, findings })}\n\`\`\``;
 const TRUE = "VERDICT: TRUE_POSITIVE\nCONFIDENCE: 9\nRATIONALE: src/api.js:3 has no check";
 const FALSE = "VERDICT: FALSE_POSITIVE\nCONFIDENCE: 9\nRATIONALE: checked in src/api.js:2";
@@ -61,7 +71,12 @@ describe("agents look for vulnerabilities themselves", () => {
     const a = agents({ "claude-code": by({ hunt: answer([claim(), claim({ line: 2, quote: "const id = req.query.id;", cwe: "CWE-20", title: "Input is not checked" })]) }) });
     await scan();
     expect(a["claude-code"].calls[0]!.prompt).toContain("LEAD-TITLE");
-    expect(st.ledger().findings.map((f) => f.category).sort()).toEqual(["CWE-20", "CWE-639"]);
+    expect(
+      st
+        .ledger()
+        .findings.map((f) => f.category)
+        .sort(),
+    ).toEqual(["CWE-20", "CWE-639"]);
   });
 
   it("and a verifier closes what is wrong", async () => {
@@ -124,15 +139,23 @@ describe("what was read", () => {
     const broken = (...findings: string[]) => `\`\`\`json\n{"read": ["src/a.php"], "findings": [${findings.join(", ")}]}\n\`\`\``;
     const run = async (first: string, second: string | Error) => {
       let n = 0;
-      const a = agents({ "claude-code": by({ hunt: () => {
-        if (n++ === 0) return first;
-        if (second instanceof Error) throw second;
-        return second;
-      } }) });
+      const a = agents({
+        "claude-code": by({
+          hunt: () => {
+            if (n++ === 0) return first;
+            if (second instanceof Error) throw second;
+            return second;
+          },
+        }),
+      });
       await scan();
       return a["claude-code"].calls.filter((c) => c.role === "hunt");
     };
-    const titles = () => st.ledger().findings.map((f) => f.title).sort();
+    const titles = () =>
+      st
+        .ledger()
+        .findings.map((f) => f.title)
+        .sort();
 
     beforeEach(() => {
       rmSync(path.join(root, "src/api.js"));
@@ -173,7 +196,11 @@ describe("what was read", () => {
   it("is limited per scan, and the rest is named", async () => {
     write(root, Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`src/f${i}.js`, `export const a${i} = 1;\n`])));
     levi(root, { triage: { hunt: { maxBatches: 1 } } });
-    const all = (t: AgentTask) => answer([], [...t.prompt.matchAll(/^(\S+\.js) \(\d+ lines\)$/gm)].map((m) => m[1]!));
+    const all = (t: AgentTask) =>
+      answer(
+        [],
+        [...t.prompt.matchAll(/^(\S+\.js) \(\d+ lines\)$/gm)].map((m) => m[1]!),
+      );
     const a = agents({ "claude-code": by({ hunt: all }) });
     await scan();
     expect(a["claude-code"].calls).toHaveLength(1);
@@ -185,7 +212,13 @@ describe("what was read", () => {
 
   it("stops after two failures in a row instead of failing on every batch", async () => {
     write(root, Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`src/f${i}.js`, `export const a${i} = 1;\n`])));
-    const a = agents({ "claude-code": by({ hunt: () => { throw new Error("bad answer"); } }) });
+    const a = agents({
+      "claude-code": by({
+        hunt: () => {
+          throw new Error("bad answer");
+        },
+      }),
+    });
     await scan();
     expect(a["claude-code"].calls.length).toBeLessThanOrEqual(3);
   });
@@ -206,7 +239,19 @@ describe("hostile projects and answers", () => {
     const t = (o: object) => toFinding(claim(o), root, files);
     expect(t({})).toMatchObject({ file: "src/api.js", line: 3, cwe: ["CWE-639"] });
     expect(t({ line: 1 })?.line).toBe(3); // the quote decides
-    for (const bad of [{ file: "../x.js" }, { file: "/etc/passwd" }, { file: "secret.js", line: 1, quote: "const k = 12345;" }, { file: "src/nope.js" }, { quote: "db.other(id)" }, { quote: "" }, { line: 900 }, { line: -1 }, { severity: "awful" }, { title: "" }]) expect(t(bad), JSON.stringify(bad)).toBeNull();
+    for (const bad of [
+      { file: "../x.js" },
+      { file: "/etc/passwd" },
+      { file: "secret.js", line: 1, quote: "const k = 12345;" },
+      { file: "src/nope.js" },
+      { quote: "db.other(id)" },
+      { quote: "" },
+      { line: 900 },
+      { line: -1 },
+      { severity: "awful" },
+      { title: "" },
+    ])
+      expect(t(bad), JSON.stringify(bad)).toBeNull();
     expect(toFinding("x", root, files)).toBeNull();
   });
 
@@ -244,7 +289,12 @@ describe("hostile projects and answers", () => {
   it("puts every file in exactly one batch", () => {
     const files = Array.from({ length: 50 }, (_, i) => ({ file: `d${i % 7}/f${i}.js`, lines: i === 3 ? 9000 : 400, hash: "", score: 50 - i }));
     const b = makeBatches(files);
-    expect(b.flat().map((f) => f.file).sort()).toEqual(files.map((f) => f.file).sort());
+    expect(
+      b
+        .flat()
+        .map((f) => f.file)
+        .sort(),
+    ).toEqual(files.map((f) => f.file).sort());
     expect(b.every((x) => x.length <= 8 && (x.length === 1 || x.reduce((n, f) => n + f.lines, 0) <= 3500))).toBe(true);
   });
 });

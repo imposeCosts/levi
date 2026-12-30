@@ -90,7 +90,10 @@ async function load(p: PackageRef): Promise<Contents> {
   const urls = meta.data?.urls ?? [];
   const sdist = urls.find((f) => f.packagetype === "sdist" && /\.(tar\.gz|tgz)$/.test(f.filename ?? ""));
   const wheel = pickWheel(urls);
-  for (const [kind, f] of [["sdist", sdist], ["wheel", wheel]] as const) {
+  for (const [kind, f] of [
+    ["sdist", sdist],
+    ["wheel", wheel],
+  ] as const) {
     if (!f?.url) continue;
     const data = await download(f.url, "files.pythonhosted.org", f.digests?.sha256 ?? "");
     if (kind === "sdist") for (const [n, b] of readTarGz(data)) out.set(`sdist/${stripTop(n)}`, b);
@@ -147,7 +150,8 @@ export async function contentsDiff(to: Contents, from: Contents, workDir: string
     const b = to.get(n);
     return !a || !b || !a.equals(b);
   });
-  const weight = (n: string) => (runsByItself(n) ? 0 : /(^|\/)(pyproject\.toml|setup\.cfg|Cargo\.toml|__init__\.py|entry_points\.txt)$/.test(n) ? 1 : /(^|\/)(tests?|docs?|examples?|benches)\//.test(n) ? 3 : 2);
+  const weight = (n: string) =>
+    runsByItself(n) ? 0 : /(^|\/)(pyproject\.toml|setup\.cfg|Cargo\.toml|__init__\.py|entry_points\.txt)$/.test(n) ? 1 : /(^|\/)(tests?|docs?|examples?|benches)\//.test(n) ? 3 : 2;
   changed.sort((a, b) => weight(a) - weight(b) || a.localeCompare(b));
   const list = changed.map((n) => `${!from.has(n) ? "A" : !to.has(n) ? "D" : "M"} ${n}`);
   const out = [`${changed.length} file(s) differ:`, ...list.slice(0, 300), ...(list.length > 300 ? [`... and ${list.length - 300} more`] : []), ""];

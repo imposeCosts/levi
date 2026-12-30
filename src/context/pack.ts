@@ -50,7 +50,10 @@ const OPEN_STATUS = new Set(["unmitigated", "partially_mitigated"]);
 const RANK = { existential: 0, critical: 1, high: 2, medium: 3, low: 4 } as const;
 
 function topThreats(tm: ThreatModel | null, n: number) {
-  return [...(tm?.threats ?? [])].filter((t) => OPEN_STATUS.has(t.status)).sort((a, b) => RANK[a.impact] - RANK[b.impact]).slice(0, n);
+  return [...(tm?.threats ?? [])]
+    .filter((t) => OPEN_STATUS.has(t.status))
+    .sort((a, b) => RANK[a.impact] - RANK[b.impact])
+    .slice(0, n);
 }
 
 function rulesFor(tm: ThreatModel | null): string[] {

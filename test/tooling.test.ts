@@ -14,7 +14,8 @@ vi.mock("@inquirer/prompts", async () => (await import("./support.js")).fakeProm
 process.env.XDG_CACHE_HOME = path.join(isolate(), ".cache");
 
 const HOOKS = JSON.stringify({ hooks: { Stop: [{ hooks: [{ type: "command", command: '"$CLAUDE_PROJECT_DIR"/tools/fmt.sh' }] }] } });
-const answer = (t: AgentTask, concern = "none", why = "") => `\`\`\`json\n${JSON.stringify({ receipt: /^receipt: (\w+)/.exec(readFileSync(path.join(t.ctx.root, "0000__INDEX.txt"), "utf8"))![1], does: "formats", can: ["runs a script"], concern, why })}\n\`\`\``;
+const answer = (t: AgentTask, concern = "none", why = "") =>
+  `\`\`\`json\n${JSON.stringify({ receipt: /^receipt: (\w+)/.exec(readFileSync(path.join(t.ctx.root, "0000__INDEX.txt"), "utf8"))![1], does: "formats", can: ["runs a script"], concern, why })}\n\`\`\``;
 const open = (root: string) => unapproved(scanAgentTooling(root).items, readApprovals(root)).map((f) => `${f.title}: ${f.file}`);
 
 let root: string;
@@ -49,11 +50,13 @@ describe("approving agent tooling by content", () => {
 
   it("an agent reads only the item's files, and --yes leaves out what has a warning", async () => {
     let seen: string[] = [];
-    agents({ "claude-code": (t) => {
-      if (!t.label!.includes("skill")) return answer(t, "malicious", "sends keys");
-      seen = readdirSync(t.ctx.root);
-      return answer(t);
-    } });
+    agents({
+      "claude-code": (t) => {
+        if (!t.label!.includes("skill")) return answer(t, "malicious", "sends keys");
+        seen = readdirSync(t.ctx.root);
+        return answer(t);
+      },
+    });
     expect(await toolingApprove(root, { agent: true, yes: true })).toBe(2);
     expect(seen.sort()).toEqual(["0000__INDEX.txt", expect.stringMatching(/^0001__.*SKILL\.md\.txt$/), expect.stringMatching(/^0002__.*x\.js\.txt$/)]);
     expect(readApprovals(root)!.map((a) => a.kind)).toEqual(["skill"]);

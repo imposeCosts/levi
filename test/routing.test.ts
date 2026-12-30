@@ -72,14 +72,23 @@ describe("the steps", () => {
   });
   it("are on by default, and off when you say so, with -b and in single mode", () => {
     expect(picksPerFinding(Config.parse({}))).toBe(true);
-    for (const [routing, yes] of [["on", true], [true, true], ["off", false], [false, false]]) expect(picksPerFinding(on({ routing }))).toBe(yes);
+    for (const [routing, yes] of [
+      ["on", true],
+      [true, true],
+      ["off", false],
+      [false, false],
+    ])
+      expect(picksPerFinding(on({ routing }))).toBe(yes);
     expect(() => on({ routing: "maybe" })).toThrow();
     expect(picksPerFinding(on(), "codex")).toBe(false);
     expect(picksPerFinding(on({ mode: "single" }))).toBe(false);
   });
   it("follow your own setting, whatever a repository says", () => {
     const dir = path.join(process.env.XDG_CONFIG_HOME!, "levi");
-    for (const [mine, theirs] of [["off", "on"], ["on", "off"]] as const) {
+    for (const [mine, theirs] of [
+      ["off", "on"],
+      ["on", "off"],
+    ] as const) {
       write(dir, { "config.yaml": `agents:\n  routing: ${mine}\n` });
       expect(effectiveConfig(tmp(), { agents: { routing: theirs } }).agents.routing).toBe(mine);
     }
@@ -113,7 +122,9 @@ let io: ReturnType<typeof capture>;
 async function start(cfg: object = {}, cwe = "CWE-1004") {
   root = repo({ "src/c.js": VULN });
   state = levi(root, { scanners: only, fix: { regressionTests: { enabled: false } }, backends: { claudeCode: { model: "opus" } }, ...cfg });
-  programs.set("opengrep", (_a: string[], o: { cwd?: string }) => sarif(readFileSync(path.join(o.cwd!, "src/c.js"), "utf8").includes("httpOnly") ? [] : [{ ruleId: "cookie", severity: "5.0", snippet: "r.cookie", file: "src/c.js" }]));
+  programs.set("opengrep", (_a: string[], o: { cwd?: string }) =>
+    sarif(readFileSync(path.join(o.cwd!, "src/c.js"), "utf8").includes("httpOnly") ? [] : [{ ruleId: "cookie", severity: "5.0", snippet: "r.cookie", file: "src/c.js" }]),
+  );
   await runScan(root, { minSeverity: "low", verify: false });
   const l = state.ledger();
   for (const e of l.findings) Object.assign(e, { file: "src/c.js", cwe: [cwe], severity: "medium" });
@@ -133,7 +144,10 @@ describe("levi fix with agents.routing on", () => {
     await start();
     const a = agents({ "claude-code": (t) => (t.role === "review" ? ACCEPT : (edit(t), reply())) });
     expect(await fix(root, {})).toBe(0);
-    expect(a["claude-code"].calls.map((c) => [c.role, model(c)])).toEqual([["fix", "sonnet"], ["review", "opus"]]);
+    expect(a["claude-code"].calls.map((c) => [c.role, model(c)])).toEqual([
+      ["fix", "sonnet"],
+      ["review", "opus"],
+    ]);
     expect(io.err()).toContain("lighter model first: cookie flags (CWE-1004)");
     expect(io.err()).not.toContain("reviewed by the same model");
     expect(outcomes()).toEqual([["sonnet", "accepted", undefined]]);
@@ -145,11 +159,21 @@ describe("levi fix with agents.routing on", () => {
     expect(await fix(root, {})).toBe(1);
     expect(a["claude-code"].calls.map(model)).toEqual(["sonnet", "opus", "opus"]);
     expect(a["claude-code"].calls[1]!.prompt).toContain("The scanner still reports");
-    expect(outcomes()).toEqual([["sonnet", "rejected", "rescan"], ["opus", "rejected", "rescan"], ["opus", "rejected", "rescan"]]);
+    expect(outcomes()).toEqual([
+      ["sonnet", "rejected", "rescan"],
+      ["opus", "rejected", "rescan"],
+      ["opus", "rejected", "rescan"],
+    ]);
   });
 
   it("does not let the light model close a finding, or end the run with an error", async () => {
-    for (const first of [() => reply("false_positive"), () => reply("not_fixable"), () => { throw new Error("odd answer"); }]) {
+    for (const first of [
+      () => reply("false_positive"),
+      () => reply("not_fixable"),
+      () => {
+        throw new Error("odd answer");
+      },
+    ]) {
       await start();
       const a = agents({ "claude-code": (t) => (t.role === "review" ? ACCEPT : model(t) === "sonnet" ? first() : (edit(t), reply())) });
       expect(await fix(root, {})).toBe(0);
@@ -160,7 +184,9 @@ describe("levi fix with agents.routing on", () => {
   it("goes on with another program when the first reaches its limit", async () => {
     await start();
     const a = agents({
-      "claude-code": () => { throw new Error("429 rate limit"); },
+      "claude-code": () => {
+        throw new Error("429 rate limit");
+      },
       codex: (t) => (t.role === "review" ? ACCEPT : (edit(t), reply())),
     });
     expect(await fix(root, {})).toBe(0);
@@ -169,7 +195,11 @@ describe("levi fix with agents.routing on", () => {
   });
 
   it("uses the strong model for the others, and changes nothing when it is off", async () => {
-    for (const [cfg, cwe] of [[{}, "CWE-862"], [{}, "CWE-89"], [{ agents: { routing: "off" } }, "CWE-1004"]] as const) {
+    for (const [cfg, cwe] of [
+      [{}, "CWE-862"],
+      [{}, "CWE-89"],
+      [{ agents: { routing: "off" } }, "CWE-1004"],
+    ] as const) {
       await start(cfg, cwe);
       const a = agents({ "claude-code": (t) => (t.role === "review" ? ACCEPT : (edit(t), reply())) });
       expect(await fix(root, {})).toBe(0);
@@ -182,7 +212,11 @@ describe("levi fix with agents.routing on", () => {
     agents({ "claude-code": (t) => (t.role === "review" ? ACCEPT : (edit(t), reply())) });
     await fix(root, {});
     const text = readFileSync(state.p("private", "routing.jsonl"), "utf8");
-    expect(Object.keys(JSON.parse(text)).filter((k) => !["cost", "tokens"].includes(k)).sort()).toEqual(["at", "attempt", "backend", "cwe", "language", "level", "model", "ms", "result", "role", "severity"]);
+    expect(
+      Object.keys(JSON.parse(text))
+        .filter((k) => !["cost", "tokens"].includes(k))
+        .sort(),
+    ).toEqual(["at", "attempt", "backend", "cwe", "language", "level", "model", "ms", "result", "role", "severity"]);
     expect(text).not.toMatch(/src\/c|cookie|why/);
     expect(git(root, "status", "--porcelain", "-uall")).not.toContain("routing");
     expect(await doctor(root, { routing: true })).toBe(0);

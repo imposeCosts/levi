@@ -28,7 +28,10 @@ beforeEach(() => {
 });
 
 describe("what to upgrade to", () => {
-  const cycles = [{ cycle: "24", eol: "2099-01-01", latest: "24.3.0" }, { cycle: "16", eol: "2020-01-01", latest: "16.20.2" }];
+  const cycles = [
+    { cycle: "24", eol: "2099-01-01", latest: "24.3.0" },
+    { cycle: "16", eol: "2020-01-01", latest: "16.20.2" },
+  ];
   const work = () => path.join(tmp(), "w");
 
   it("resolves runtimes, frameworks and packages", async () => {
@@ -52,7 +55,16 @@ describe("what to upgrade to", () => {
   });
 
   it("guesses the ecosystem from the manifest", () => {
-    for (const [f, eco] of [["package.json", "npm"], ["Pipfile", "pypi"], ["go.mod", "go"], ["Cargo.toml", "cargo"], ["Gemfile", "rubygems"], ["composer.json", "packagist"], ["pom.xml", "maven"], ["a.csproj", "nuget"]] as const) {
+    for (const [f, eco] of [
+      ["package.json", "npm"],
+      ["Pipfile", "pypi"],
+      ["go.mod", "go"],
+      ["Cargo.toml", "cargo"],
+      ["Gemfile", "rubygems"],
+      ["composer.json", "packagist"],
+      ["pom.xml", "maven"],
+      ["a.csproj", "nuget"],
+    ] as const) {
       const d = tmp();
       write(d, { [f]: "" });
       expect(guessEcosystem(d)).toBe(eco);
@@ -62,15 +74,39 @@ describe("what to upgrade to", () => {
   it("rewrites every version declaration of a runtime", () => {
     const d = tmp();
     const wf = "      node-version: 16\n      python-version: '3.8'\n";
-    write(d, { ".nvmrc": "v16.1\n", "package.json": '{"engines":{"node":">=16"}}', ".tool-versions": "nodejs 16\npython 3.8\n", Dockerfile: "FROM node:16-alpine\nFROM python:3.8\n", ".github/workflows/ci.yml": wf, ".python-version": "3.8\n", "runtime.txt": "python-3.8.1", "pyproject.toml": 'requires-python = ">=3.8"\n', "go.mod": "module x\ngo 1.19\n", ".ruby-version": "ruby-2.7\n", "composer.json": '{"require":{"php":"^7.4"}}', "global.json": '{"sdk":{"version":"6.0.100"}}' });
+    write(d, {
+      ".nvmrc": "v16.1\n",
+      "package.json": '{"engines":{"node":">=16"}}',
+      ".tool-versions": "nodejs 16\npython 3.8\n",
+      Dockerfile: "FROM node:16-alpine\nFROM python:3.8\n",
+      ".github/workflows/ci.yml": wf,
+      ".python-version": "3.8\n",
+      "runtime.txt": "python-3.8.1",
+      "pyproject.toml": 'requires-python = ">=3.8"\n',
+      "go.mod": "module x\ngo 1.19\n",
+      ".ruby-version": "ruby-2.7\n",
+      "composer.json": '{"require":{"php":"^7.4"}}',
+      "global.json": '{"sdk":{"version":"6.0.100"}}',
+    });
     expect(bumpRuntime(d, "nodejs", "22")).toEqual([".nvmrc", "package.json", ".tool-versions", "Dockerfile", path.join(".github", "workflows", "ci.yml")]);
     bumpRuntime(d, "python", "3.13");
-    for (const [p, v] of [["go", "1.24"], ["ruby", "3.4"], ["php", "8.4"], ["dotnet", "9.0"]] as const) expect(bumpRuntime(d, p, v)).toHaveLength(1);
+    for (const [p, v] of [
+      ["go", "1.24"],
+      ["ruby", "3.4"],
+      ["php", "8.4"],
+      ["dotnet", "9.0"],
+    ] as const)
+      expect(bumpRuntime(d, p, v)).toHaveLength(1);
     const read = (f: string) => readFileSync(path.join(d, f), "utf8");
     expect(read("Dockerfile")).toBe("FROM node:22-alpine\nFROM python:3.13\n");
     expect(read(".github/workflows/ci.yml")).toBe("      node-version: 22\n      python-version: '3.13'\n");
     expect([read(".nvmrc"), read("package.json"), read("runtime.txt"), read("pyproject.toml")]).toEqual(["v22\n", '{"engines":{"node":">=22"}}', "python-3.13", 'requires-python = ">=3.13"\n']);
-    expect([read("go.mod"), read(".ruby-version"), read("composer.json"), read("global.json")]).toEqual(["module x\ngo 1.24\n", "ruby-3.4\n", '{"require":{"php":">=8.4"}}', '{"sdk":{"version":"9.0.100"}}']);
+    expect([read("go.mod"), read(".ruby-version"), read("composer.json"), read("global.json")]).toEqual([
+      "module x\ngo 1.24\n",
+      "ruby-3.4\n",
+      '{"require":{"php":">=8.4"}}',
+      '{"sdk":{"version":"9.0.100"}}',
+    ]);
     expect(bumpRuntime(d, "cobol", "1")).toEqual([]);
   });
 });
@@ -84,12 +120,19 @@ describe("levi upgrade", () => {
     state = levi(root, { scanners: only, fix, ...more } as never);
     programs.set("opengrep", (_a, o) => sarif(readFileSync(path.join(o.cwd!, "app.js"), "utf8").includes("eval") ? [{ ruleId: "eval", file: "app.js", severity: "8.0" }] : []));
   };
-  const adapted = (t: { ctx: { root: string } }, text = "new\n", needs = "none") => (write(t.ctx.root, { "app.js": text }), `<status>fixed</status><summary>uses the new API</summary><needs>${needs}</needs>`);
+  const adapted = (t: { ctx: { root: string } }, text = "new\n", needs = "none") => (
+    write(t.ctx.root, { "app.js": text }),
+    `<status>fixed</status><summary>uses the new API</summary><needs>${needs}</needs>`
+  );
   const commits = () => {
     const b = git(root, "branch", "--list", "levi/upgrade-*", "--format=%(refname:short)");
     return b ? git(root, "log", "--format=%s", `main..${b}`).split("\n") : [];
   };
-  const report = () => readdirSync(state.reportsDir).filter((f) => f.startsWith("upgrade-") && f.endsWith(".md")).map((f) => readFileSync(path.join(state.reportsDir, f), "utf8")).join("\n");
+  const report = () =>
+    readdirSync(state.reportsDir)
+      .filter((f) => f.startsWith("upgrade-") && f.endsWith(".md"))
+      .map((f) => readFileSync(path.join(state.reportsDir, f), "utf8"))
+      .join("\n");
 
   it("needs init", async () => {
     await expect(upgrade(repo(), "nodejs@22", {})).rejects.toThrow("run `levi init` first");
@@ -235,7 +278,9 @@ describe("levi setup", () => {
     serve([release([asset(og, raw)])], { [og]: () => new Response("x", { headers: { "content-length": String(500 * 1024 * 1024) } }) });
     await fails("download too large");
     // a server that does not say how much it sends
-    const endless = async function* () { yield { length: 500 * 1024 * 1024 }; };
+    const endless = async function* () {
+      yield { length: 500 * 1024 * 1024 };
+    };
     serve([release([asset(og, raw)])], { [og]: () => Object.defineProperty(new Response("x"), "body", { value: endless() }) });
     await fails("download exceeded");
     serve([release([asset(og, raw)])], { [og]: () => new Response(null) });
@@ -271,7 +316,10 @@ describe("levi setup", () => {
     symlinkSync("/etc/passwd", path.join(d, "gitleaks"));
     const { execFileSync } = await import("node:child_process");
     const linked = execFileSync("tar", ["-czf", "-", "-C", d, "gitleaks"]);
-    for (const [tgz, why] of [[tarGz({ other: "x" }), "gitleaks not found in"], [linked, "is not a regular file"]] as const) {
+    for (const [tgz, why] of [
+      [tarGz({ other: "x" }), "gitleaks not found in"],
+      [linked, "is not a regular file"],
+    ] as const) {
       serve([release([asset(gl, tgz)])], { [gl]: () => new Response(new Uint8Array(tgz)) });
       expect(await run({ tools: ["gitleaks"] })).toBe(1);
       expect(io.err()).toContain(why);

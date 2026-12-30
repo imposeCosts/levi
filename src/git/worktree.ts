@@ -106,7 +106,10 @@ export async function workingDiff(cwd: string): Promise<string> {
 export async function changedFiles(cwd: string): Promise<string[]> {
   await git(cwd, ["add", "-A", "--intent-to-add", "."], true);
   const out = await git(cwd, ["diff", "--name-only"]);
-  return out.split("\n").map((s) => s.trim()).filter(Boolean);
+  return out
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
 }
 
 /** Throw away uncommitted changes (a rejected attempt). */
@@ -142,5 +145,8 @@ export const diffSince = (cwd: string, base: string): Promise<string> => git(cwd
 export async function exportPatches(cwd: string, base: string, outDir: string): Promise<string[]> {
   mkdirSync(outDir, { recursive: true });
   const out = await git(cwd, ["format-patch", "-o", outDir, `${base}..HEAD`]);
-  return out.split("\n").map((s) => s.trim()).filter(Boolean);
+  return out
+    .split("\n")
+    .map((s) => s.trim())
+    .filter(Boolean);
 }

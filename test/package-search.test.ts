@@ -7,8 +7,13 @@ import { diffLists, parsePurl, readSbom } from "../src/deps/sbom.js";
 import { capture, isolate, repo, tmp, write } from "./support.js";
 
 isolate();
-const lock = (pkgs: Record<string, string>) => JSON.stringify({ lockfileVersion: 3, packages: { "": {}, ...Object.fromEntries(Object.entries(pkgs).map(([n, version]) => [`node_modules/${n}`, { version, resolved: `https://registry.npmjs.org/${n}/-/x-${version}.tgz` }])) } });
-const cdx = (purls: string[], extra: object = {}) => JSON.stringify({ bomFormat: "CycloneDX", specVersion: "1.6", metadata: { timestamp: "2026-12-01T00:00:00Z" }, components: purls.map((purl) => ({ purl })), ...extra });
+const lock = (pkgs: Record<string, string>) =>
+  JSON.stringify({
+    lockfileVersion: 3,
+    packages: { "": {}, ...Object.fromEntries(Object.entries(pkgs).map(([n, version]) => [`node_modules/${n}`, { version, resolved: `https://registry.npmjs.org/${n}/-/x-${version}.tgz` }])) },
+  });
+const cdx = (purls: string[], extra: object = {}) =>
+  JSON.stringify({ bomFormat: "CycloneDX", specVersion: "1.6", metadata: { timestamp: "2026-12-01T00:00:00Z" }, components: purls.map((purl) => ({ purl })), ...extra });
 let io: ReturnType<typeof capture>;
 beforeEach(() => {
   io = capture();
@@ -39,7 +44,12 @@ describe("reading SBOMs", () => {
 
   it("compares by package, not by spelling", () => {
     const l = (type: string, name: string, version: string) => ({ type, name, version });
-    expect(diffLists([l("pypi", "My_Pkg", "1"), l("golang", "x.io/a", "v1.0.0"), l("npm", "gone", "1"), l("npm", "two", "1")], [l("pypi", "my-pkg", "1"), l("golang", "x.io/a", "1.0.0"), l("npm", "new", "1"), l("npm", "two", "1"), l("npm", "two", "2")])).toEqual({
+    expect(
+      diffLists(
+        [l("pypi", "My_Pkg", "1"), l("golang", "x.io/a", "v1.0.0"), l("npm", "gone", "1"), l("npm", "two", "1")],
+        [l("pypi", "my-pkg", "1"), l("golang", "x.io/a", "1.0.0"), l("npm", "new", "1"), l("npm", "two", "1"), l("npm", "two", "2")],
+      ),
+    ).toEqual({
       added: [l("npm", "new", "1")],
       removed: [l("npm", "gone", "1")],
       changed: [{ type: "npm", name: "two", from: ["1"], to: ["1", "2"] }],
@@ -67,7 +77,11 @@ describe("levi deps search", () => {
     write(other, { "poetry.lock": '[[package]]\nname = "Evil-Dep"\nversion = "3"\n', "node_modules/x/package-lock.json": lock({ "evil-dep": "9.9.9" }) });
     expect(await depsSearch(root, ["evil-dep", "debian/xz-utils@5.6.0", "absent"], { repo: [other], json: true })).toBe(2);
     const r = JSON.parse(io.out());
-    expect(r.hits.map((h: { type: string; version: string; file: string }) => `${h.type} ${h.version} ${h.file}`).sort()).toEqual(["deb 5.6.0 release/app.cdx.json", "npm 1.0.1 app/package-lock.json", "pypi 3 poetry.lock"]);
+    expect(r.hits.map((h: { type: string; version: string; file: string }) => `${h.type} ${h.version} ${h.file}`).sort()).toEqual([
+      "deb 5.6.0 release/app.cdx.json",
+      "npm 1.0.1 app/package-lock.json",
+      "pypi 3 poetry.lock",
+    ]);
   });
 
   it("says no only when it looked everywhere", async () => {
@@ -96,7 +110,11 @@ describe("levi deps search", () => {
 
 describe("levi deps sbom", () => {
   it("compares two files, and one with the lockfiles", async () => {
-    const root = repo({ "package-lock.json": lock({ a: "1.0.0", b: "2.0.0" }), "old.cdx.json": cdx(["pkg:npm/a@1.0.0", "pkg:deb/debian/libc6@2"]), "new.cdx.json": cdx(["pkg:npm/a@1.1.0", "pkg:deb/debian/libc6@2"]) });
+    const root = repo({
+      "package-lock.json": lock({ a: "1.0.0", b: "2.0.0" }),
+      "old.cdx.json": cdx(["pkg:npm/a@1.0.0", "pkg:deb/debian/libc6@2"]),
+      "new.cdx.json": cdx(["pkg:npm/a@1.1.0", "pkg:deb/debian/libc6@2"]),
+    });
     expect(await depsSbom(root, "old.cdx.json", "new.cdx.json", {})).toBe(2);
     expect(io.out() + io.err()).toContain("npm:a 1.0.0 → 1.1.0");
     expect(await depsSbom(root, "old.cdx.json", "old.cdx.json", {})).toBe(0);

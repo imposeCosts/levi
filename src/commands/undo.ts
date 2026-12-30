@@ -20,7 +20,10 @@ export async function undo(root: string, named: string | undefined, o: { yes?: b
 
   // A copy of the files levi left behind. One of your own is not touched.
   const trees = (await git(root, ["worktree", "list", "--porcelain", "-z"])).split("\0\0").map((t) => t.split("\0"));
-  const tree = trees.find((t) => t.includes(`branch refs/heads/${branch}`))?.find((l) => l.startsWith("worktree "))?.slice("worktree ".length);
+  const tree = trees
+    .find((t) => t.includes(`branch refs/heads/${branch}`))
+    ?.find((l) => l.startsWith("worktree "))
+    ?.slice("worktree ".length);
   if (tree) {
     const cfg = state.config().fix.worktreeDir;
     const home = cfg ? path.resolve(root, cfg) : path.join(state.workDir, "worktrees");

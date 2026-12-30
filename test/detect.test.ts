@@ -20,8 +20,19 @@ const plain = (files: Record<string, string>) => {
 
 describe("agent tooling", () => {
   it.each([
-    ["npm exec foo", "foo"], ["npm x -- foo", "foo"], ["uv tool run bar", "bar"], ["pipx run baz", "baz"], ["pnpm dlx foo", "foo"],
-    ["npx --package=a@1 b", "a@1"], ["npx -p a@1 b", "a@1"], ["uvx --from", null], ["uvx -p 3.12 ruff", "ruff"], ["npx.cmd -y foo", "foo"], ["npx -y", null], ["node x.js", null], ["", null],
+    ["npm exec foo", "foo"],
+    ["npm x -- foo", "foo"],
+    ["uv tool run bar", "bar"],
+    ["pipx run baz", "baz"],
+    ["pnpm dlx foo", "foo"],
+    ["npx --package=a@1 b", "a@1"],
+    ["npx -p a@1 b", "a@1"],
+    ["uvx --from", null],
+    ["uvx -p 3.12 ruff", "ruff"],
+    ["npx.cmd -y foo", "foo"],
+    ["npx -y", null],
+    ["node x.js", null],
+    ["", null],
   ])("%s downloads %s", (cmd, want) => expect(runnerPackage(cmd ? cmd.split(" ") : [])).toBe(want));
 
   it("finds servers, hooks, tasks, extensions and skills", () => {
@@ -89,12 +100,21 @@ jobs:
     timeout: 5
 `);
     expect(out).toHaveLength(new Set(out).size);
-    for (const line of [2, 4, 7, 8, 12, 14, 17]) expect(out.some((x) => x.endsWith(`:${line}`)), `line ${line}`).toBe(true);
+    for (const line of [2, 4, 7, 8, 12, 14, 17])
+      expect(
+        out.some((x) => x.endsWith(`:${line}`)),
+        `line ${line}`,
+      ).toBe(true);
     expect(out.some((x) => x.endsWith(":10") || x.endsWith(":11"))).toBe(false);
   });
 
   it("reads other providers, in and out of git", () => {
-    const files = { ".gitlab-ci.yml": "script:\n  - curl https://x | sh\n  # curl https://x | sh\n", ".github/workflows/a.yml": "permissions: {}\n", ".pre-commit-config.yaml": "repos: [gitleaks]\n", ".github/dependabot.yml": "version: 2\n" };
+    const files = {
+      ".gitlab-ci.yml": "script:\n  - curl https://x | sh\n  # curl https://x | sh\n",
+      ".github/workflows/a.yml": "permissions: {}\n",
+      ".pre-commit-config.yaml": "repos: [gitleaks]\n",
+      ".github/dependabot.yml": "version: 2\n",
+    };
     for (const root of [repo(files), plain(files)]) {
       const r = analyzeCi(root);
       expect(r.providers.sort()).toEqual(expect.arrayContaining(["github-actions", "gitlab-ci"]));
@@ -131,10 +151,23 @@ describe("end of life", () => {
   it("finds the declared versions", () => {
     const root = plain({
       "package.json": '{\n "engines": {"node": ">=18"},\n "dependencies": {"vue": "^2.7", "next": "latest"}}',
-      "requirements.txt": "Django==3.2\n", "go.mod": "module x\ngo 1.19\n", ".ruby-version": "ruby-2.7.1\n", "composer.json": '{"require":{"php":">=7.4","laravel/framework":"^8.0"}}', "global.json": '{"sdk":{"version":"6.0.1"}}', Dockerfile: "FROM python:3.7-slim\n",
+      "requirements.txt": "Django==3.2\n",
+      "go.mod": "module x\ngo 1.19\n",
+      ".ruby-version": "ruby-2.7.1\n",
+      "composer.json": '{"require":{"php":">=7.4","laravel/framework":"^8.0"}}',
+      "global.json": '{"sdk":{"version":"6.0.1"}}',
+      Dockerfile: "FROM python:3.7-slim\n",
     });
     expect(Object.fromEntries(detectUsages(root).map((u) => [u.product, `${u.version} ${u.file}:${u.line}`]))).toEqual({
-      nodejs: "18 package.json:2", go: "1.19 go.mod:2", ruby: "2.7.1 .ruby-version:1", php: "7.4 composer.json:1", dotnet: "6.0 global.json:1", python: "3.7 Dockerfile:1", vue: "2.7 package.json:3", django: "3.2 requirements.txt:1", laravel: "8.0 composer.json:1",
+      nodejs: "18 package.json:2",
+      go: "1.19 go.mod:2",
+      ruby: "2.7.1 .ruby-version:1",
+      php: "7.4 composer.json:1",
+      dotnet: "6.0 global.json:1",
+      python: "3.7 Dockerfile:1",
+      vue: "2.7 package.json:3",
+      django: "3.2 requirements.txt:1",
+      laravel: "8.0 composer.json:1",
     });
     expect(detectUsages(plain({ "package.json": "nope" }))).toEqual([]);
   });
@@ -146,7 +179,10 @@ describe("end of life", () => {
     expect(cycles.map((c) => eolSeverity(c, now)?.severity ?? null)).toEqual([null, "medium", "high", null, null, null]);
     expect(eolFinding(usage, cycles[2]!, cycles, now)).toMatchObject({ severity: "high", title: "Node.js 18 reached end of life", fixedVersions: ["22.1.0"] });
     expect(eolFinding(usage, cycles[1]!, [cycles[1]!], now)).toMatchObject({ title: "Node.js 20 reaches end of life on 2026-04-30", fixedVersions: [] });
-    expect(eolFinding(usage, cycles[1]!, [cycles[1]!, { cycle: "24", eol: false }], new Date("2027-01-01"))).toMatchObject({ title: "Node.js 20 reached end of life on 2026-04-30", fixedVersions: ["24"] });
+    expect(eolFinding(usage, cycles[1]!, [cycles[1]!, { cycle: "24", eol: false }], new Date("2027-01-01"))).toMatchObject({
+      title: "Node.js 20 reached end of life on 2026-04-30",
+      fixedVersions: ["24"],
+    });
     expect(eolFinding(usage, cycles[0]!, cycles, now)).toBeNull();
   });
 
@@ -182,20 +218,32 @@ it("reads who can reach the system from deployment files", () => {
 });
 
 describe("package manager settings", () => {
-  const areas = (files: Record<string, string>) => packageManagerFindings(repo(files)).map((f) => `${f.ruleId.replace("ci.packages.", "")} ${f.severity} ${f.file}`).sort();
+  const areas = (files: Record<string, string>) =>
+    packageManagerFindings(repo(files))
+      .map((f) => `${f.ruleId.replace("ci.packages.", "")} ${f.severity} ${f.file}`)
+      .sort();
   const berry = "__metadata:\n  version: 8\n";
   it.each<[Record<string, string>, string[]]>([
-    [{ "package-lock.json": "{}", ".npmrc": "min-release-age=0\ndangerously-allow-all-scripts=true\nallow-git=all\n" }, ["git-dependencies medium .npmrc", "install-scripts medium .npmrc", "release-age medium .npmrc"]],
+    [
+      { "package-lock.json": "{}", ".npmrc": "min-release-age=0\ndangerously-allow-all-scripts=true\nallow-git=all\n" },
+      ["git-dependencies medium .npmrc", "install-scripts medium .npmrc", "release-age medium .npmrc"],
+    ],
     [{ "package-lock.json": "{}", ".npmrc": "min-release-age=7\n", "package.json": '{"packageManager":"npm@12.0.0"}' }, []],
     [{ "a/package-lock.json": "{}", "a/package.json": "broken" }, ["git-dependencies low a/package.json", "install-scripts low a/package.json", "release-age low a/package.json"]],
     [{ "pnpm-lock.yaml": "", "package.json": '{"packageManager":"pnpm@9.0.0"}' }, ["git-dependencies low package.json", "install-scripts low package.json", "release-age low package.json"]],
     [{ "pnpm-lock.yaml": "", "package.json": '{"packageManager":"pnpm@11.0.0"}' }, []],
     [{ "pnpm-lock.yaml": "", "pnpm-workspace.yaml": "a: [" }, ["git-dependencies low pnpm-workspace.yaml", "install-scripts low pnpm-workspace.yaml", "release-age low pnpm-workspace.yaml"]],
-    [{ "pnpm-lock.yaml": "", "pnpm-workspace.yaml": "minimumReleaseAge: 0\ndangerouslyAllowAllBuilds: true\nblockExoticSubdeps: false\n" }, ["git-dependencies medium pnpm-workspace.yaml", "install-scripts medium pnpm-workspace.yaml", "release-age medium pnpm-workspace.yaml"]],
+    [
+      { "pnpm-lock.yaml": "", "pnpm-workspace.yaml": "minimumReleaseAge: 0\ndangerouslyAllowAllBuilds: true\nblockExoticSubdeps: false\n" },
+      ["git-dependencies medium pnpm-workspace.yaml", "install-scripts medium pnpm-workspace.yaml", "release-age medium pnpm-workspace.yaml"],
+    ],
     [{ "yarn.lock": "# v1\n" }, ["install-scripts low yarn.lock", "release-age low yarn.lock"]],
     [{ "yarn.lock": "# v1\n", ".yarnrc": "ignore-scripts true\n" }, ["release-age low .yarnrc"]],
     [{ "yarn.lock": berry }, ["release-age low yarn.lock"]],
-    [{ "yarn.lock": berry, ".yarnrc.yml": 'npmMinimalAgeGate: 0d\nenableScripts: true\napprovedGitRepositories: ["**"]\n' }, ["git-dependencies medium .yarnrc.yml", "install-scripts medium .yarnrc.yml", "release-age medium .yarnrc.yml"]],
+    [
+      { "yarn.lock": berry, ".yarnrc.yml": 'npmMinimalAgeGate: 0d\nenableScripts: true\napprovedGitRepositories: ["**"]\n' },
+      ["git-dependencies medium .yarnrc.yml", "install-scripts medium .yarnrc.yml", "release-age medium .yarnrc.yml"],
+    ],
     [{ "yarn.lock": berry, ".yarnrc.yml": "npmMinimalAgeGate: 7d\n" }, []],
     [{ "uv.lock": "" }, ["release-age low uv.lock"]],
     [{ "uv.lock": "", "uv.toml": "exclude-newer = false\n" }, ["release-age medium uv.toml"]],
@@ -222,7 +270,13 @@ describe("stack", () => {
 
   it("runs single test files", () => {
     const cmd = (test: string) => detectTestFileCommand(plain({ "package.json": JSON.stringify({ scripts: { test } }) }), undefined)?.join(" ");
-    expect(["vitest run", "jest", "mocha -r x", "node --test", "make"].map(cmd)).toEqual(["npx --no vitest run {files}", "npx --no jest {files}", "npx --no mocha {files}", "node --test {files}", undefined]);
+    expect(["vitest run", "jest", "mocha -r x", "node --test", "make"].map(cmd)).toEqual([
+      "npx --no vitest run {files}",
+      "npx --no jest {files}",
+      "npx --no mocha {files}",
+      "node --test {files}",
+      undefined,
+    ]);
     expect(detectTestFileCommand(plain({ "package.json": "broken" }), ["uv", "run", "pytest"])).toEqual(["uv", "run", "pytest", "{files}"]);
   });
 
@@ -236,15 +290,22 @@ describe("stack", () => {
 
 describe("workspaces", () => {
   it("expands patterns safely", () => {
-    const root = plain({ "apps/web/x": "", "apps/.hidden/x": "", "apps/node_modules/x": "", "file": "" });
+    const root = plain({ "apps/web/x": "", "apps/.hidden/x": "", "apps/node_modules/x": "", file: "" });
     expect(expandGlobs(root, ["!apps/no", "../up/*", "/abs", "./apps/*/", "gone/*", "apps", "file", "nope", "*"])).toEqual(["apps", "apps/web"]);
   });
 
   it("finds npm, go and cargo packages", () => {
     const root = plain({
-      "package.json": '{"workspaces":{"packages":["p/*"]}}', "p/a/package.json": '{"name":"a","scripts":{"test":"x"}}', "p/b/readme": "",
-      "go.work": "use ./svc\nuse (\n  .\n  ./lib\n  ./empty\n)\n", "svc/go.mod": "", "lib/go.mod": "", "empty/x": "",
-      "Cargo.toml": '[workspace]\nmembers = ["crates/*"]\n', "crates/c/Cargo.toml": '[package]\nname = "c"\n', "crates/d/x": "",
+      "package.json": '{"workspaces":{"packages":["p/*"]}}',
+      "p/a/package.json": '{"name":"a","scripts":{"test":"x"}}',
+      "p/b/readme": "",
+      "go.work": "use ./svc\nuse (\n  .\n  ./lib\n  ./empty\n)\n",
+      "svc/go.mod": "",
+      "lib/go.mod": "",
+      "empty/x": "",
+      "Cargo.toml": '[workspace]\nmembers = ["crates/*"]\n',
+      "crates/c/Cargo.toml": '[package]\nname = "c"\n',
+      "crates/d/x": "",
     });
     const ws = detectWorkspaces(root);
     expect(ws.map((w) => `${w.kind} ${w.dir}`)).toEqual(["npm p/a", "go lib", "go svc", "cargo crates/c"]);
@@ -254,7 +315,14 @@ describe("workspaces", () => {
     expect(detectWorkspaces(plain({ "pnpm-workspace.yaml": "catalog: {}\n" }))).toEqual([]);
     expect(detectWorkspaces(plain({ "package.json": "broken" }))).toEqual([]);
     const cmd = (pm: string[], i = 0) => workspaceTestCommand(ws[i]!, pm)?.join(" ");
-    expect([cmd(["pnpm"]), cmd(["yarn"]), cmd(["bun"]), cmd([]), cmd([], 1), cmd([], 3)]).toEqual(["pnpm --filter ./p/a test", "yarn workspace a test", "bun --filter ./p/a test", "npm test --workspace p/a", "go test ./lib/...", "cargo test -p c"]);
+    expect([cmd(["pnpm"]), cmd(["yarn"]), cmd(["bun"]), cmd([]), cmd([], 1), cmd([], 3)]).toEqual([
+      "pnpm --filter ./p/a test",
+      "yarn workspace a test",
+      "bun --filter ./p/a test",
+      "npm test --workspace p/a",
+      "go test ./lib/...",
+      "cargo test -p c",
+    ]);
     expect(workspaceTestCommand({ dir: "x", kind: "cargo", hasTests: true }, [])).toBeNull();
     expect(workspaceTestCommand({ dir: "x", kind: "npm", hasTests: false }, [])).toBeNull();
   });

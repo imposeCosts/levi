@@ -31,10 +31,7 @@ const SENSITIVE_ENV = [
 /** Whether levi keeps this variable from child processes. */
 export const isSensitiveEnv = (name: string): boolean => SENSITIVE_ENV.some((re) => re.test(name));
 
-export function strippedEnv(
-  keep: string[] = [],
-  base: NodeJS.ProcessEnv = process.env,
-): Record<string, string> {
+export function strippedEnv(keep: string[] = [], base: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [k, v] of Object.entries(base)) {
     if (v === undefined) continue;
@@ -73,11 +70,7 @@ export interface RunResult {
  * environment, a timeout and capped output. Non-zero exits do not throw
  * (scanners exit 1 when they find something); the caller decides.
  */
-export async function run(
-  cmd: string,
-  args: string[],
-  opts: RunOptions = {},
-): Promise<RunResult> {
+export async function run(cmd: string, args: string[], opts: RunOptions = {}): Promise<RunResult> {
   const t0 = Date.now();
   if (!opts.quiet) emit("exec.start", { cmd, args: args.map((a) => clip(a, 400)), cwd: opts.cwd });
   const child = execa(cmd, args, {
@@ -211,10 +204,7 @@ export async function which(cmd: string): Promise<string | null> {
 }
 
 /** First line of `<cmd> <versionArgs>`, or null when it fails. */
-export async function versionOf(
-  cmd: string,
-  versionArgs: string[] = ["--version"],
-): Promise<string | null> {
+export async function versionOf(cmd: string, versionArgs: string[] = ["--version"]): Promise<string | null> {
   if (!(await which(cmd))) return null;
   const r = await run(cmd, versionArgs, { timeoutMs: 30_000 });
   const line = (r.stdout || r.stderr).split("\n").find((l) => l.trim());

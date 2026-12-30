@@ -9,14 +9,23 @@ import { git } from "./clones.js";
 const MAX_COMMITS = 20;
 
 /** Outside text (finding titles, package names) as a code span: no mentions, issue links or HTML on GitHub. */
-export const code = (s: string, max = 120) => `\`${s.replace(/[`\p{Cc}]/gu, " ").trim().slice(0, max) || "(no subject)"}\``;
+export const code = (s: string, max = 120) =>
+  `\`${
+    s
+      .replace(/[`\p{Cc}]/gu, " ")
+      .trim()
+      .slice(0, max) || "(no subject)"
+  }\``;
 
 /**
  * Outside text as readable prose: `code` stays code; nothing else is markup, and no mention, issue
  * reference, link or closing keyword works on GitHub.
  */
 export function prose(s: string, max = 700): string {
-  const flat = s.replace(/[\p{Cc}\p{Cf}]+/gu, " ").replace(/\s+/g, " ").trim();
+  const flat = s
+    .replace(/[\p{Cc}\p{Cf}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   // At the end of a sentence where there is one, else between words.
   const part = flat.slice(0, max);
   const stop = Math.max(part.lastIndexOf(". "), part.lastIndexOf("! "), part.lastIndexOf("? "));
@@ -53,7 +62,10 @@ function parts(text: string): Explanation {
   const out: Explanation = {};
   const all = [...text.matchAll(/^(Problem|Impact|Fix|Behaviour|Not covered|Check by hand|Details): */gm)];
   all.forEach((m, i) => {
-    const value = text.slice(m.index + m[0].length, all[i + 1]?.index).replace(/\s+/g, " ").trim();
+    const value = text
+      .slice(m.index + m[0].length, all[i + 1]?.index)
+      .replace(/\s+/g, " ")
+      .trim();
     if (value) out[m[1] as keyof Explanation] ??= value;
   });
   return out;
@@ -75,10 +87,19 @@ const refOf = (at: string) => (/^[0-9a-f]{40,64}$/.test(at) ? at : `refs/heads/$
 
 async function commits(cwd: string, base: string, at: string): Promise<Commit[]> {
   const out = await git(cwd, ["log", "--reverse", "--no-merges", "-z", "--format=%s%n%b", `${base}..${refOf(at)}`]);
-  return out.split("\0").filter((c) => c.trim()).map((c) => {
-    const [subject = "", ...body] = c.split("\n");
-    return { subject, body: body.join("\n").replace(/^levi-(version|agent|reviewer): .*$/gm, "").trim() };
-  });
+  return out
+    .split("\0")
+    .filter((c) => c.trim())
+    .map((c) => {
+      const [subject = "", ...body] = c.split("\n");
+      return {
+        subject,
+        body: body
+          .join("\n")
+          .replace(/^levi-(version|agent|reviewer): .*$/gm, "")
+          .trim(),
+      };
+    });
 }
 
 /** What levi wrote into a commit of `levi fix` (commands/fix.ts) or `levi deps` (commands/deps.ts). */
@@ -86,7 +107,14 @@ const fixed = (c: Commit) => {
   const m = /^(.+) at (.+):(\d+|\?)\nlevi-finding: (\S+)\n*([\s\S]*)$/.exec(c.body);
   if (!c.subject.startsWith("fix(security): ") || !m) return null;
   const at = m[5]!.search(/^(Regression test|Tests)\b/m);
-  return { title: c.subject.slice(15), rule: m[1]!, place: `${m[2]}${m[3] === "?" ? "" : `:${m[3]}`}`, id: m[4]!, change: (at < 0 ? m[5]! : m[5]!.slice(0, at)).trim(), test: at < 0 ? "" : m[5]!.slice(at).trim() };
+  return {
+    title: c.subject.slice(15),
+    rule: m[1]!,
+    place: `${m[2]}${m[3] === "?" ? "" : `:${m[3]}`}`,
+    id: m[4]!,
+    change: (at < 0 ? m[5]! : m[5]!.slice(0, at)).trim(),
+    test: at < 0 ? "" : m[5]!.slice(at).trim(),
+  };
 };
 const bumped = (c: Commit) => {
   const m = /^deps: bump (\S+) from (\S+) to (\S+)$/.exec(c.subject);
@@ -140,9 +168,18 @@ export async function prBody(cwd: string, base: string, branch: string, notes: s
   const byId = new Map(findings.map((f) => [f.fingerprint, f]));
   // The last one counts: a pull request that was updated can have two commits for one finding.
   const last = <T>(all: T[], key: (x: T) => string) => [...new Map(all.map((x) => [key(x), x])).values()];
-  const fixes = last(list.flatMap((c) => fixed(c) ?? []), (f) => f.id);
-  const bumps = last(list.flatMap((c) => bumped(c) ?? []), (b) => b.name);
-  const other = last(list.filter((c) => !fixed(c) && !bumped(c)), (c) => (STANDARD.test(c.subject) ? c.subject : `${c.subject}\0${c.body}`));
+  const fixes = last(
+    list.flatMap((c) => fixed(c) ?? []),
+    (f) => f.id,
+  );
+  const bumps = last(
+    list.flatMap((c) => bumped(c) ?? []),
+    (b) => b.name,
+  );
+  const other = last(
+    list.filter((c) => !fixed(c) && !bumped(c)),
+    (c) => (STANDARD.test(c.subject) ? c.subject : `${c.subject}\0${c.body}`),
+  );
   const count = (n: number, one: string, many: string) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
   const what = [...count(fixes.length, "security problem", "security problems"), ...count(bumps.length, "dependency update", "dependency updates")];
   const more = (n: number) => (n > 0 ? [`- and ${n} more`] : []);
@@ -152,7 +189,10 @@ export async function prBody(cwd: string, base: string, branch: string, notes: s
     out.push("", "## What this fixes");
     fixes.slice(0, MAX_COMMITS).forEach((f, i) => {
       const e = byId.get(f.id);
-      const cwe = (e?.cwe ?? []).slice(0, 2).filter((c) => /^CWE-\d+$/.test(c)).map((c) => `[${c}](https://cwe.mitre.org/data/definitions/${c.slice(4)}.html)`);
+      const cwe = (e?.cwe ?? [])
+        .slice(0, 2)
+        .filter((c) => /^CWE-\d+$/.test(c))
+        .map((c) => `[${c}](https://cwe.mitre.org/data/definitions/${c.slice(4)}.html)`);
       const p = parts(f.change);
       const plain = !!(p.Problem || p.Fix);
       // An agent's finding ends with how to attack it: that does not belong in public before the fix is merged.
@@ -166,7 +206,13 @@ export async function prBody(cwd: string, base: string, branch: string, notes: s
       if (!/^(nothing|none)( known)?\.?$/i.test(p["Not covered"] ?? "")) say("What it does not cover.", p["Not covered"]);
       const t = /^Regression test \((.*?)\): (.+)(?:\n([\s\S]*?))?(?:\nRun it: (.+))?$/.exec(f.test);
       if (t) {
-        out.push("", `**Test.** Added ${t[2]!.split(", ").map((x) => code(x)).join(", ")}. levi ran it twice: it fails without this fix and passes with it.`);
+        out.push(
+          "",
+          `**Test.** Added ${t[2]!
+            .split(", ")
+            .map((x) => code(x))
+            .join(", ")}. levi ran it twice: it fails without this fix and passes with it.`,
+        );
         if (t[3]?.trim()) out.push("", `It checks: ${prose(t[3], 500)}`);
         if (t[4]) out.push("", `Run it: ${code(t[4], 300)}`);
       } else {
@@ -175,7 +221,11 @@ export async function prBody(cwd: string, base: string, branch: string, notes: s
       }
       // Only for this branch: after a merge with another one nobody estimated the result.
       const guess = e?.fix?.branch === branch ? e.fix.estimate : undefined;
-      if (guess) out.push("", `**Model estimate that this fix is complete: ${percent(guess.p)}.** Uncalibrated: a raw score from ${code(guess.model, 60)}, not checked against real outcomes. It proves nothing; judge the fix by its test and your own review.`);
+      if (guess)
+        out.push(
+          "",
+          `**Model estimate that this fix is complete: ${percent(guess.p)}.** Uncalibrated: a raw score from ${code(guess.model, 60)}, not checked against real outcomes. It proves nothing; judge the fix by its test and your own review.`,
+        );
       say("Check it by hand.", p["Check by hand"], 400);
       if (plain && (found || p.Details)) {
         out.push("", "<details><summary>Technical details</summary>", "");
@@ -188,16 +238,27 @@ export async function prBody(cwd: string, base: string, branch: string, notes: s
   }
   if (bumps.length) {
     const cell = (s: string) => code(s.replaceAll("|", " "));
-    out.push("", "## Dependency updates", "", "| package | from | to | why |", "|---|---|---|---|", ...bumps.slice(0, 50).map((b) => `| ${cell(b.name)} | ${cell(b.from)} | ${cell(b.to)} | ${prose(b.why, 200) || "—"} |`));
+    out.push(
+      "",
+      "## Dependency updates",
+      "",
+      "| package | from | to | why |",
+      "|---|---|---|---|",
+      ...bumps.slice(0, 50).map((b) => `| ${cell(b.name)} | ${cell(b.from)} | ${cell(b.to)} | ${prose(b.why, 200) || "—"} |`),
+    );
     if (bumps.length > 50) out.push("", ...more(bumps.length - 50));
   }
   if (other.length) {
     out.push("", fixes.length || bumps.length ? "## Other commits" : "## Commits", "");
     // What levi explains in its own commits is shown; yours are listed by subject.
-    out.push(...other.slice(0, MAX_COMMITS).map((c) => `- ${code(c.subject)}${/^(ci: harden|fix: adapt code to|build: upgrade) /.test(c.subject) && c.body ? `: ${prose(c.body, 500)}` : ""}`), ...more(other.length - MAX_COMMITS));
+    out.push(
+      ...other.slice(0, MAX_COMMITS).map((c) => `- ${code(c.subject)}${/^(ci: harden|fix: adapt code to|build: upgrade) /.test(c.subject) && c.body ? `: ${prose(c.body, 500)}` : ""}`),
+      ...more(other.length - MAX_COMMITS),
+    );
   }
   if (notes.length) out.push("", "## How it was checked", "", ...notes);
-  if (fixes.length) out.push("", "## For the reviewer", "", "An agent wrote these changes. Check that each one fixes the cause, that the feature still works, and that the same mistake is not left in similar code.");
+  if (fixes.length)
+    out.push("", "## For the reviewer", "", "An agent wrote these changes. Check that each one fixes the cause, that the feature still works, and that the same mistake is not left in similar code.");
   // An agent wrote part of this, and it may become public: no keys, and no paths of this computer.
   return redact(out.join("\n")).replaceAll(os.homedir(), "~");
 }

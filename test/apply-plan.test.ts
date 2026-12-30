@@ -18,17 +18,42 @@ let root: string;
 let state: ProjectState;
 let io: ReturnType<typeof capture>;
 
-const item = (id: string, refs: string[], o: Partial<PlanItem> = {}): PlanItem => ({ id, title: id, priority: "now", kind: "code-fix", severity: "high", refs, threats: [], why: "", approach: "", effort: "S", risk: "", manualSteps: [], commands: [], ...o });
+const item = (id: string, refs: string[], o: Partial<PlanItem> = {}): PlanItem => ({
+  id,
+  title: id,
+  priority: "now",
+  kind: "code-fix",
+  severity: "high",
+  refs,
+  threats: [],
+  why: "",
+  approach: "",
+  effort: "S",
+  risk: "",
+  manualSteps: [],
+  commands: [],
+  ...o,
+});
 const ref = (r: string, o: Partial<RefTarget>): RefTarget => ({ ref: r, kind: "finding", severity: "high", label: `label ${r}`, ...o });
-const plan = (items: PlanItem[], refs: RefTarget[]) => ({ createdAt: "2026-01-01T00:00:00Z", backend: "t", project: "demo", summary: "", items, notInPlan: [], openQuestions: [], droppedRefs: [], context: { refs, stats: {} } }) as unknown as Plan;
-const apply = (p: Plan, o: Partial<ApplyOptions> = {}, resume?: Parameters<typeof applyPlan>[4]) => applyPlan(root, p, path.join(root, "plan.json"), { yes: true, rescan: false, context: false, ...o }, resume);
+const plan = (items: PlanItem[], refs: RefTarget[]) =>
+  ({ createdAt: "2026-01-01T00:00:00Z", backend: "t", project: "demo", summary: "", items, notInPlan: [], openQuestions: [], droppedRefs: [], context: { refs, stats: {} } }) as unknown as Plan;
+const apply = (p: Plan, o: Partial<ApplyOptions> = {}, resume?: Parameters<typeof applyPlan>[4]) =>
+  applyPlan(root, p, path.join(root, "plan.json"), { yes: true, rescan: false, context: false, ...o }, resume);
 const branch = () => git(root, "branch", "--list", "levi/secure-*", "--format=%(refname:short)");
 const log = () => git(root, "log", "--format=%s", `main..${branch()}`).split("\n");
 const wf = (fp: string, ruleId: string, file = ".github/workflows/ci.yml") => finding({ fingerprint: fp, ruleId, file, tool: "levi-ci" });
 
 const start = (files: Record<string, string> = {}, config: object = {}) => {
   root = repo({ "src/db.js": "bad\n", ".gitignore": ".levi/\n", ...files });
-  state = levi(root, { scanners: { rules: ["builtin"], secrets: false, ci: false, agentTooling: false, appChecks: false, modelFiles: false, sca: false }, fix: { review: false, regressionTests: { enabled: false } }, ...config } as never, { packageManagers: ["npm"] });
+  state = levi(
+    root,
+    {
+      scanners: { rules: ["builtin"], secrets: false, ci: false, agentTooling: false, appChecks: false, modelFiles: false, sca: false },
+      fix: { review: false, regressionTests: { enabled: false } },
+      ...config,
+    } as never,
+    { packageManagers: ["npm"] },
+  );
   programs.set("opengrep", (_a, o) => sarif(readFileSync(path.join(o.cwd!, "src/db.js"), "utf8").includes("bad") ? [{ ruleId: "js.sqli" }] : []));
 };
 
@@ -90,7 +115,10 @@ describe("what gets applied", () => {
   it("reports what failed, and goes on", async () => {
     const other = finding({ fingerprint: "x2", file: "src/other.js" });
     agents({ "claude-code": () => "<status>not_fixable</status>" });
-    const p = plan([item("P1", ["F1", "M1", "M2", "M3", "M4", "M5", "M6"]), item("P2", ["F2"])], [ref("F1", { finding: code }), ref("F2", { finding: other }), ...[1, 2, 3, 4, 5, 6].map((i) => ref(`M${i}`, { kind: "ci-gap" }))]);
+    const p = plan(
+      [item("P1", ["F1", "M1", "M2", "M3", "M4", "M5", "M6"]), item("P2", ["F2"])],
+      [ref("F1", { finding: code }), ref("F2", { finding: other }), ...[1, 2, 3, 4, 5, 6].map((i) => ref(`M${i}`, { kind: "ci-gap" }))],
+    );
     expect(await apply(p)).toBe(1);
     expect(io.err()).toMatch(/✗ P1 failed/);
     expect(io.err()).toContain("nothing was committed");
@@ -117,7 +145,13 @@ describe("what gets applied", () => {
     start({ ".github/workflows/ci.yml": both, ".github/workflows/push.yml": `${both}      - run: git push\n` });
     const p = plan(
       [item("P1", ["A", "B", "C", "D"]), item("P2", ["E"])],
-      [ref("A", { finding: wf("a", "ci.gha.unpinned-action") }), ref("B", { finding: wf("b", "zizmor/artipacked") }), ref("C", { finding: wf("c", "zizmor/artipacked", ".github/workflows/push.yml") }), ref("D", { finding: wf("d", "ci.gha.unpinned-action", ".github/workflows/gone.yml") }), ref("E", { finding: wf("e", "excessive-permissions") })],
+      [
+        ref("A", { finding: wf("a", "ci.gha.unpinned-action") }),
+        ref("B", { finding: wf("b", "zizmor/artipacked") }),
+        ref("C", { finding: wf("c", "zizmor/artipacked", ".github/workflows/push.yml") }),
+        ref("D", { finding: wf("d", "ci.gha.unpinned-action", ".github/workflows/gone.yml") }),
+        ref("E", { finding: wf("e", "excessive-permissions") }),
+      ],
     );
     expect(await apply(p, { resolver: async (r) => (r === "a/b" ? null : SHA), pr: true })).toBe(0);
     expect(git(root, "show", `${branch()}:.github/workflows/ci.yml`)).toContain(`actions/checkout@${SHA} # v4\n        with:\n          persist-credentials: false`);
@@ -138,7 +172,13 @@ describe("what gets applied", () => {
     agents({ "claude-code": () => '<status>not_fixable</status>{"verdict":"allow","reasons":["fine"]}' });
     let ok = true;
     programs.set("npm", (_a, o) => (ok ? (writeFileSync(path.join(o.cwd!, "package-lock.json"), lock("1.0.1")), "") : { exitCode: 1, stderr: "no" }));
-    const dep = () => ({ candidate: { ecosystem: "npm", name: "okdep", version: "1.0.1", from: "1.0.0", reason: "vulnerable" }, final: "allow", gate: { verdict: "allow", reasons: [], signals: [], needsHuman: false }, evidence: {} }) as never;
+    const dep = () =>
+      ({
+        candidate: { ecosystem: "npm", name: "okdep", version: "1.0.1", from: "1.0.0", reason: "vulnerable" },
+        final: "allow",
+        gate: { verdict: "allow", reasons: [], signals: [], needsHuman: false },
+        evidence: {},
+      }) as never;
     const eol = finding({ fingerprint: "eol", ruleId: "levi.eol.nodejs", tool: "levi-eol", file: ".nvmrc", message: "Upgrade to Node.js 22 (supported)" });
     const refs = () => [ref("F1", { finding: eol }), ref("D1", { kind: "dependency", dep: dep() })];
     expect(await apply(plan([item("P1", ["F1"]), item("P2", ["D1"])], refs()))).toBe(0);

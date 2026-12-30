@@ -30,7 +30,15 @@ export function bun(text: string): Entry[] {
     // Only registry packages have the registry as second element: "" is the default one.
     const registry = plain && typeof v[1] === "string" ? v[1] : "";
     const hash = v.findLast((x): x is string => typeof x === "string" && /^sha\d+-/.test(x));
-    return [{ name: v[0].slice(0, at), version: spec, source: join(plain ? registry : spec, hash), elsewhere: plain ? elsewhere(registry) : elsewhere(spec), local: /^(workspace|file|link|root):/.test(spec) }];
+    return [
+      {
+        name: v[0].slice(0, at),
+        version: spec,
+        source: join(plain ? registry : spec, hash),
+        elsewhere: plain ? elsewhere(registry) : elsewhere(spec),
+        local: /^(workspace|file|link|root):/.test(spec),
+      },
+    ];
   });
 }
 
@@ -54,23 +62,29 @@ export function pipfile(text: string): Entry[] {
 const str = (block: string, key: string) => new RegExp(`^${key}\\s*=\\s*(["'])(.*?)\\1`, "m").exec(block)?.[2];
 
 export function pdm(text: string): Entry[] {
-  return text.split(/^\[\[package\]\]\s*$/m).slice(1).flatMap((b) => {
-    const [name, version, git, url, path] = ["name", "version", "git", "url", "path"].map((k) => str(b, k));
-    if (!name || !version) return [];
-    return [{ name, version, source: join(git, str(b, "ref"), str(b, "revision"), url), elsewhere: git ? "git" : elsewhere(url), local: !!path }];
-  });
+  return text
+    .split(/^\[\[package\]\]\s*$/m)
+    .slice(1)
+    .flatMap((b) => {
+      const [name, version, git, url, path] = ["name", "version", "git", "url", "path"].map((k) => str(b, k));
+      if (!name || !version) return [];
+      return [{ name, version, source: join(git, str(b, "ref"), str(b, "revision"), url), elsewhere: git ? "git" : elsewhere(url), local: !!path }];
+    });
 }
 
 /** pylock.toml (PEP 751), written by pip, uv and pdm. */
 export function pylock(text: string): Entry[] {
-  return text.split(/^\[\[packages\]\]\s*$/m).slice(1).flatMap((b) => {
-    const name = str(b, "name");
-    if (!name) return [];
-    const part = (k: string) => new RegExp(`^(\\[packages\\.${k}\\]|${k}\\s*=)`, "m").test(b);
-    const urls = [...b.matchAll(/\burl\s*=\s*(["'])(.*?)\1/g)].map((m) => m[2]!);
-    const [index, foreign] = [str(b, "index"), urls.map(elsewhere).find(Boolean)];
-    return [{ name, version: str(b, "version") ?? "unknown", source: join(index, foreign), elsewhere: part("vcs") ? "git" : (foreign ?? elsewhere(index)), local: part("directory") }];
-  });
+  return text
+    .split(/^\[\[packages\]\]\s*$/m)
+    .slice(1)
+    .flatMap((b) => {
+      const name = str(b, "name");
+      if (!name) return [];
+      const part = (k: string) => new RegExp(`^(\\[packages\\.${k}\\]|${k}\\s*=)`, "m").test(b);
+      const urls = [...b.matchAll(/\burl\s*=\s*(["'])(.*?)\1/g)].map((m) => m[2]!);
+      const [index, foreign] = [str(b, "index"), urls.map(elsewhere).find(Boolean)];
+      return [{ name, version: str(b, "version") ?? "unknown", source: join(index, foreign), elsewhere: part("vcs") ? "git" : (foreign ?? elsewhere(index)), local: part("directory") }];
+    });
 }
 
 /** "group:artifact:version=configurations". Gradle does not record the repository. */
@@ -84,7 +98,12 @@ export function gradle(text: string): Entry[] {
 }
 
 /** As in a purl: host and path, without protocol, login and ".git". */
-const swiftName = (url: string) => url.replace(/^\w+:\/\//, "").replace(/^[^/@]*@/, "").replace(/^([^/:]+):(?!\d)/, "$1/").replace(/\.git$/, "");
+const swiftName = (url: string) =>
+  url
+    .replace(/^\w+:\/\//, "")
+    .replace(/^[^/@]*@/, "")
+    .replace(/^([^/:]+):(?!\d)/, "$1/")
+    .replace(/\.git$/, "");
 
 /**
  * Lockfiles of ecosystems that the gate has no sources for. They can be searched, not gated.

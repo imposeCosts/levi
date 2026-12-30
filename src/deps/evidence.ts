@@ -5,18 +5,7 @@ import type { PackageRef } from "./ecosystems.js";
 import { healthLookup, type HealthResult } from "./health.js";
 import { canVerify, verifyPackage, type VerifyResult } from "./verify.js";
 import { guardDogCovers, guardDogScan, type GuardDogResult } from "./guarddog.js";
-import {
-  depsDevLookup,
-  type DepsDevResult,
-  ghsaMalware,
-  type GhsaResult,
-  osvLookup,
-  type OsvResult,
-  registryLookup,
-  type RegistryResult,
-  socketLookup,
-  type SocketResult,
-} from "./sources.js";
+import { depsDevLookup, type DepsDevResult, ghsaMalware, type GhsaResult, osvLookup, type OsvResult, registryLookup, type RegistryResult, socketLookup, type SocketResult } from "./sources.js";
 
 export interface Candidate extends PackageRef {
   /** Version currently in use (absent for a newly added package). */

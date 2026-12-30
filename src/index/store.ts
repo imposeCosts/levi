@@ -42,7 +42,9 @@ function sources(root: string, code: RegExp): Array<{ file: string; hash: string
 }
 
 function prune(home: string): void {
-  const dirs = readdirSync(home).map((d) => ({ d: path.join(home, d), t: statSync(path.join(home, d), { throwIfNoEntry: false })?.mtimeMs ?? 0 })).sort((a, b) => b.t - a.t);
+  const dirs = readdirSync(home)
+    .map((d) => ({ d: path.join(home, d), t: statSync(path.join(home, d), { throwIfNoEntry: false })?.mtimeMs ?? 0 }))
+    .sort((a, b) => b.t - a.t);
   // Not one of the last day: another run may be using it.
   dirs.forEach(({ d, t }, i) => {
     if (Date.now() - t > (i < KEEP ? 30 * DAY : DAY)) rmSync(d, { recursive: true, force: true });
@@ -56,7 +58,10 @@ export async function indexFor(root: string, kind: string, code: RegExp, build: 
   const files = sources(root, code);
   if (!files.some((f) => code.test(f.file))) throw new Error("no source files that it can read");
   if (files.length > MAX_FILES) throw new Error(`the project has more than ${MAX_FILES} source files`);
-  const key = createHash("sha256").update(JSON.stringify([kind, files])).digest("hex").slice(0, 32);
+  const key = createHash("sha256")
+    .update(JSON.stringify([kind, files]))
+    .digest("hex")
+    .slice(0, 32);
   const home = indexHome();
   const dir = path.join(home, key);
   const failed = path.join(home, `${key}.failed`);

@@ -70,7 +70,9 @@ describe("the sandbox", () => {
   it("is only there on Linux, and can be required", async () => {
     vi.spyOn(process, "platform", "get").mockReturnValue("darwin");
     expect(await sandboxUnavailable()).toBe("only available on Linux (this is darwin)");
-    await expect(openAgentBox(Config.parse({ agents: { sandbox: { mode: "require" } } }), "claude", { command: "x", args: [] })).rejects.toThrow('agents.sandbox.mode is "require", but only available on Linux');
+    await expect(openAgentBox(Config.parse({ agents: { sandbox: { mode: "require" } } }), "claude", { command: "x", args: [] })).rejects.toThrow(
+      'agents.sandbox.mode is "require", but only available on Linux',
+    );
   });
 
   describe.skipIf(process.platform !== "linux")("the way to levi's server", () => {
@@ -156,7 +158,9 @@ describe("files levi may not or cannot read", () => {
     for (const copy of [materializeVisible, copyVisibleTree]) {
       const to = tmp();
       copy(folder, to);
-      const files = visibleFiles(folder)!.filter((f) => !f.endsWith(".git")).sort();
+      const files = visibleFiles(folder)!
+        .filter((f) => !f.endsWith(".git"))
+        .sort();
       expect(files).toEqual(["loose/a.txt", "one/b.txt"]);
       expect(() => readFileSync(path.join(to, "loose/.git"))).toThrow("ENOENT");
       expect(readFileSync(path.join(to, "one/b.txt"), "utf8")).toBe("b");
@@ -195,7 +199,14 @@ describe("files levi may not or cannot read", () => {
 });
 
 describe("agent tools", () => {
-  const call = async (name: string, input: unknown, root: string, cfg = Config.parse({})) => (await callTool({ root, cfg, depPolicy: DepPolicy.parse({}), workDir: tmp() } as ToolContext, TOOLS.find((t) => t.name === name)!, input)).text;
+  const call = async (name: string, input: unknown, root: string, cfg = Config.parse({})) =>
+    (
+      await callTool(
+        { root, cfg, depPolicy: DepPolicy.parse({}), workDir: tmp() } as ToolContext,
+        TOOLS.find((t) => t.name === name)!,
+        input,
+      )
+    ).text;
   it("say nothing about matches in files a nested repository hides", async () => {
     const folder = tmp();
     git(folder, "init", "-q", "one");
@@ -316,13 +327,38 @@ describe("images and history", () => {
   });
   it("names the place of findings without a file", () => {
     const at = (tool: string, o: object = {}) => otherPlace({ tool, ...o });
-    expect(["gitleaks-history", "trivy-image:app", "levi-releases/npm:x", "image-attestation:app", "gitlab/x", "github/x", "gh-secure/x", "other"].map((t) => at(t))).toEqual(["git history", "image app", "package registry", "image app", "GitLab settings", "GitHub settings", "GitHub settings", "?"]);
+    expect(["gitleaks-history", "trivy-image:app", "levi-releases/npm:x", "image-attestation:app", "gitlab/x", "github/x", "gh-secure/x", "other"].map((t) => at(t))).toEqual([
+      "git history",
+      "image app",
+      "package registry",
+      "image app",
+      "GitLab settings",
+      "GitHub settings",
+      "GitHub settings",
+      "?",
+    ]);
     expect([at("gitlab/x", { file: "a" }), at("x", { packageName: "a" })]).toEqual([null, null]);
   });
   it("runs the optional checks in a scan, and leaves one report of a token to zizmor", async () => {
     const wf = ".github/workflows/r.yml";
     const root = repo({ [wf]: "on: push\npermissions: {}\njobs:\n  a:\n    steps:\n      - uses: pypa/gh-action-pypi-publish@v1\n        with:\n          password: ${{ secrets.X }}\n" });
-    const cfg = Config.parse({ scanners: { sast: "off", secrets: false, sca: false, trivy: false, ci: true, eol: false, kev: false, agentTooling: false, appChecks: false, modelFiles: false, github: true, gitlab: true, releases: true } });
+    const cfg = Config.parse({
+      scanners: {
+        sast: "off",
+        secrets: false,
+        sca: false,
+        trivy: false,
+        ci: true,
+        eol: false,
+        kev: false,
+        agentTooling: false,
+        appChecks: false,
+        modelFiles: false,
+        github: true,
+        gitlab: true,
+        releases: true,
+      },
+    });
     const scan = () => scanRepo(root, cfg, tmp());
     const before = await scan();
     expect(before.skipped.map((s) => s.scanner).sort()).toEqual(expect.arrayContaining(["github", "gitlab"]));
@@ -341,8 +377,24 @@ describe("releases and progress", () => {
     const root = repo({ "py/pyproject.toml": '[project]\nname = "p"\n', "c/Cargo.toml": '[package]\nname = "c"\n' });
     scripted(["v1.0", "v1.1", "v1.0.0", "v1.1.0"]);
     stubFetch([
-      [/pypi\.org/, { info: { project_urls: { Source: "https://github.com/o/r" } }, releases: { "1.0": [{ upload_time_iso_8601: day(1) }, { upload_time_iso_8601: day(0) }], "1.1": [{ upload_time_iso_8601: day(2) }], "1.2": [{ upload_time_iso_8601: day(3) }], "0.1": [] } }],
-      [/crates\.io/, { crate: { repository: "https://github.com/o/r" }, versions: [["1.0.0", 0], ["1.1.0", 1], ["1.1.1", 2]].map(([num, d]) => ({ num, created_at: day(d as number) })) }],
+      [
+        /pypi\.org/,
+        {
+          info: { project_urls: { Source: "https://github.com/o/r" } },
+          releases: { "1.0": [{ upload_time_iso_8601: day(1) }, { upload_time_iso_8601: day(0) }], "1.1": [{ upload_time_iso_8601: day(2) }], "1.2": [{ upload_time_iso_8601: day(3) }], "0.1": [] },
+        },
+      ],
+      [
+        /crates\.io/,
+        {
+          crate: { repository: "https://github.com/o/r" },
+          versions: [
+            ["1.0.0", 0],
+            ["1.1.0", 1],
+            ["1.1.1", 2],
+          ].map(([num, d]) => ({ num, created_at: day(d as number) })),
+        },
+      ],
     ]);
     const r = await runReleases(root);
     expect(r.findings.map((f) => f.title).sort()).toEqual(["c 1.1.1 was published without a tag here", "p 1.2 was published without a tag here"]);
@@ -374,7 +426,10 @@ describe("releases and progress", () => {
 
   it("measures freshness in other ecosystems, and says what it does not know", async () => {
     const root = repo({ "package.json": "{", "requirements.txt": "a==1.0.0\nb==1.0.0\n" });
-    stubFetch([[/pypi\.org\/pypi\/a/, { releases: { "1.0.0": [{}], "1.1.0": [{}] } }], [/./, 500]]);
+    stubFetch([
+      [/pypi\.org\/pypi\/a/, { releases: { "1.0.0": [{}], "1.1.0": [{}] } }],
+      [/./, 500],
+    ]);
     const f = await freshness(root);
     expect(f.total).toBe(2);
     expect(f.unknown).toContain("package.json (not readable)");
@@ -385,7 +440,12 @@ describe("releases and progress", () => {
   });
   it("tells an unreadable SBOM from an old or complete one", async () => {
     const line = async (root: string) => progressSection(await progress(root, { version: 1, updatedAt: "", findings: [] })).join("\n");
-    const sbom = (...names: string[]) => JSON.stringify({ bomFormat: "CycloneDX", metadata: { timestamp: "2026-01-02T00:00:00Z" }, components: names.map((n) => ({ type: "library", name: n, version: "1.0.0", purl: `pkg:npm/${n}@1.0.0` })) });
+    const sbom = (...names: string[]) =>
+      JSON.stringify({
+        bomFormat: "CycloneDX",
+        metadata: { timestamp: "2026-01-02T00:00:00Z" },
+        components: names.map((n) => ({ type: "library", name: n, version: "1.0.0", purl: `pkg:npm/${n}@1.0.0` })),
+      });
     const packages = '{"packages":{"node_modules/a":{"version":"1.0.0"},"node_modules/b":{"version":"1.0.0"}}}';
     expect(await line(repo({ ".levi/sbom.cdx.json": "{" }))).toMatch(/no direct dependencies found[\s\S]*sbom\.cdx\.json cannot be read/);
     expect(await line(repo({ ".levi/sbom.cdx.json": sbom("a") }))).toContain("no lockfile to compare the SBOM with");

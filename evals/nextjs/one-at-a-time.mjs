@@ -14,7 +14,10 @@ let last = Promise.resolve();
 
 function forward(req, body) {
   return new Promise((resolve, reject) => {
-    const up = http.request({ host: upstream.hostname, port: upstream.port || 80, method: req.method, path: req.url, headers: { ...req.headers, host: upstream.host, "content-length": body.length } }, resolve);
+    const up = http.request(
+      { host: upstream.hostname, port: upstream.port || 80, method: req.method, path: req.url, headers: { ...req.headers, host: upstream.host, "content-length": body.length } },
+      resolve,
+    );
     up.on("error", reject);
     up.end(body);
   });
@@ -58,8 +61,11 @@ async function serve(req, res, body) {
 }
 
 http
-  .createServer((req, res) => void (async () => {
-    const body = await text(req).catch(() => null);
-    if (body) last = last.then(() => serve(req, res, body)).catch((e) => res.destroy(e));
-  })())
+  .createServer(
+    (req, res) =>
+      void (async () => {
+        const body = await text(req).catch(() => null);
+        if (body) last = last.then(() => serve(req, res, body)).catch((e) => res.destroy(e));
+      })(),
+  )
   .listen(Number(process.argv[2]), "127.0.0.1");

@@ -32,11 +32,23 @@ beforeEach(() => {
   record = process.env.OPENCODE_FAKE = path.join(tmp(), "sent.jsonl");
 });
 /** What levi asked; without its answers to the agent. */
-const sent = () => readFileSync(record, "utf8").trim().split("\n").map((l) => JSON.parse(l) as { method?: string; params: Record<string, unknown> }).filter((m) => m.method);
+const sent = () =>
+  readFileSync(record, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l) as { method?: string; params: Record<string, unknown> })
+    .filter((m) => m.method);
 const run = async (scenario: string, o: Partial<AgentTask> = {}) => {
   process.env.OPENCODE_SCENARIO = scenario;
   const cfg = Config.parse({ backends: { opencode: { model: "b" } }, agents: { sandbox: { mode: "off" } } });
-  return (await getBackend("opencode")).run({ role: "verify", system: "SYSTEM", prompt: "PROMPT", ctx: { root, cfg, depPolicy: DepPolicy.parse({}), workDir: path.join(root, ".levi", ".work") }, stateRoot: root, ...o });
+  return (await getBackend("opencode")).run({
+    role: "verify",
+    system: "SYSTEM",
+    prompt: "PROMPT",
+    ctx: { root, cfg, depPolicy: DepPolicy.parse({}), workDir: path.join(root, ".levi", ".work") },
+    stateRoot: root,
+    ...o,
+  });
 };
 
 describe("opencode over ACP", () => {
@@ -49,7 +61,10 @@ describe("opencode over ACP", () => {
     expect(config.agents.levi.system).toMatch(/^SYSTEM/);
     const allowed = toolsFor("verify").map((t) => ({ action: `levi_${t.name}`, resource: "*", effect: "allow" }));
     expect(config.agents.levi.permissions).toEqual([{ action: "*", resource: "*", effect: "deny" }, ...allowed]);
-    expect(config.policies.slice(0, 2)).toEqual([{ action: "mcp.use", resource: "*", effect: "deny" }, { action: "mcp.use", resource: "levi", effect: "allow" }]);
+    expect(config.policies.slice(0, 2)).toEqual([
+      { action: "mcp.use", resource: "*", effect: "deny" },
+      { action: "mcp.use", resource: "levi", effect: "allow" },
+    ]);
 
     expect(sent().map((m) => m.method)).toEqual(["initialize", "session/new", "session/set_config_option", "session/set_config_option", "session/prompt", "session/delete"]);
     expect(sent()[2]!.params).toMatchObject({ configId: "how", value: "levi" });
@@ -73,7 +88,11 @@ describe("opencode over ACP", () => {
   });
 
   it("leaves a failure after the prompt to the router", async () => {
-    const kind = (s: string) => run(s).then((r) => r.text, (e: Error) => classifyFailure(e.message));
+    const kind = (s: string) =>
+      run(s).then(
+        (r) => r.text,
+        (e: Error) => classifyFailure(e.message),
+      );
     expect(await kind("levi,limit-error")).toBe("rate_limit");
     expect(await kind("levi,crash")).toBe("other");
     expect(readFileSync(`${record}.start`, "utf8")).toMatch(/^acp /);

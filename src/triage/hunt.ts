@@ -34,7 +34,8 @@ import { openFindings } from "./ledger.js";
 export const HUNT_TOOL = "levi-hunt";
 
 const CODE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|rb|go|java|kts?|scala|groovy|php|cs|fs|rs|c|cc|cpp|cxx|h|hpp|m|mm|swift|dart|exs?|erl|pl|pm|lua|sh|bash|ps1|sql|graphql|sol)$/i;
-const NOT_READ = /(^|\/)(tests?|__tests__|__mocks__|specs?|fixtures?|e2e|testdata|third_party|generated)\/|[._-](test|spec|stories|min|generated|pb)\.[^/]+$|_test\.(go|py)$|(^|\/)test_[^/]+\.py$|\.d\.[cm]?ts$/i;
+const NOT_READ =
+  /(^|\/)(tests?|__tests__|__mocks__|specs?|fixtures?|e2e|testdata|third_party|generated)\/|[._-](test|spec|stories|min|generated|pb)\.[^/]+$|_test\.(go|py)$|(^|\/)test_[^/]+\.py$|\.d\.[cm]?ts$/i;
 const MAX_FILE_BYTES = 400 * 1024;
 const BATCH_FILES = 8;
 const BATCH_LINES = 3500;
@@ -44,8 +45,14 @@ const NEAR = 40;
 
 /** What makes a file worth reading first: outside input, and places where it can do harm. */
 const SIGNS: Array<[RegExp, number]> = [
-  [/\b(req|request|ctx|event)\.(headers?|body|query|params|cookies?|url|files?|args|form|json|GET|POST)\b|\$_(GET|POST|REQUEST|COOKIE|SERVER|FILES)|@(Get|Post|Put|Delete|Patch|Request)Mapping|http\.(Request|HandleFunc)|\bgetParameter\(/, 4],
-  [/\b(app|router|server|api|blueprint|bp)\.(get|post|put|patch|delete|all|use|route)\(|createServer\(|addEventListener\(\s*["']fetch|export\s+(async\s+)?(function|const)\s+(GET|POST|PUT|PATCH|DELETE|middleware)\b|["']use server["']/, 4],
+  [
+    /\b(req|request|ctx|event)\.(headers?|body|query|params|cookies?|url|files?|args|form|json|GET|POST)\b|\$_(GET|POST|REQUEST|COOKIE|SERVER|FILES)|@(Get|Post|Put|Delete|Patch|Request)Mapping|http\.(Request|HandleFunc)|\bgetParameter\(/,
+    4,
+  ],
+  [
+    /\b(app|router|server|api|blueprint|bp)\.(get|post|put|patch|delete|all|use|route)\(|createServer\(|addEventListener\(\s*["']fetch|export\s+(async\s+)?(function|const)\s+(GET|POST|PUT|PATCH|DELETE|middleware)\b|["']use server["']/,
+    4,
+  ],
   [/\b(auth\w*|login|logout|session|permission|isAdmin|role|token|jwt|csrf|cors|oauth|password|signature)\b/i, 3],
   [/\b(exec\w*|spawn|system|popen|subprocess|eval|Function|deserialize|unserialize|pickle|yaml\.load|ObjectInputStream)\s*\(/, 3],
   [/\b(SELECT|INSERT|UPDATE|DELETE)\b.+\b(FROM|INTO|SET|WHERE)\b|\.(query|raw|execute)\(/, 3],
@@ -101,7 +108,7 @@ export function makeBatches(files: CodeFile[]): CodeFile[][] {
     const near = (f: CodeFile) => path.posix.dirname(f.file) === path.posix.dirname(first.file);
     // Neighbours first; small leftovers from elsewhere fill what is left.
     for (const same of [true, false]) {
-      for (let i = 0; i < left.length && batch.length < BATCH_FILES; ) {
+      for (let i = 0; i < left.length && batch.length < BATCH_FILES;) {
         const f = left[i]!;
         if (near(f) === same && lines + f.lines <= BATCH_LINES) {
           batch.push(f);
@@ -208,8 +215,7 @@ export function toFinding(raw: unknown, root: string, files: Map<string, CodeFil
 }
 
 /** A scanner, or an earlier batch, reported the same weakness at this place. */
-const reported = (f: Finding, others: Finding[]) =>
-  others.some((o) => o.fingerprint === f.fingerprint || (o.file === f.file && Math.abs((o.line ?? 0) - f.line!) <= 5 && o.category === f.category));
+const reported = (f: Finding, others: Finding[]) => others.some((o) => o.fingerprint === f.fingerprint || (o.file === f.file && Math.abs((o.line ?? 0) - f.line!) <= 5 && o.category === f.category));
 
 /** The corrected answer has fewer findings for some file than the broken one named. Lines may differ a little. */
 function lost(broken: string, items: unknown[]): boolean {
@@ -256,7 +262,11 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
   }
 
   await prepareIndexes(root, cfg);
-  const risk = await estimateFiles(root, todo.map((f) => f.file), SIGNS.map(([re]) => re));
+  const risk = await estimateFiles(
+    root,
+    todo.map((f) => f.file),
+    SIGNS.map(([re]) => re),
+  );
   if (risk.length && decisionSettings()?.order) {
     const p = new Map(risk.map((r) => [r.file, r.p]));
     const place = (f: CodeFile) => f.score + riskBonus(p.get(f.file) ?? 0);
@@ -268,7 +278,9 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
   const context = threatContext(tm, state.project(), state.priorReports().reports);
   const ledger = state.ledger();
   const open = openFindings(ledger);
-  log.step(`reading ${batches.reduce((n, b) => n + b.length, 0)} of ${todo.length} code files for vulnerabilities with ${agentBadge(backend.name)} (${batches.length} batch${batches.length === 1 ? "" : "es"}, riskiest first)`);
+  log.step(
+    `reading ${batches.reduce((n, b) => n + b.length, 0)} of ${todo.length} code files for vulnerabilities with ${agentBadge(backend.name)} (${batches.length} batch${batches.length === 1 ? "" : "es"}, riskiest first)`,
+  );
 
   const found: Finding[] = [];
   const read = new Set<string>();
@@ -280,14 +292,16 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
     const here = (f: Finding) => !!f.file && names.has(f.file);
     const name = `${batch[0]!.file}${batch.length > 1 ? ` and ${batch.length - 1} more` : ""}`;
     const ask = async (prompt: string, label: string) =>
-      (await backend.run({
-        role: "hunt",
-        system: huntSystem(),
-        prompt,
-        ctx: { root, cfg, depPolicy: state.depPolicy(), workDir: state.workDir },
-        stateRoot: root,
-        label,
-      })).text;
+      (
+        await backend.run({
+          role: "hunt",
+          system: huntSystem(),
+          prompt,
+          ctx: { root, cfg, depPolicy: state.depPolicy(), workDir: state.workDir },
+          stateRoot: root,
+          label,
+        })
+      ).text;
     const seen = new Set<string>();
     const take = (a: ListAnswer) => {
       for (const raw of a.items.slice(0, MAX_PER_BATCH)) {
@@ -303,7 +317,15 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
       }
     };
     try {
-      const text = await ask(huntPrompt(batch, leads.filter(here), ledger.findings.filter((f) => here(f) && f.status !== "fixed"), context), `read ${name}`);
+      const text = await ask(
+        huntPrompt(
+          batch,
+          leads.filter(here),
+          ledger.findings.filter((f) => here(f) && f.status !== "fixed"),
+          context,
+        ),
+        `read ${name}`,
+      );
       let a = extractList(text, "findings");
       take(a);
       if (a.broken) {
@@ -327,7 +349,9 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
   });
   const left = todo.length - read.size;
   if (dropped) log.info(`  ${dropped} claim(s) dropped: the place they name does not exist`);
-  log.ok(`agents read ${read.size} code files and reported ${found.length} possible problem${found.length === 1 ? "" : "s"}${before ? `; ${before} files were read before and did not change` : ""}${left ? `; ${left} not read yet: run \`levi scan\` again, or \`levi scan --read-all\`` : ""}`);
+  log.ok(
+    `agents read ${read.size} code files and reported ${found.length} possible problem${found.length === 1 ? "" : "s"}${before ? `; ${before} files were read before and did not change` : ""}${left ? `; ${left} not read yet: run \`levi scan\` again, or \`levi scan --read-all\`` : ""}`,
+  );
   return {
     findings: found,
     read: read.size,
@@ -346,7 +370,13 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
 // ---------------------------------------------------------------------------
 
 /** Asks a verifier about the code as it is in ctx.root. */
-export async function stillThere(backend: Backend, f: Finding, context: string, ctx: Parameters<Backend["run"]>[0]["ctx"], stateRoot: string): Promise<{ answer: "yes" | "no" | "unsure"; why: string }> {
+export async function stillThere(
+  backend: Backend,
+  f: Finding,
+  context: string,
+  ctx: Parameters<Backend["run"]>[0]["ctx"],
+  stateRoot: string,
+): Promise<{ answer: "yes" | "no" | "unsure"; why: string }> {
   const r = await backend.run({
     role: "verify",
     system: verifySystem(),

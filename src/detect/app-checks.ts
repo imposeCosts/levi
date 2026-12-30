@@ -17,7 +17,12 @@ const MAX_BYTES = 1024 * 1024;
 
 const RULES = {
   "app.supabase.no-rls": { severity: "high", cwe: "CWE-862", title: "Database table that anyone can read and change", help: "https://supabase.com/docs/guides/database/postgres/row-level-security" },
-  "app.supabase.open-policy": { severity: "high", cwe: "CWE-863", title: "Database rule that lets everyone change data", help: "https://supabase.com/docs/guides/database/postgres/row-level-security" },
+  "app.supabase.open-policy": {
+    severity: "high",
+    cwe: "CWE-863",
+    title: "Database rule that lets everyone change data",
+    help: "https://supabase.com/docs/guides/database/postgres/row-level-security",
+  },
   "app.firebase.open-write": { severity: "high", cwe: "CWE-862", title: "Firebase rule that lets anyone change data", help: "https://firebase.google.com/docs/rules/basics" },
   "app.firebase.open-read": { severity: "medium", cwe: "CWE-862", title: "Firebase rule that lets anyone read data", help: "https://firebase.google.com/docs/rules/basics" },
   "app.firebase.test-mode": { severity: "medium", cwe: "CWE-862", title: "Firebase is in test mode: open to everyone until a date", help: "https://firebase.google.com/docs/rules/basics" },
@@ -93,12 +98,32 @@ export function supabaseFindings(files: Array<{ file: string; text: string }>): 
         const key = `${table!.toLowerCase()}\0${policy}`;
         if (open && what !== "select" && !/\bto\s+"?service_role\b/i.test(rest!)) {
           const members = /\bto\s+"?authenticated\b/i.test(rest!);
-          policies.set(key, mk("app.supabase.open-policy", file, line, key, `The policy on the table "${table}" allows ${what === "all" ? "every action" : what} for ${members ? "everyone who is logged in, also on other people's rows" : "everyone"} (true). Compare with the user instead, for example auth.uid() = user_id. Do it in a new migration: one that already ran is not run again.`, members ? "medium" : "high"));
+          policies.set(
+            key,
+            mk(
+              "app.supabase.open-policy",
+              file,
+              line,
+              key,
+              `The policy on the table "${table}" allows ${what === "all" ? "every action" : what} for ${members ? "everyone who is logged in, also on other people's rows" : "everyone"} (true). Compare with the user instead, for example auth.uid() = user_id. Do it in a new migration: one that already ran is not run again.`,
+              members ? "medium" : "high",
+            ),
+          );
         } else policies.delete(key);
       }
     }
   }
-  const bare = dynamic ? [] : [...tables].map(([t, p]) => mk("app.supabase.no-rls", p.file, p.line, t, `Row level security is not switched on for the table "${t}". The key in your app's web page is then enough to read and change all of it. Add a new migration with: alter table public.${t} enable row level security; and policies that say who may do what. If you switched it on in the Supabase dashboard, put it in a migration too.`));
+  const bare = dynamic
+    ? []
+    : [...tables].map(([t, p]) =>
+        mk(
+          "app.supabase.no-rls",
+          p.file,
+          p.line,
+          t,
+          `Row level security is not switched on for the table "${t}". The key in your app's web page is then enough to read and change all of it. Add a new migration with: alter table public.${t} enable row level security; and policies that say who may do what. If you switched it on in the Supabase dashboard, put it in a migration too.`,
+        ),
+      );
   return [...bare, ...policies.values()];
 }
 
@@ -110,7 +135,15 @@ export function firebaseFindings(file: string, text: string): Finding[] {
     const t = blank(text, /^\s*\/\/[^\n]*/gm);
     for (const m of t.matchAll(/"\.(read|write)"\s*:\s*(?:true\b|"\s*true\s*")/g)) {
       const write = m[1] === "write";
-      out.push(mk(write ? "app.firebase.open-write" : "app.firebase.open-read", file, lineAt(t, m.index), `${m[1]}${out.length}`, `Anyone can ${write ? "change" : "read"} this part of the database without logging in. Ask for auth !== null, or better, compare auth.uid with the owner.`));
+      out.push(
+        mk(
+          write ? "app.firebase.open-write" : "app.firebase.open-read",
+          file,
+          lineAt(t, m.index),
+          `${m[1]}${out.length}`,
+          `Anyone can ${write ? "change" : "read"} this part of the database without logging in. Ask for auth !== null, or better, compare auth.uid with the owner.`,
+        ),
+      );
     }
     return out;
   }
@@ -120,8 +153,26 @@ export function firebaseFindings(file: string, text: string): Finding[] {
     const cond = m[2]?.replace(/\s+/g, " ").trim();
     const line = lineAt(t, m.index);
     const anchor = `${m[1]!.replace(/\s+/g, "")}${out.length}`;
-    if (cond === undefined || /^\(*\s*true\s*\)*$/.test(cond)) out.push(mk(writes ? "app.firebase.open-write" : "app.firebase.open-read", file, line, anchor, `Anyone can ${writes ? "change" : "read"} this data without logging in. Ask for request.auth != null, or better, compare request.auth.uid with the owner.`));
-    else if (/^request\.time\s*<[^&|]*$/.test(cond)) out.push(mk("app.firebase.test-mode", file, line, anchor, "Until this date everyone can read or change this data; after it, nobody can and the app stops working. Write rules that say who may do what."));
+    if (cond === undefined || /^\(*\s*true\s*\)*$/.test(cond))
+      out.push(
+        mk(
+          writes ? "app.firebase.open-write" : "app.firebase.open-read",
+          file,
+          line,
+          anchor,
+          `Anyone can ${writes ? "change" : "read"} this data without logging in. Ask for request.auth != null, or better, compare request.auth.uid with the owner.`,
+        ),
+      );
+    else if (/^request\.time\s*<[^&|]*$/.test(cond))
+      out.push(
+        mk(
+          "app.firebase.test-mode",
+          file,
+          line,
+          anchor,
+          "Until this date everyone can read or change this data; after it, nobody can and the app stops working. Write rules that say who may do what.",
+        ),
+      );
   }
   return out;
 }
@@ -129,16 +180,38 @@ export function firebaseFindings(file: string, text: string): Finding[] {
 // --- Keys in the browser -----------------------------------------------------
 
 /** Names with these beginnings are copied into the web page by the build tool. */
-const PUBLIC_SECRET = /\b(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC|GATSBY|PUBLIC)_\w*(?:SECRET|SERVICE_ROLE|PRIVATE_KEY|PASSWORD|(?:OPENAI|ANTHROPIC|GEMINI|GROQ|MISTRAL|OPENROUTER|RESEND|SENDGRID)_(?:API_)?KEY)\w*/g;
+const PUBLIC_SECRET =
+  /\b(?:NEXT_PUBLIC|VITE|REACT_APP|EXPO_PUBLIC|NUXT_PUBLIC|GATSBY|PUBLIC)_\w*(?:SECRET|SERVICE_ROLE|PRIVATE_KEY|PASSWORD|(?:OPENAI|ANTHROPIC|GEMINI|GROQ|MISTRAL|OPENROUTER|RESEND|SENDGRID)_(?:API_)?KEY)\w*/g;
 
 export function browserSecretFindings(file: string, text: string): Finding[] {
   const out = new Map<string, Finding>();
   for (const m of text.matchAll(PUBLIC_SECRET)) {
     const name = m[0].slice(0, 80);
-    if (!out.has(name)) out.set(name, mk("app.secret-in-browser", file, lineAt(text, m.index), name, `${name}: the beginning of this name tells the build tool to put its value in the web page, where every visitor can read it. Rename it, use it only on the server, and replace the key if the app was ever online.`, /SERVICE_ROLE/.test(name) ? "critical" : "high"));
+    if (!out.has(name))
+      out.set(
+        name,
+        mk(
+          "app.secret-in-browser",
+          file,
+          lineAt(text, m.index),
+          name,
+          `${name}: the beginning of this name tells the build tool to put its value in the web page, where every visitor can read it. Rename it, use it only on the server, and replace the key if the app was ever online.`,
+          /SERVICE_ROLE/.test(name) ? "critical" : "high",
+        ),
+      );
   }
   const m = CODE.test(file) ? /\bdangerouslyAllowBrowser\s*:\s*true\b/.exec(text) : null;
-  if (m) out.set("dangerouslyAllowBrowser", mk("app.secret-in-browser", file, lineAt(text, m.index), "dangerouslyAllowBrowser", "This calls an AI service straight from the browser, so every visitor can copy your key and spend your money. Call the service from your server."));
+  if (m)
+    out.set(
+      "dangerouslyAllowBrowser",
+      mk(
+        "app.secret-in-browser",
+        file,
+        lineAt(text, m.index),
+        "dangerouslyAllowBrowser",
+        "This calls an AI service straight from the browser, so every visitor can copy your key and spend your money. Call the service from your server.",
+      ),
+    );
   return [...out.values()];
 }
 
@@ -155,9 +228,19 @@ export function routeFindings(files: Array<{ file: string; text: string }>): Fin
   return files.flatMap(({ file, text }) => {
     if (!ROUTE.test(file) || OPEN_ROUTE.test(file)) return [];
     const t = blank(text, /\/\/[^\n]*|\/\*[\s\S]*?\*\//g);
-    const m = file.includes("pages/api/") ? /\b(?:req|request)\.method\s*[!=]==?\s*["'](POST|PUT|PATCH|DELETE)["']/.exec(t) : /\bexport\s+(?:async\s+)?(?:function|const)\s+(POST|PUT|PATCH|DELETE)\b/.exec(t);
+    const m = file.includes("pages/api/")
+      ? /\b(?:req|request)\.method\s*[!=]==?\s*["'](POST|PUT|PATCH|DELETE)["']/.exec(t)
+      : /\bexport\s+(?:async\s+)?(?:function|const)\s+(POST|PUT|PATCH|DELETE)\b/.exec(t);
     if (!m || ASKS.test(t)) return [];
-    return [mk("app.route-without-login", file, lineAt(t, m.index), m[1]!, `This ${m[1]} route does not seem to check who is asking. If it is not meant for everyone, check the login at the start and that the data belongs to that user.`)];
+    return [
+      mk(
+        "app.route-without-login",
+        file,
+        lineAt(t, m.index),
+        m[1]!,
+        `This ${m[1]} route does not seem to check who is asking. If it is not meant for everyone, check the login at the start and that the data belongs to that user.`,
+      ),
+    ];
   });
 }
 

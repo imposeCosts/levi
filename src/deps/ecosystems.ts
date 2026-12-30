@@ -23,9 +23,7 @@ export const ECOSYSTEMS: Record<EcosystemId, EcosystemInfo> = {
   packagist: { id: "packagist", osv: "Packagist", purl: "composer", ghsa: "composer" },
 };
 
-const OSV_TO_ID: Record<string, EcosystemId> = Object.fromEntries(
-  Object.values(ECOSYSTEMS).map((e) => [e.osv.toLowerCase(), e.id]),
-);
+const OSV_TO_ID: Record<string, EcosystemId> = Object.fromEntries(Object.values(ECOSYSTEMS).map((e) => [e.osv.toLowerCase(), e.id]));
 
 export function ecosystemFromOsv(name: string): EcosystemId | undefined {
   return OSV_TO_ID[name.toLowerCase().split(":")[0] ?? ""];

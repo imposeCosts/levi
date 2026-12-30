@@ -31,18 +31,38 @@ export type Language = keyof typeof LANGUAGES;
 const CHUNK = 1500;
 const MAX_FILES = 12_000;
 
-const Out = z.object({ results: z.array(z.object({ path: z.string(), start: z.object({ line: z.number().int().positive() }) })), errors: z.array(z.object({ level: z.string().optional(), message: z.string().optional(), path: z.string().optional() })).default([]) });
+const Out = z.object({
+  results: z.array(z.object({ path: z.string(), start: z.object({ line: z.number().int().positive() }) })),
+  errors: z.array(z.object({ level: z.string().optional(), message: z.string().optional(), path: z.string().optional() })).default([]),
+});
 
-export async function searchStructure(root: string, cfg: Config, language: Language, pattern: string, under: string): Promise<{ hits: Array<{ file: string; line: number }>; files: number; left: number; unread: number }> {
+export async function searchStructure(
+  root: string,
+  cfg: Config,
+  language: Language,
+  pattern: string,
+  under: string,
+): Promise<{ hits: Array<{ file: string; line: number }>; files: number; left: number; unread: number }> {
   const bin = await sastBinary({ ...cfg, scanners: { ...cfg.scanners, sast: cfg.scanners.sast === "off" ? "auto" : cfg.scanners.sast } });
   if (!bin) throw new Error("neither opengrep nor semgrep is installed; use search_code");
   // Every file is named: ignored files are never opened, and a .semgrepignore in the project hides nothing.
-  const all = (visibleFiles(root) ?? []).filter((f) => (under === "" || f === under || f.startsWith(`${under}/`)) && LANGUAGES[language].test(f) && lstatSync(path.join(root, f), { throwIfNoEntry: false })?.isFile());
+  const all = (visibleFiles(root) ?? []).filter(
+    (f) => (under === "" || f === under || f.startsWith(`${under}/`)) && LANGUAGES[language].test(f) && lstatSync(path.join(root, f), { throwIfNoEntry: false })?.isFile(),
+  );
   const files = all.slice(0, MAX_FILES);
   const hits: Array<{ file: string; line: number }> = [];
   const unread = new Set<string>();
   for (let i = 0; i < files.length; i += CHUNK) {
-    const args = ["scan", "--json", "--quiet", "--disable-version-check", ...(bin === "semgrep" ? ["--metrics=off"] : []), `--lang=${language}`, `--pattern=${pattern}`, ...files.slice(i, i + CHUNK).map((f) => `./${f}`)];
+    const args = [
+      "scan",
+      "--json",
+      "--quiet",
+      "--disable-version-check",
+      ...(bin === "semgrep" ? ["--metrics=off"] : []),
+      `--lang=${language}`,
+      `--pattern=${pattern}`,
+      ...files.slice(i, i + CHUNK).map((f) => `./${f}`),
+    ];
     const r = await run(bin, args, { cwd: root, timeoutMs: 120_000 });
     const start = r.stdout.indexOf("{");
     if (start < 0) throw new Error(`${bin}: ${r.timedOut ? "took more than two minutes" : (r.stderr.trim().split("\n").filter(Boolean).slice(-3).join(" ") || `exit ${r.exitCode}`).slice(0, 400)}`);

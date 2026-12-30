@@ -9,7 +9,10 @@ const COMMAND = /^CWE-(77|78|88)\b/;
  */
 export function acceptsOptions(cwe: string[], diff: string): string | null {
   if (!cwe.some((c) => COMMAND.test(c))) return null;
-  const added = diff.split("\n").filter((l) => l.startsWith("+") && !l.startsWith("+++")).map((l) => l.slice(1));
+  const added = diff
+    .split("\n")
+    .filter((l) => l.startsWith("+") && !l.startsWith("+++"))
+    .map((l) => l.slice(1));
   // "--" on its own ends the options; a separate look at the first character does the same.
   if (added.some((l) => /["'`]--["'`]|startsWith\(\s*["'`]-|startswith\(\s*["']-|\[0\]\s*[!=]==?\s*["']-/.test(l))) return null;
   for (const line of added) {

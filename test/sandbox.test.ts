@@ -27,7 +27,10 @@ write(home, { ".ssh/id_ed25519": "PRIVATE", ".aws/credentials": "PRIVATE", ".cla
 /** Answers one line, and proves that it runs outside: it can read the "private" file. */
 const server: McpCommand = {
   command: process.execPath,
-  args: ["-e", `process.stdin.once("data", (d) => { process.stdout.write("got " + String(d).trim() + " " + require("fs").readFileSync(${JSON.stringify(path.join(home, ".ssh/id_ed25519"))}, "utf8")); setTimeout(() => process.exit(0), 50); })`],
+  args: [
+    "-e",
+    `process.stdin.once("data", (d) => { process.stdout.write("got " + String(d).trim() + " " + require("fs").readFileSync(${JSON.stringify(path.join(home, ".ssh/id_ed25519"))}, "utf8")); setTimeout(() => process.exit(0), 50); })`,
+  ],
 };
 const cfg = (sandbox: object = {}) => Config.parse({ agents: { sandbox } });
 const works = process.platform === "linux" && spawnSync("bwrap", ["--unshare-user", "--unshare-pid", "--ro-bind", "/", "/", "true"]).status === 0;
@@ -45,7 +48,11 @@ describe.skipIf(!works)("agent sandbox (real bubblewrap)", () => {
     const box = await openAgentBox(cfg(), "claude", server);
     try {
       expect(box.sandboxed).toBe(true);
-      const r = await box.run([JSON.stringify([[...secrets, path.join(home, ".claude/login"), path.join(root, ".env"), "/run", "/proc/1/environ"], box.mcp])], { cwd: root }, { cwd: root, access: "hidden" });
+      const r = await box.run(
+        [JSON.stringify([[...secrets, path.join(home, ".claude/login"), path.join(root, ".env"), "/run", "/proc/1/environ"], box.mcp])],
+        { cwd: root },
+        { cwd: root, access: "hidden" },
+      );
       expect(r.stderr).toBe("");
       const o = JSON.parse(r.stdout);
       for (const s of [...secrets, path.join(root, ".env")]) expect(o.read[s], s).toBe("ENOENT");

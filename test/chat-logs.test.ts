@@ -39,7 +39,11 @@ describe("levi chat", () => {
     await chat(root, "what first?", {});
     expect(io.out()).toBe("Fix [31mthe SQL");
     expect(a.codex.calls[0]!.prompt).toContain("No open findings recorded.");
-    saveFindings(state, [finding({ severity: "low", fingerprint: "a" }), finding({ file: undefined, line: undefined, packageName: "lodash", fingerprint: "b", severity: "critical" }), finding({ file: undefined, line: undefined, fingerprint: "c" })]);
+    saveFindings(state, [
+      finding({ severity: "low", fingerprint: "a" }),
+      finding({ file: undefined, line: undefined, packageName: "lodash", fingerprint: "b", severity: "critical" }),
+      finding({ file: undefined, line: undefined, fingerprint: "c" }),
+    ]);
     await chat(root, "again", { backend: "codex" });
     expect(a.codex.calls[1]!.prompt).toMatch(/Open findings \(3, most severe first\):[\s\S]*critical js.sqli lodash SQL injection\nhigh js.sqli {2}SQL injection\nlow js.sqli src\/db.js:1/);
   });
@@ -87,7 +91,14 @@ describe("levi logs", () => {
     expect(io.err()).toContain("no event logs yet");
     await expect(logs(root, "latest", {})).rejects.toThrow("no event logs yet");
     runs({
-      "1-scan": jsonl(event("run.start", { command: "scan" }), event("agent.start"), event("agent.usage", { input_tokens: 2500, output_tokens: 10, cost_usd: 0.5 }), event("tool.call"), event("tool.result", { isError: true }), event("run.end", { exitCode: 1, ms_total: 2000 })),
+      "1-scan": jsonl(
+        event("run.start", { command: "scan" }),
+        event("agent.start"),
+        event("agent.usage", { input_tokens: 2500, output_tokens: 10, cost_usd: 0.5 }),
+        event("tool.call"),
+        event("tool.result", { isError: true }),
+        event("run.end", { exitCode: 1, ms_total: 2000 }),
+      ),
       "2-fix": jsonl(event("log")),
       "3-empty": "",
     });
@@ -130,15 +141,32 @@ describe("events as text", () => {
     [event("exec.start"), null],
     [event("exec.end", { cmd: "git", args: ["status"], exitCode: 0, duration: 5 }), /\$ git status exit 0 5ms/],
     [event("exec.end", { cmd: "x", exitCode: 1, timedOut: true }), /\$ x exit 1 TIMEOUT 0ms/, /exit 1/],
-    [event("agent.start", { agent: 3, role: "fix", backend: "codex", label: "l", system: "S1", prompt: "P1" }), /\[a3\] ▶ agent fix · codex · l \(system 2, prompt 2 chars\)/, /system:\n.*S1\n.*prompt:\n.*P1/],
+    [
+      event("agent.start", { agent: 3, role: "fix", backend: "codex", label: "l", system: "S1", prompt: "P1" }),
+      /\[a3\] ▶ agent fix · codex · l \(system 2, prompt 2 chars\)/,
+      /system:\n.*S1\n.*prompt:\n.*P1/,
+    ],
     [event("agent.start", { role: "fix", backend: "codex" }), /system 0/],
-    [event("agent.init", { model: "m", tools: 2, mcp_servers: [{ name: "levi", status: "failed" }, { name: "b", status: "connected" }] }), /m · 2 tools mcp levi: failed mcp b: connected {2}← the agent cannot reach/],
+    [
+      event("agent.init", {
+        model: "m",
+        tools: 2,
+        mcp_servers: [
+          { name: "levi", status: "failed" },
+          { name: "b", status: "connected" },
+        ],
+      }),
+      /m · 2 tools mcp levi: failed mcp b: connected {2}← the agent cannot reach/,
+    ],
     [event("agent.init"), /0 tools/],
     [event("agent.text", { text: "a\nb" }), /💬 a b/, /💬\n.*a\n.*b/],
     [event("agent.thinking", { text: "hm" }), /… hm/, /thinking\n.*hm/],
     [event("agent.thinking", { text: " " }), null],
     [event("agent.tool_use"), null],
-    [event("agent.usage", { turns: 2, input_tokens: 5, cache_read_tokens: 6, output_tokens: 7, cost_usd: 0.1, model: "m", stop_reason: "end" }), /Σ 2 turns · in 5 · cache 6 · out 7 · \$0.1000 · m · stop: end/],
+    [
+      event("agent.usage", { turns: 2, input_tokens: 5, cache_read_tokens: 6, output_tokens: 7, cost_usd: 0.1, model: "m", stop_reason: "end" }),
+      /Σ 2 turns · in 5 · cache 6 · out 7 · \$0.1000 · m · stop: end/,
+    ],
     [event("agent.usage"), /Σ $/],
     [event("tool.call", { tool: "read", input: { a: 1 }, src: "mcp" }), /→ read \{"a":1\} \(mcp\)/, /→ read/],
     [event("tool.result", { tool: "read", text: "oops", isError: true, duration: 3 }), /✗ read 4 chars, 3ms oops/, /✗ read[\s\S]*oops/],
@@ -167,7 +195,19 @@ describe("the event log", () => {
     await withAgent({ role: "x" }, async () => "text");
     mkdirSync(path.join(root, ".levi"));
     const printed: LeviEvent[] = [];
-    const { run, file } = initEvents({ command: "scan", stateRoot: root, debug: "on", printer: (e) => printed.push(e), onAgentEnd: () => { throw new Error("x"); }, onActivity: () => { throw new Error("y"); }, argv: ["a".repeat(400)] });
+    const { run, file } = initEvents({
+      command: "scan",
+      stateRoot: root,
+      debug: "on",
+      printer: (e) => printed.push(e),
+      onAgentEnd: () => {
+        throw new Error("x");
+      },
+      onActivity: () => {
+        throw new Error("y");
+      },
+      argv: ["a".repeat(400)],
+    });
     expect([debugMode(), eventsEnabled(), currentRun().file]).toEqual(["on", true, file]);
     await withAgent({ role: "fix" }, async () => expect(mcpEventArgs()).toEqual(["--events", file, "--run", run, "--run-start", expect.any(String), "--agent", "1"]));
     expect(mcpEventArgs()).not.toContain("--agent");
@@ -302,7 +342,10 @@ describe("the user's own settings", () => {
     expect(telemetryEnabled({})).toBe(false);
     write(userConfigDir(), { "config.yaml": "# mine\nknowledge: {tariff: {telemetry: false}}\n" });
     expect(telemetryEnabled({})).toBe(false);
-    saveUserSettings([[["backends", "codex", "model"], "m"], [["agents", "mode"], undefined]]);
+    saveUserSettings([
+      [["backends", "codex", "model"], "m"],
+      [["agents", "mode"], undefined],
+    ]);
     expect(readFileSync(userConfigFile(), "utf8")).toContain("# mine");
     expect(deepMerge({ a: 1 }, undefined)).toEqual({ a: 1 });
     delete process.env.XDG_CONFIG_HOME;
@@ -310,7 +353,11 @@ describe("the user's own settings", () => {
     process.env.XDG_CONFIG_HOME = path.join(process.env.HOME!, ".config");
   });
 
-  const raw = { fix: { testCommand: ["make", "x"], worktreeDir: "/tmp/w" }, backends: { ollama: { host: "http://gpu:1" }, opencode: { passEnv: ["A"] }, cursor: { passEnv: ["B"] } }, scanners: { rules: ["builtin", "../r"], cryptogrep: { policies: ["~/p"] } } };
+  const raw = {
+    fix: { testCommand: ["make", "x"], worktreeDir: "/tmp/w" },
+    backends: { ollama: { host: "http://gpu:1" }, opencode: { passEnv: ["A"] }, cursor: { passEnv: ["B"] } },
+    scanners: { rules: ["builtin", "../r"], cryptogrep: { policies: ["~/p"] } },
+  };
 
   it("asks once per value the repository wants to run", async () => {
     await ensureTrust(root, {}, { tty: true });
@@ -331,7 +378,13 @@ describe("the user's own settings", () => {
 
   it("wins over an unapproved repository setting", () => {
     const state = levi(repo({ "package.json": '{"scripts":{"test":"node --test"}}', "package-lock.json": "{}" }));
-    writeFileSync(state.p("config.yaml"), JSON.stringify({ fix: { testCommand: ["npm", "test"], regressionTests: { fileCommand: ["node", "--test", "{files}"] }, worktreeDir: "/elsewhere" }, backends: { ollama: { host: "http://gpu:1" } } }));
+    writeFileSync(
+      state.p("config.yaml"),
+      JSON.stringify({
+        fix: { testCommand: ["npm", "test"], regressionTests: { fileCommand: ["node", "--test", "{files}"] }, worktreeDir: "/elsewhere" },
+        backends: { ollama: { host: "http://gpu:1" } },
+      }),
+    );
     write(userConfigDir(), { "config.yaml": "fix: {worktreeDir: /mine}\nbackends: {ollama: {host: 'http://gpu:1'}}\n" });
     expect(state.config()).toMatchObject({ fix: { testCommand: ["npm", "test"], worktreeDir: "/mine" }, backends: { ollama: { host: "http://gpu:1" } } });
     state.config();
@@ -359,7 +412,10 @@ describe("Tariff client", () => {
     expect(await tariffPackage(pkg)).toMatchObject({ skipped: true });
     const why = async (sources: unknown, vulns: unknown = {}) => {
       use("https://t.example");
-      stubFetch([[/sources/, sources], [/vulns/, vulns]]);
+      stubFetch([
+        [/sources/, sources],
+        [/vulns/, vulns],
+      ]);
       const r = await tariffPackage(pkg);
       return r.ok ? "ok" : r.error;
     };
@@ -373,7 +429,16 @@ describe("Tariff client", () => {
     expect(await why(new Error("refused"))).toContain("refused");
     expect(await tariffPackage(pkg)).toMatchObject({ error: "Tariff: not reachable: refused" }); // not asked again
     expect(await tariffTool("get", {})).toMatchObject({ text: expect.stringContaining("is not reachable: refused") });
-    expect(await why(osv, { results: { vulns: [{ id: "G", aliases: [], affected: "unknown", kev: true, epss: 0.2 }, { id: "H", aliases: ["CVE-1"], affected: false }] } })).toBe("ok");
+    expect(
+      await why(osv, {
+        results: {
+          vulns: [
+            { id: "G", aliases: [], affected: "unknown", kev: true, epss: 0.2 },
+            { id: "H", aliases: ["CVE-1"], affected: false },
+          ],
+        },
+      }),
+    ).toBe("ok");
   });
 
   it("is checked in the background, and never holds a command up", async () => {
@@ -394,7 +459,14 @@ describe("Tariff client", () => {
     const real = StreamableHTTPClientTransport.prototype.close;
     // Only when levi closes it: the SDK does so as well, and does not expect an error.
     const close = vi.spyOn(StreamableHTTPClientTransport.prototype, "close").mockImplementation(function (this: InstanceType<typeof StreamableHTTPClientTransport>) {
-      return /knowledge\/tariff/.test(new Error().stack!.split("\n").slice(1, 4).filter((l) => !/chat-logs|node_modules\/(@vitest|vitest|tinyspy)/.test(l))[0] ?? "") ? Promise.reject(new Error("gone")) : real.call(this);
+      return /knowledge\/tariff/.test(
+        new Error()
+          .stack!.split("\n")
+          .slice(1, 4)
+          .filter((l) => !/chat-logs|node_modules\/(@vitest|vitest|tinyspy)/.test(l))[0] ?? "",
+      )
+        ? Promise.reject(new Error("gone"))
+        : real.call(this);
     });
     resetTariffSettings();
     stubFetch([]);

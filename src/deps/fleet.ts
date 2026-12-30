@@ -76,7 +76,9 @@ export async function fixRepo(t: Target, o: FleetOptions): Promise<RepoResult> {
   const agent = o.agent ? await agentFor(root, state, cfg, policy, o.backend) : null;
   if (agent) {
     agent.answers = new Map();
-    if (!t.untested) agent.note = "Whether this project's code still works with the new version is not your question: levi runs the test suite next, and another agent adapts the code if it breaks. Judge only whether the release itself is safe to take. Everything else in your instructions stays as it is.";
+    if (!t.untested)
+      agent.note =
+        "Whether this project's code still works with the new version is not your question: levi runs the test suite next, and another agent adapts the code if it breaks. Judge only whether the release itself is safe to take. Everything else in your instructions stays as it is.";
   }
   const prefix = `${cfg.output.branchPrefix}dependabot-${o.stamp}`;
   // A place outside the clone would also be outside the sandbox rules for clones.
@@ -98,7 +100,13 @@ export async function fixRepo(t: Target, o: FleetOptions): Promise<RepoResult> {
 
     const put = async (where: Worktree, list: typeof allowed) => {
       const copy = list.map((g) => ({ u: g.u, d: { ...g.d } }));
-      await applyDecisions(where, copy.map((g) => g.d), policy, agent, cfg.output.commitDetails);
+      await applyDecisions(
+        where,
+        copy.map((g) => g.d),
+        policy,
+        agent,
+        cfg.output.commitDetails,
+      );
       return copy;
     };
 
@@ -139,7 +147,10 @@ export async function fixRepo(t: Target, o: FleetOptions): Promise<RepoResult> {
     };
     const before = await spare("before", (w) => test(w.path));
     if (before.ok !== true) {
-      finish(first, before.ok === false ? "the tests already fail on the default branch, so levi cannot tell what an update breaks" : `the tests fail, and could not run on the default branch: ${before.why}`);
+      finish(
+        first,
+        before.ok === false ? "the tests already fail on the default branch, so levi cannot tell what an update breaks" : `the tests fail, and could not run on the default branch: ${before.why}`,
+      );
       done(applied, () => ({ outcome: "done", detail: "" }));
       return res;
     }
@@ -152,18 +163,21 @@ export async function fixRepo(t: Target, o: FleetOptions): Promise<RepoResult> {
 
     // 5. Each update alone; an agent for each one that breaks something, at the same time.
     log.step(`the tests fail with all ${applied.length} update(s): trying each one alone`);
-    const alone = await mapLimit(applied.map((g, i) => ({ g, i })), 8, ({ g, i }) =>
-      spare(String(i + 1), async (w): Promise<{ g: typeof g; ok: boolean; detail: string; code: string[]; needs?: string }> => {
-        const [mine] = await put(w, [{ u: g.u, d: { ...g.d, applied: undefined } }]);
-        if (!mine!.d.applied) return { g, ok: false, detail: whyOf(mine!.d), code: [] };
-        const bump = await headOf(w.path);
-        const s = await test(w.path);
-        if (s.ok) return { g, ok: true, detail: "", code: [] };
-        if (s.ok === null) return { g, ok: false, detail: `the tests could not run: ${s.why}`, code: [] };
-        if (!o.agent) return { g, ok: false, detail: "the tests fail with it; no agent was asked (--no-agent)", code: [] };
-        const a = await adaptCode(state, w, text(g.u), await diffSince(w.path, base), s.tail, { backend: o.backend, cfg });
-        return { g, ok: a.ok, detail: a.detail, needs: a.needs, code: a.ok ? await commitsSince(w.path, bump) : [] };
-      }).catch((e: Error) => ({ g, ok: false, detail: e.message, code: [] as string[], needs: undefined })),
+    const alone = await mapLimit(
+      applied.map((g, i) => ({ g, i })),
+      8,
+      ({ g, i }) =>
+        spare(String(i + 1), async (w): Promise<{ g: typeof g; ok: boolean; detail: string; code: string[]; needs?: string }> => {
+          const [mine] = await put(w, [{ u: g.u, d: { ...g.d, applied: undefined } }]);
+          if (!mine!.d.applied) return { g, ok: false, detail: whyOf(mine!.d), code: [] };
+          const bump = await headOf(w.path);
+          const s = await test(w.path);
+          if (s.ok) return { g, ok: true, detail: "", code: [] };
+          if (s.ok === null) return { g, ok: false, detail: `the tests could not run: ${s.why}`, code: [] };
+          if (!o.agent) return { g, ok: false, detail: "the tests fail with it; no agent was asked (--no-agent)", code: [] };
+          const a = await adaptCode(state, w, text(g.u), await diffSince(w.path, base), s.tail, { backend: o.backend, cfg });
+          return { g, ok: a.ok, detail: a.detail, needs: a.needs, code: a.ok ? await commitsSince(w.path, bump) : [] };
+        }).catch((e: Error) => ({ g, ok: false, detail: e.message, code: [] as string[], needs: undefined })),
     );
     for (const a of alone) if (!a.ok) out(a.g.u, "left-out", a.detail + (a.needs ? `. Still needed: ${a.needs}` : ""), a.g.d);
 
@@ -212,10 +226,13 @@ export async function fixRepo(t: Target, o: FleetOptions): Promise<RepoResult> {
     }
     for (const x of b.off) out(x.a.g.u, "left-out", x.why, x.a.g.d);
     if (b.on.length) finish(b.s);
-    done(b.on.map((a) => a.g), (g) => {
-      const a = b.on.find((x) => x.g === g)!;
-      return a.code.length ? { outcome: "adapted", detail: a.detail + (a.needs ? `. Still needed: ${a.needs}` : "") } : { outcome: "done", detail: "" };
-    });
+    done(
+      b.on.map((a) => a.g),
+      (g) => {
+        const a = b.on.find((x) => x.g === g)!;
+        return a.code.length ? { outcome: "adapted", detail: a.detail + (a.needs ? `. Still needed: ${a.needs}` : "") } : { outcome: "done", detail: "" };
+      },
+    );
     return res;
   } catch (e) {
     // What is on the branch now was never finished.

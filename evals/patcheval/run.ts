@@ -153,7 +153,11 @@ for d in /workspace/${name} /workspace/${name.toLowerCase()} /workspace; do [ -d
 git ls-files -z | while IFS= read -r -d '' f; do if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\\0' "$f"; fi; done | tar --null -T - -cf -`;
   const r = await run("bash", ["-c", 'set -o pipefail; docker run --rm --network none --entrypoint bash "$1" -c "$2" | tar -x --no-same-owner -C "$3"', "bash", c.image_url, script, dir]);
   if (r.code !== 0) throw new Error(`could not copy the code out of the image: ${r.output.trim().slice(-300)}`);
-  const git = (...a: string[]) => execFileSync("git", ["-c", "user.name=levi-eval", "-c", "user.email=eval@levi.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...a], { cwd: dir, stdio: ["ignore", "ignore", "pipe"] });
+  const git = (...a: string[]) =>
+    execFileSync("git", ["-c", "user.name=levi-eval", "-c", "user.email=eval@levi.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false", ...a], {
+      cwd: dir,
+      stdio: ["ignore", "ignore", "pipe"],
+    });
   git("init", "-q", "-b", "main");
   // Line endings stay as they are, or the patch would not apply in the image.
   writeFileSync(path.join(dir, ".git", "info", "attributes"), "* -text\n");
@@ -176,7 +180,21 @@ async function evaluate(c: PatchCase, logs: string): Promise<Result> {
     writeFileSync(path.join(work, "report.txt"), c.cve_description);
     const out = path.join(work, "solved.json");
     const at = opt.hint && c.vul_func[0] ? ["--at", `${c.vul_func[0].file_path}:${c.vul_func[0].start_line}`] : [];
-    const args = ["--dir", dir, "--mode", "report", "--brief", path.join(work, "report.txt"), "--out", out, "--minutes", opt.minutes, ...at, ...(opt.backend ? ["-b", opt.backend] : []), ...(opt.model ? ["-m", opt.model] : [])];
+    const args = [
+      "--dir",
+      dir,
+      "--mode",
+      "report",
+      "--brief",
+      path.join(work, "report.txt"),
+      "--out",
+      out,
+      "--minutes",
+      opt.minutes,
+      ...at,
+      ...(opt.backend ? ["-b", opt.backend] : []),
+      ...(opt.model ? ["-m", opt.model] : []),
+    ];
     const p = await run("node", [path.join(EVALS_DIR, "lib", "solve.ts"), ...args], { timeoutSec: Number(opt.minutes) * 60 + 300, log: path.join(logs, `${c.cve_id}.levi.log`) });
     if (!existsSync(out)) throw new Error(`levi's run ended without a result (exit ${p.code}): ${p.output.trim().slice(-300)}`);
     const s = JSON.parse(readFileSync(out, "utf8")) as Solved;
@@ -218,12 +236,14 @@ async function validate(c: PatchCase): Promise<{ cve: string; vulnerable: boolea
 async function pool<T, R>(items: T[], n: number, f: (x: T) => Promise<R>): Promise<R[]> {
   const out: R[] = [];
   let i = 0;
-  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
-    while (i < items.length) {
-      const k = i++;
-      out[k] = await f(items[k]!);
-    }
-  }));
+  await Promise.all(
+    Array.from({ length: Math.min(n, items.length) }, async () => {
+      while (i < items.length) {
+        const k = i++;
+        out[k] = await f(items[k]!);
+      }
+    }),
+  );
   return out;
 }
 
@@ -253,7 +273,10 @@ function report(r: Run, total: number): string {
     "",
     "| case | language | outcome | right file | time | cost | why |",
     "|---|---|---|---|---|---|---|",
-    ...r.results.map((x) => `| ${x.cve} | ${x.language} | ${x.outcome} | ${x.rightFile === undefined ? "–" : x.rightFile ? "yes" : "no"} | ${x.seconds ?? "–"}s | ${x.usage?.cost_usd === undefined ? "–" : `$${x.usage.cost_usd.toFixed(2)}`} | ${(x.why ?? "").replace(/[|\n]/g, " ").slice(0, 160)} |`),
+    ...r.results.map(
+      (x) =>
+        `| ${x.cve} | ${x.language} | ${x.outcome} | ${x.rightFile === undefined ? "–" : x.rightFile ? "yes" : "no"} | ${x.seconds ?? "–"}s | ${x.usage?.cost_usd === undefined ? "–" : `$${x.usage.cost_usd.toFixed(2)}`} | ${(x.why ?? "").replace(/[|\n]/g, " ").slice(0, 160)} |`,
+    ),
     "",
   ].join("\n");
 }
@@ -268,7 +291,9 @@ else if (!opt.all && !positionals.length && !opt.resume) cases = sample(cases, 9
 if (opt.validate) {
   const v = await pool(cases, jobs, async (c) => {
     const r = await validate(c);
-    say(`${r.vulnerable ? "✓" : "✗"} ${r.cve} exploit test ${r.error ?? (r.vulnerable ? "fails on the vulnerable code" : "does NOT fail on the vulnerable code")}${r.error ? "" : ` · original fix ${r.originalFix ? "passes" : "does not pass (the benchmark says some do not)"}`}`);
+    say(
+      `${r.vulnerable ? "✓" : "✗"} ${r.cve} exploit test ${r.error ?? (r.vulnerable ? "fails on the vulnerable code" : "does NOT fail on the vulnerable code")}${r.error ? "" : ` · original fix ${r.originalFix ? "passes" : "does not pass (the benchmark says some do not)"}`}`,
+    );
     return r;
   });
   const bad = v.filter((r) => !r.vulnerable).length;
@@ -283,7 +308,8 @@ let base = path.join(outDir, `patcheval-${new Date().toISOString().replace(/[:.]
 if (opt.resume) {
   const old = JSON.parse(readFileSync(opt.resume, "utf8")) as Run;
   // Results of two setups in one table would mean nothing.
-  if (old.commit !== COMMIT || old.backend !== opt.backend || old.model !== opt.model || old.hint !== opt.hint) throw new Error(`${opt.resume} was made with other options (-b ${old.backend ?? "none"} -m ${old.model ?? "none"}${old.hint ? " --hint" : ""}): use the same ones`);
+  if (old.commit !== COMMIT || old.backend !== opt.backend || old.model !== opt.model || old.hint !== opt.hint)
+    throw new Error(`${opt.resume} was made with other options (-b ${old.backend ?? "none"} -m ${old.model ?? "none"}${old.hint ? " --hint" : ""}): use the same ones`);
   if (!opt.all && !opt.sample && !positionals.length) cases = all.filter((c) => old.results.some((r) => r.cve === c.cve_id));
   for (const r of old.results) if (r.outcome === "error") failedBefore.add(r.cve);
   state = { ...old, results: old.results.filter((r) => r.outcome !== "error") };

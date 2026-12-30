@@ -33,7 +33,8 @@ export class Pace {
       this.seen.add(key);
     }
     const left = this.max === undefined ? undefined : this.max - this.turns;
-    if (left !== undefined && left <= Math.max(3, Math.ceil(this.max! / 4))) notes.push(`About ${Math.max(0, left)} of your ${this.max} turns are left. Stop searching and give your final answer in the required format.`);
+    if (left !== undefined && left <= Math.max(3, Math.ceil(this.max! / 4)))
+      notes.push(`About ${Math.max(0, left)} of your ${this.max} turns are left. Stop searching and give your final answer in the required format.`);
     return notes.length ? `[levi] ${notes.join(" ")}` : undefined;
   }
 

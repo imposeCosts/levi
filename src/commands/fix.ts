@@ -13,19 +13,7 @@ import { severityRank } from "../config/schema.js";
 import { estimate, percent } from "../decisions/client.js";
 import { FIX_COMPLETE, fixState } from "../decisions/questions.js";
 import { ProjectState } from "../config/state.js";
-import {
-  changedFiles,
-  commitAll,
-  commitCount,
-  createWorktree,
-  discardChanges,
-  exportPatches,
-  isDirty,
-  removeWorktree,
-  runStamp,
-  workingDiff,
-  type Worktree,
-} from "../git/worktree.js";
+import { changedFiles, commitAll, commitCount, createWorktree, discardChanges, exportPatches, isDirty, removeWorktree, runStamp, workingDiff, type Worktree } from "../git/worktree.js";
 import { explained, idOf, prBody } from "../git/pr.js";
 import { openDraftPr, inOpenPulls } from "../git/pull-request.js";
 import { ledgerReport } from "../report/markdown.js";
@@ -49,7 +37,6 @@ export interface FixOptions {
   pr?: boolean;
   keepWorktree?: boolean;
 }
-
 
 export interface Attempt {
   fingerprint: string;
@@ -86,7 +73,8 @@ export async function fix(root: string, opts: FixOptions): Promise<number> {
   if (!opts.ids?.length && targets.length) {
     const pulls = await inOpenPulls(root);
     const waiting = targets.filter((f) => pulls.has(idOf(f.fingerprint)));
-    for (const f of waiting) log.info(`  skipped ${f.file}:${f.line ?? "?"} ${f.title}: ${pulls.get(idOf(f.fingerprint))!.url} fixes it and is open (levi fix ${f.fingerprint.slice(0, 20)} does it anyway)`);
+    for (const f of waiting)
+      log.info(`  skipped ${f.file}:${f.line ?? "?"} ${f.title}: ${pulls.get(idOf(f.fingerprint))!.url} fixes it and is open (levi fix ${f.fingerprint.slice(0, 20)} does it anyway)`);
     targets = targets.filter((f) => !waiting.includes(f));
   }
   targets = targets.sort((a, b) => severityRank(b.severity) - severityRank(a.severity)).slice(0, opts.max ?? cfg.fix.maxFindings);
@@ -127,7 +115,12 @@ export async function fix(root: string, opts: FixOptions): Promise<number> {
     `- Every patch: rescanned, ${cfg.fix.regressionTests.enabled ? `regression test written by a separate agent (kept only if it fails without the patch${cfg.fix.regressionTests.required ? "; required" : ""}), ` : ""}tests ${baselineTestsPass === true ? "passed" : "not gated"}`,
     `- Review: ${reviews || (cfg.fix.review ? "no patch was accepted" : "not reviewed (`fix.review` is off)")}`,
     "",
-    ...(estimated.length ? [`Estimates that a fix is complete, uncalibrated (${estimated[0]!.estimate!.model}): ${estimated.map((r) => `\`${r.location}\` ${percent(r.estimate!.p)}`).join(", ")}. No check uses them.`, ""] : []),
+    ...(estimated.length
+      ? [
+          `Estimates that a fix is complete, uncalibrated (${estimated[0]!.estimate!.model}): ${estimated.map((r) => `\`${r.location}\` ${percent(r.estimate!.p)}`).join(", ")}. No check uses them.`,
+          "",
+        ]
+      : []),
     "| outcome | finding | location | commit | attempts | regression test | notes |",
     "|---|---|---|---|---|---|---|",
     ...lines,
@@ -141,10 +134,19 @@ export async function fix(root: string, opts: FixOptions): Promise<number> {
     runSection.push(`Patches: ${files.map((f) => `\`${path.relative(root, f)}\``).join(", ")}`, "");
   }
 
-  const body = committed > 0 ? await prBody(wt.path, wt.base, wt.branch, [
-    `Each patch was rescanned${baselineTestsPass === true ? ", passed the tests" : "; **the project's own test suite did not check it**"}.${reviews ? ` ${reviews}` : ""}`,
-    ...(rotate ? ["Removing a secret from code does not make it safe: **rotate any exposed credential.**"] : []),
-  ], state.ledger().findings) : "";
+  const body =
+    committed > 0
+      ? await prBody(
+          wt.path,
+          wt.base,
+          wt.branch,
+          [
+            `Each patch was rescanned${baselineTestsPass === true ? ", passed the tests" : "; **the project's own test suite did not check it**"}.${reviews ? ` ${reviews}` : ""}`,
+            ...(rotate ? ["Removing a secret from code does not make it safe: **rotate any exposed credential.**"] : []),
+          ],
+          state.ledger().findings,
+        )
+      : "";
   let prOpened = false;
   if (committed > 0 && (opts.pr ?? cfg.output.draftPr)) {
     try {
@@ -258,7 +260,11 @@ export async function fixFindings(
         const left = targets.length - results.length;
         paused = kind === "rate_limit" ? "every agent backend is out of usage" : "no agent backend could log in";
         log.warn(`pausing: ${paused} — ${left} finding${left === 1 ? "" : "s"} left, not attempted`);
-        log.info(kind === "rate_limit" ? "run `levi fix` again once the limit resets, or name a backend that has usage left: levi fix -b <backend>" : "check `levi doctor`, fix the login, then run `levi fix` again");
+        log.info(
+          kind === "rate_limit"
+            ? "run `levi fix` again once the limit resets, or name a backend that has usage left: levi fix -b <backend>"
+            : "check `levi doctor`, fix the login, then run `levi fix` again",
+        );
         break;
       }
     } else blocked = 0;
@@ -288,10 +294,7 @@ export function stillReported<T extends { fingerprint: string; ruleId: string; f
   f: { fingerprint: string; ruleId: string; file?: string; line?: number },
   after: T[],
 ): T | undefined {
-  return (
-    after.find((x) => x.file === f.file && x.fingerprint === f.fingerprint) ??
-    after.find((x) => x.ruleId === f.ruleId && x.file === f.file && Math.abs((x.line ?? 0) - (f.line ?? 0)) <= 15)
-  );
+  return after.find((x) => x.file === f.file && x.fingerprint === f.fingerprint) ?? after.find((x) => x.ruleId === f.ruleId && x.file === f.file && Math.abs((x.line ?? 0) - (f.line ?? 0)) <= 15);
 }
 
 /** For a commit subject: cut between words. */
@@ -303,7 +306,18 @@ export async function testsPass(cwd: string, cfg: Config): Promise<boolean | nul
 
 async function fixOne(
   f: LedgerEntry,
-  env: { fixers: Backend[]; testers: Backend[]; reviewerFor: (wrote: BackendName) => Promise<Backend>; tell: (t: Told) => void; ctx: ToolContext; cfg: Config; context: string; stateRoot: string; gateOnTests: boolean; known: Set<string> },
+  env: {
+    fixers: Backend[];
+    testers: Backend[];
+    reviewerFor: (wrote: BackendName) => Promise<Backend>;
+    tell: (t: Told) => void;
+    ctx: ToolContext;
+    cfg: Config;
+    context: string;
+    stateRoot: string;
+    gateOnTests: boolean;
+    known: Set<string>;
+  },
 ): Promise<Attempt> {
   const { ctx, cfg } = env;
   const cwd = ctx.root;
@@ -402,9 +416,7 @@ async function fixOne(
     const afterRules = new Map<string, number>();
     for (const x of after) afterRules.set(key(x), (afterRules.get(key(x)) ?? 0) + 1);
     const grew = (x: { ruleId: string; file?: string }) => (afterRules.get(key(x)) ?? 0) > (preexistingRules.get(key(x)) ?? 0) - (key(x) === key(f) ? 1 : 0);
-    const introduced = after.filter(
-      (x) => x !== still && files.includes(x.file ?? "") && severityRank(x.severity) >= severityRank("medium") && !preexisting.has(x.fingerprint) && grew(x),
-    );
+    const introduced = after.filter((x) => x !== still && files.includes(x.file ?? "") && severityRank(x.severity) >= severityRank("medium") && !preexisting.has(x.fingerprint) && grew(x));
     if (still || introduced.length) {
       feedback = [
         still ? `The scanner still reports ${f.ruleId} at ${still.file}:${still.line}.` : "",
@@ -528,7 +540,17 @@ async function fixOne(
       cfg.output.commitDetails ? { agent: wrote, reviewer: by?.backend } : null,
     );
     tell("accepted");
-    return { ...base, outcome: "committed", commit, detail: "ok", rationale, testNote, regressionTest: regression, reviewed: reviewedBy(cfg, wrote, by?.backend, { wrote: run.model, by: by?.model }), estimate: complete };
+    return {
+      ...base,
+      outcome: "committed",
+      commit,
+      detail: "ok",
+      rationale,
+      testNote,
+      regressionTest: regression,
+      reviewed: reviewedBy(cfg, wrote, by?.backend, { wrote: run.model, by: by?.model }),
+      estimate: complete,
+    };
   }
   return { ...base, outcome: "rejected", detail: feedback ?? "gave up" };
 }

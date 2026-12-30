@@ -99,7 +99,7 @@ describe("autopilot planning helpers", () => {
   });
 
   it("splits references into code, CI, dependency and manual work", () => {
-    const f = (fp: string, file: string, ruleId: string, extra: Partial<LedgerEntry> = {}) => ({ fingerprint: fp, file, ruleId, severity: "high" } as LedgerEntry & typeof extra);
+    const f = (fp: string, file: string, ruleId: string, extra: Partial<LedgerEntry> = {}) => ({ fingerprint: fp, file, ruleId, severity: "high" }) as LedgerEntry & typeof extra;
     const refs: RefTarget[] = [
       { ref: "F1", kind: "finding", severity: "high", label: "sqli", finding: f("a", "src/db.ts", "sqli") },
       { ref: "F2", kind: "finding", severity: "medium", label: "pin", finding: f("b", ".github/workflows/ci.yml", "ci.gha.unpinned-action") },
@@ -153,7 +153,9 @@ describe("autopilot planning helpers", () => {
 
     const code = await applyPlan(root, plan, planFile, { yes: true, rescan: false, context: false, resolver: async () => SHA });
     expect(code).toBe(0);
-    const branch = git("branch", "--list", "levi/secure-*").trim().replace(/^[*+ ]+/, "");
+    const branch = git("branch", "--list", "levi/secure-*")
+      .trim()
+      .replace(/^[*+ ]+/, "");
     const wf = git("show", `${branch}:.github/workflows/ci.yml`);
     expect(wf).toContain(`actions/checkout@${SHA} # v4`);
     expect(wf).toContain("permissions:\n  contents: read");

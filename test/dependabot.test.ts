@@ -36,15 +36,55 @@ beforeEach(() => {
   registries();
 });
 
-const raw = (o: object = {}) => ({ number: 1, ecosystem: "npm", name: "a", manifest: "package-lock.json", severity: "high", range: "< 1.0.1", fixed: "1.0.1", id: "GHSA-aaaa-bbbb-cccc", summary: "bad", kind: "general", ...o });
+const raw = (o: object = {}) => ({
+  number: 1,
+  ecosystem: "npm",
+  name: "a",
+  manifest: "package-lock.json",
+  severity: "high",
+  range: "< 1.0.1",
+  fixed: "1.0.1",
+  id: "GHSA-aaaa-bbbb-cccc",
+  summary: "bad",
+  kind: "general",
+  ...o,
+});
 const alert = (o: object = {}) => readAlert(raw(o))!;
 const npmLock = (deps: Record<string, string>, nested: Record<string, string> = {}) =>
-  JSON.stringify({ lockfileVersion: 3, packages: { "": { dependencies: deps }, ...Object.fromEntries(Object.entries({ ...deps, ...nested }).map(([n, version]) => [`node_modules/${n}`, { version, resolved: `https://registry.npmjs.org/${n}/-/${n}-${version}.tgz` }])) } }, null, 1);
-const project = (deps: Record<string, string>, more: Record<string, string> = {}, dir = "") => ({ [`${dir}package.json`]: JSON.stringify({ dependencies: deps }), [`${dir}package-lock.json`]: npmLock(deps), ".gitignore": "node_modules\n", ...more });
+  JSON.stringify(
+    {
+      lockfileVersion: 3,
+      packages: {
+        "": { dependencies: deps },
+        ...Object.fromEntries(Object.entries({ ...deps, ...nested }).map(([n, version]) => [`node_modules/${n}`, { version, resolved: `https://registry.npmjs.org/${n}/-/${n}-${version}.tgz` }])),
+      },
+    },
+    null,
+    1,
+  );
+const project = (deps: Record<string, string>, more: Record<string, string> = {}, dir = "") => ({
+  [`${dir}package.json`]: JSON.stringify({ dependencies: deps }),
+  [`${dir}package-lock.json`]: npmLock(deps),
+  ".gitignore": "node_modules\n",
+  ...more,
+});
 
 describe("reading", () => {
   it("refuses names, paths and versions that could reach a command", () => {
-    for (const bad of [{ name: "--registry=evil" }, { name: "a; rm -rf ~" }, { name: "../x" }, { name: "$(id)" }, { manifest: "../../etc/package-lock.json" }, { manifest: "a/../../b" }, { manifest: "a\nb" }, { manifest: "" }, { severity: "urgent" }, { number: "1" }, { ecosystem: "npm x" }]) expect(readAlert(raw(bad)), JSON.stringify(bad)).toBeNull();
+    for (const bad of [
+      { name: "--registry=evil" },
+      { name: "a; rm -rf ~" },
+      { name: "../x" },
+      { name: "$(id)" },
+      { manifest: "../../etc/package-lock.json" },
+      { manifest: "a/../../b" },
+      { manifest: "a\nb" },
+      { manifest: "" },
+      { severity: "urgent" },
+      { number: "1" },
+      { ecosystem: "npm x" },
+    ])
+      expect(readAlert(raw(bad)), JSON.stringify(bad)).toBeNull();
     expect(alert({ fixed: "1.0 --x" }).fixed).toBeUndefined();
     expect(alert({ name: "@s/p", manifest: "/web/package-lock.json" })).toMatchObject({ name: "@s/p", manifest: "web/package-lock.json" });
     expect(alert({ name: "github.com/a/b/v2", ecosystem: "go" }).name).toBe("github.com/a/b/v2");
@@ -59,7 +99,13 @@ describe("reading", () => {
   });
 
   it("leaves malware, missing fixes and other ecosystems to you", () => {
-    const { usable, manual } = sortAlerts([alert({ kind: "malware" }), alert({ summary: "Malware in a" }), alert({ name: "b", fixed: null }), alert({ name: "actions/checkout", ecosystem: "actions" }), alert({ name: "c" })]);
+    const { usable, manual } = sortAlerts([
+      alert({ kind: "malware" }),
+      alert({ summary: "Malware in a" }),
+      alert({ name: "b", fixed: null }),
+      alert({ name: "actions/checkout", ecosystem: "actions" }),
+      alert({ name: "c" }),
+    ]);
     expect(usable.map((a) => a.name)).toEqual(["c"]);
     expect(manual.join("\n")).toMatch(/malware: remove it[\s\S]*no fixed version[\s\S]*does not update actions/);
     expect(manual).toHaveLength(3);
@@ -96,14 +142,22 @@ describe("reading", () => {
   });
 
   it("collects the repositories of an organisation from alerts and pull requests", async () => {
-    let search: string | { exitCode: number; stderr: string } = JSON.stringify([{ repository: { nameWithOwner: "o/pr" } }, { repository: { nameWithOwner: "o/a" } }, {}, { repository: { nameWithOwner: "--x" } }]);
+    let search: string | { exitCode: number; stderr: string } = JSON.stringify([
+      { repository: { nameWithOwner: "o/pr" } },
+      { repository: { nameWithOwner: "o/a" } },
+      {},
+      { repository: { nameWithOwner: "--x" } },
+    ]);
     programs.set("gh", (a) => {
       const s = a.join(" ");
       if (s.includes("orgs/o/dependabot")) return [raw({ repo: "o/a" }), raw({ repo: "o/a", number: 2 }), raw({ repo: "../../x" }), raw()].map((x) => JSON.stringify(x)).join("\n");
       if (s.startsWith("search")) return search;
       return s.includes("graphql") ? "" : a[0] === "api" ? '{"default_branch":"main","permissions":{"push":true}}' : "[]";
     });
-    expect((await readOrg(tmp(), "o", "levi/")).repos.map((r) => [r.repo, r.alerts.length])).toEqual([["o/a", 2], ["o/pr", 0]]);
+    expect((await readOrg(tmp(), "o", "levi/")).repos.map((r) => [r.repo, r.alerts.length])).toEqual([
+      ["o/a", 2],
+      ["o/pr", 0],
+    ]);
     search = { exitCode: 1, stderr: "rate limit\nmore" };
     expect((await readOrg(tmp(), "o", "levi/")).unread).toEqual(["repositories that only have pull requests: rate limit"]);
   });
@@ -112,14 +166,21 @@ describe("reading", () => {
     const root = repo(project({ a: "1.0.0" }));
     // Not readable counts as affected, so there is no version known to be clean of it.
     expect(planUpdates(root, [alert({ range: "all of them" })], []).updates).toMatchObject([{ candidate: { version: "1.0.1" } }]);
-    expect(stillThere(root, { candidate: { ecosystem: "npm", name: "a", version: "1.0.1", dir: ".", reason: "vulnerability" }, alerts: [alert({ range: "all of them" })], prs: [] })).toEqual(["1.0.0"]);
+    expect(stillThere(root, { candidate: { ecosystem: "npm", name: "a", version: "1.0.1", dir: ".", reason: "vulnerability" }, alerts: [alert({ range: "all of them" })], prs: [] })).toEqual([
+      "1.0.0",
+    ]);
   });
 
   it("finds the repository of the checkout", async () => {
     const root = repo();
     expect(await originRepo(root)).toBeNull();
     git(root, "remote", "add", "origin", "x");
-    for (const [url, name] of [["git@github.com:o/a.git", "o/a"], ["https://github.com/o/a", "o/a"], ["https://github.com.evil.example/o/a", null], ["https://gitlab.com/o/a", null]] as const) {
+    for (const [url, name] of [
+      ["git@github.com:o/a.git", "o/a"],
+      ["https://github.com/o/a", "o/a"],
+      ["https://github.com.evil.example/o/a", null],
+      ["https://gitlab.com/o/a", null],
+    ] as const) {
       git(root, "remote", "set-url", "origin", url);
       expect(await originRepo(root)).toBe(name);
     }
@@ -129,9 +190,17 @@ describe("reading", () => {
 describe("what to update", () => {
   it("takes one version for all alerts on a package, per directory", () => {
     const root = repo({ ...project({ a: "1.0.0", b: "1.0.0" }), ...project({ a: "1.0.0" }, {}, "web/") });
-    const list = [alert({ number: 1 }), alert({ number: 2, range: "< 1.1.0", fixed: "1.1.0", severity: "critical" }), alert({ number: 3, manifest: "web/package-lock.json" }), alert({ number: 4, name: "b", range: ">= 5.0.0, < 5.0.1", fixed: "5.0.1" })];
+    const list = [
+      alert({ number: 1 }),
+      alert({ number: 2, range: "< 1.1.0", fixed: "1.1.0", severity: "critical" }),
+      alert({ number: 3, manifest: "web/package-lock.json" }),
+      alert({ number: 4, name: "b", range: ">= 5.0.0, < 5.0.1", fixed: "5.0.1" }),
+    ];
     const { updates, manual } = planUpdates(root, list, []);
-    expect(updates.map((u) => [u.candidate.name, u.candidate.dir, u.candidate.from, u.candidate.version, u.severity])).toEqual([["a", ".", "1.0.0", "1.1.0", "critical"], ["a", "web", "1.0.0", "1.0.1", "high"]]);
+    expect(updates.map((u) => [u.candidate.name, u.candidate.dir, u.candidate.from, u.candidate.version, u.severity])).toEqual([
+      ["a", ".", "1.0.0", "1.1.0", "critical"],
+      ["a", "web", "1.0.0", "1.0.1", "high"],
+    ]);
     expect(manual).toEqual([]); // b is not affected any more
   });
 
@@ -193,19 +262,30 @@ describe("limits", () => {
     const l = new Limit(3);
     let now = 0;
     let most = 0;
-    const work = Array.from({ length: 20 }, (_, i) => l.run(async () => {
-      most = Math.max(most, ++now);
-      await new Promise((r) => setTimeout(r, 1 + (i % 3)));
-      now--;
-      if (i % 4 === 0) throw new Error("x");
-    }).catch(() => {}));
+    const work = Array.from({ length: 20 }, (_, i) =>
+      l
+        .run(async () => {
+          most = Math.max(most, ++now);
+          await new Promise((r) => setTimeout(r, 1 + (i % 3)));
+          now--;
+          if (i % 4 === 0) throw new Error("x");
+        })
+        .catch(() => {}),
+    );
     await Promise.all(work);
     expect([most, now]).toEqual([3, 0]);
   });
 
   it("locks per key and starts no agent once there is a reason to stop", async () => {
     const order: string[] = [];
-    await Promise.all([locked("k", async () => { await new Promise((r) => setTimeout(r, 5)); order.push("1"); }), locked("k", async () => void order.push("2")), locked("other", async () => void order.push("0"))]);
+    await Promise.all([
+      locked("k", async () => {
+        await new Promise((r) => setTimeout(r, 5));
+        order.push("1");
+      }),
+      locked("k", async () => void order.push("2")),
+      locked("other", async () => void order.push("0")),
+    ]);
     expect(order).toEqual(["0", "1", "2"]);
     limitWork({ agents: 1, tests: 1, stop: () => "budget" });
     await expect(asAgent(async () => 1)).rejects.toThrow("not started: budget");
@@ -255,7 +335,13 @@ describe("cloned repositories", () => {
     const d = repo({ "a/b": "" });
     write(d, { "a/.git/config": "[core]\nfsmonitor=evil\n", "node_modules/x/.GIT/config": "", "c/.git": "gitdir: ../evil\n" });
     dropNestedGit(d);
-    expect([existsSync(path.join(d, ".git", "HEAD")), existsSync(path.join(d, "a/.git")), existsSync(path.join(d, "node_modules/x/.GIT")), existsSync(path.join(d, "c/.git")), existsSync(path.join(d, "a/b"))]).toEqual([true, false, false, false, true]);
+    expect([
+      existsSync(path.join(d, ".git", "HEAD")),
+      existsSync(path.join(d, "a/.git")),
+      existsSync(path.join(d, "node_modules/x/.GIT")),
+      existsSync(path.join(d, "c/.git")),
+      existsSync(path.join(d, "a/b")),
+    ]).toEqual([true, false, false, false, true]);
   });
 
   it("puts back what the tests change in a worktree", async () => {
@@ -263,7 +349,11 @@ describe("cloned repositories", () => {
     const wt = await createWorktree(root, path.join(tmp(), "w"), "t/x");
     write(wt.path, { "a.js": "agent\n", "new.js": "agent\n" });
     expect((await runSuite(wt.path, Config.parse({ fix: { testCommand: ["/bin/sh", "run.sh"] } }))).ok).toBe(false);
-    expect(git(wt.path, "status", "--porcelain").split("\n").map((l) => l.trim())).toEqual(["M a.js", "?? new.js"]);
+    expect(
+      git(wt.path, "status", "--porcelain")
+        .split("\n")
+        .map((l) => l.trim()),
+    ).toEqual(["M a.js", "?? new.js"]);
     expect(readFileSync(path.join(wt.path, "a.js"), "utf8")).toBe("agent\n");
   });
 });
@@ -272,7 +362,11 @@ it("gates the version the tool picked, not only the one it was asked for", async
   const root = repo({ "package.json": '{"dependencies":{"p":"1.0.0"}}', "package-lock.json": npmLock({ p: "1.0.0", t: "1.0.0", u: "1.0.0" }) });
   registries({ fresh: ["t"] });
   const pick = (version: string) => programs.set("npm", (a, o) => (writeFileSync(path.join(o.cwd!, "package-lock.json"), npmLock({ p: "1.0.0", t: "1.0.0", u: "1.0.0", [a[1]!]: version })), ""));
-  const d = (name: string) => ({ candidate: { ecosystem: "npm" as const, name, version: "1.0.1", from: "1.0.0", reason: "vulnerability" as const }, gate: { verdict: "allow" as const, reasons: [], signals: [], needsHuman: false }, final: "allow" as const });
+  const d = (name: string) => ({
+    candidate: { ecosystem: "npm" as const, name, version: "1.0.1", from: "1.0.0", reason: "vulnerability" as const },
+    gate: { verdict: "allow" as const, reasons: [], signals: [], needsHuman: false },
+    final: "allow" as const,
+  });
   const wt = await createWorktree(root, path.join(tmp(), "w"), "t/gate");
   pick("1.1.0");
   const other = d("t");
@@ -297,7 +391,11 @@ it("takes only manifests and lockfiles from an update in a clone", async () => {
   commit(root);
   const wt = await createWorktree(root, path.join(root, ".levi/.work"), "t/odd");
   programs.set("npm", () => "").set("bwrap", (a, o) => (a.includes("install") && write(o.cwd!, { "package-lock.json": npmLock({ v: "1.0.1" }), "index.js": "planted" }), ""));
-  const d = { candidate: { ecosystem: "npm" as const, name: "v", version: "1.0.1", from: "1.0.0", reason: "vulnerability" as const }, gate: { verdict: "allow" as const, reasons: [], signals: [], needsHuman: false }, final: "allow" as const };
+  const d = {
+    candidate: { ecosystem: "npm" as const, name: "v", version: "1.0.1", from: "1.0.0", reason: "vulnerability" as const },
+    gate: { verdict: "allow" as const, reasons: [], signals: [], needsHuman: false },
+    final: "allow" as const,
+  };
   // the stand-in for npm has no real path, which the sandbox needs
   const bin = path.join(tmp(), "npm");
   writeFileSync(bin, "");
@@ -354,7 +452,10 @@ describe("levi dependabot", () => {
     alerts = names.map((n, i) => raw({ number: i + 1, name: n }));
     prList = [];
     info = { archived: false, default_branch: "main", permissions: { push: true } };
-    programs.set("gh", gh).set("npm", npm).set("opengrep", () => JSON.stringify({ version: "2.1.0", runs: [] }));
+    programs
+      .set("gh", gh)
+      .set("npm", npm)
+      .set("opengrep", () => JSON.stringify({ version: "2.1.0", runs: [] }));
     return remote;
   };
   const adapt = (t: { role: string; label?: string; ctx: { root: string } }) => {
@@ -366,7 +467,11 @@ describe("levi dependabot", () => {
   const branches = () => git(root, "branch", "--list", "levi/*", "--format=%(refname:short)").split("\n").filter(Boolean);
   const subjects = () => git(root, "log", "--format=%s", `main..${branches()[0]}`).split("\n").reverse();
   const pushed = () => ran.filter((r) => r.cmd === "git" && r.args[0] === "push");
-  const report = () => readdirSync(path.join(root, ".levi/private/reports")).filter((f) => f.startsWith("dependabot-")).map((f) => readFileSync(path.join(root, ".levi/private/reports", f), "utf8")).join("");
+  const report = () =>
+    readdirSync(path.join(root, ".levi/private/reports"))
+      .filter((f) => f.startsWith("dependabot-"))
+      .map((f) => readFileSync(path.join(root, ".levi/private/reports", f), "utf8"))
+      .join("");
 
   const go = async (o: object = {}) => dependabot(root, { yes: true, ...o });
 
@@ -438,7 +543,11 @@ describe("levi dependabot", () => {
     });
     limitWork({ agents: 2, tests: 2 });
     const r = await fix();
-    expect(r.items.map((i) => [i.update.candidate.name, i.outcome]).sort()).toEqual([["a", "adapted"], ["b", "adapted"], ["c", "done"]]);
+    expect(r.items.map((i) => [i.update.candidate.name, i.outcome]).sort()).toEqual([
+      ["a", "adapted"],
+      ["b", "adapted"],
+      ["c", "done"],
+    ]);
     expect(r).toMatchObject({ tests: "pass", commits: 5 });
     expect(most).toBe(2);
     expect(a.codex.calls.filter((c) => c.role === "upgrade")).toHaveLength(2);
@@ -477,7 +586,10 @@ describe("levi dependabot", () => {
 
     start(["a", "c"]);
     const none = await fix({ agent: false });
-    expect(none.items.map((i) => [i.update.candidate.name, i.outcome]).sort()).toEqual([["a", "left-out"], ["c", "done"]]);
+    expect(none.items.map((i) => [i.update.candidate.name, i.outcome]).sort()).toEqual([
+      ["a", "left-out"],
+      ["c", "done"],
+    ]);
     expect(none.tests).toBe("pass");
   });
 
@@ -627,7 +739,17 @@ describe("levi dependabot", () => {
     levi(root);
     expect([ownRepoOnly({}, root), ownRepoOnly({ org: "x" }, root), ownRepoOnly({ repo: ["o/b"] }, root), ownRepoOnly({}, tmp())]).toEqual([true, false, false, false]);
     expect(realpathSync(fleetHome()).startsWith(realpathSync(home))).toBe(true);
-    const r = { repo: "o/a", root: "/clone/o/a", base: "x", commits: 1, branch: "levi/x", tests: "pass", testNote: "", manual: [`read ${process.env.HOME ?? ""}/x <img src=x> a|b`], items: [] } as RepoResult;
+    const r = {
+      repo: "o/a",
+      root: "/clone/o/a",
+      base: "x",
+      commits: 1,
+      branch: "levi/x",
+      tests: "pass",
+      testNote: "",
+      manual: [`read ${process.env.HOME ?? ""}/x <img src=x> a|b`],
+      items: [],
+    } as RepoResult;
     const text = repoReport(r);
     expect(text).not.toContain("<img");
     expect(text).toContain("a\\|b");

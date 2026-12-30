@@ -149,7 +149,14 @@ export async function toolingApprove(root: string, o: ApproveOptions, tty = canA
   todo.forEach(print);
 
   // --yes never covers something with a warning.
-  const picked = o.yes ? todo.filter((r) => !flagged(r)) : todo.length ? await checkbox({ message: "Approve which? (space selects, enter confirms)", choices: todo.map((r) => ({ name: `${title(r)}${flagged(r) ? "  (has a warning)" : ""}`, value: r, checked: false })) }) : [];
+  const picked = o.yes
+    ? todo.filter((r) => !flagged(r))
+    : todo.length
+      ? await checkbox({
+          message: "Approve which? (space selects, enter confirms)",
+          choices: todo.map((r) => ({ name: `${title(r)}${flagged(r) ? "  (has a warning)" : ""}`, value: r, checked: false })),
+        })
+      : [];
   const now = new Date().toISOString();
   const next = [...kept, ...picked.map((r) => ({ kind: r.item.kind, name: r.item.name, file: r.item.file, sha256: r.item.sha256, approvedAt: now }))];
   const abs = confineWrite(root, APPROVALS);

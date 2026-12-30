@@ -55,7 +55,19 @@ const NAME = /^(?!.*\.\.)[@A-Za-z0-9][\w.@/:~+-]{0,213}$/;
 const VERSION = /^v?\d[\w.+!-]{0,99}$/;
 const OF_GITHUB = new Map(Object.values(ECOSYSTEMS).map((e) => [e.ghsa, e.id] as const));
 
-type RawAlert = { number?: unknown; repo?: unknown; ecosystem?: unknown; name?: unknown; manifest?: unknown; severity?: unknown; range?: unknown; fixed?: unknown; id?: unknown; summary?: unknown; kind?: unknown };
+type RawAlert = {
+  number?: unknown;
+  repo?: unknown;
+  ecosystem?: unknown;
+  name?: unknown;
+  manifest?: unknown;
+  severity?: unknown;
+  range?: unknown;
+  fixed?: unknown;
+  id?: unknown;
+  summary?: unknown;
+  kind?: unknown;
+};
 const FIELDS =
   "{number, repo: .repository.full_name, ecosystem: .dependency.package.ecosystem, name: .dependency.package.name, manifest: .dependency.manifest_path, severity: .security_vulnerability.severity, range: .security_vulnerability.vulnerable_version_range, fixed: .security_vulnerability.first_patched_version.identifier, id: .security_advisory.ghsa_id, summary: .security_advisory.summary, kind: .security_advisory.classification}";
 
@@ -85,13 +97,23 @@ function readAlerts(raw: RawAlert[]): { alerts: Alert[]; odd: number } {
   return { alerts, odd: raw.length - alerts.length };
 }
 
-type RawPr = { number?: number; author?: { login?: string; is_bot?: boolean }; isCrossRepository?: boolean; headRefName?: string; statusCheckRollup?: Array<{ conclusion?: string; state?: string; status?: string }> };
+type RawPr = {
+  number?: number;
+  author?: { login?: string; is_bot?: boolean };
+  isCrossRepository?: boolean;
+  headRefName?: string;
+  statusCheckRollup?: Array<{ conclusion?: string; state?: string; status?: string }>;
+};
 
 /** Only what GitHub itself says about the author counts: anyone can name a branch "dependabot/…". */
 export const byDependabot = (p: RawPr) => p.author?.is_bot === true && p.author.login === "app/dependabot" && p.isCrossRepository === false && Number.isInteger(p.number);
 
 async function prs(cwd: string, repo: string, filter: string[]): Promise<RawPr[] | string> {
-  const r = await run("gh", ["pr", "list", "-R", `github.com/${repo}`, "--state", "open", "--limit", "200", ...filter, "--json", "number,author,isCrossRepository,headRefName,statusCheckRollup"], { ...GH, cwd, timeoutMs: 60_000 });
+  const r = await run("gh", ["pr", "list", "-R", `github.com/${repo}`, "--state", "open", "--limit", "200", ...filter, "--json", "number,author,isCrossRepository,headRefName,statusCheckRollup"], {
+    ...GH,
+    cwd,
+    timeoutMs: 60_000,
+  });
   try {
     if (r.exitCode === 0) return JSON.parse(r.stdout) as RawPr[];
   } catch {
@@ -115,7 +137,9 @@ export async function readRepo(cwd: string, repo: string, prefix: string, given?
   w.branch = info.data.default_branch ?? "";
   if (!w.branch || w.branch.startsWith("-")) return { ...w, skip: "no default branch" };
   const [alerts, bot, own] = await Promise.all([
-    given ? Promise.resolve({ ok: true as const, data: given }) : getAll<RawAlert>(cwd, `repos/${repo}/dependabot/alerts?state=open&per_page=100`, FIELDS).then((r) => (r.ok ? { ok: true as const, data: readAlerts(r.data) } : r)),
+    given
+      ? Promise.resolve({ ok: true as const, data: given })
+      : getAll<RawAlert>(cwd, `repos/${repo}/dependabot/alerts?state=open&per_page=100`, FIELDS).then((r) => (r.ok ? { ok: true as const, data: readAlerts(r.data) } : r)),
     prs(cwd, repo, ["--author", "app/dependabot"]),
     prs(cwd, repo, ["--search", `head:${prefix}dependabot-`]),
   ]);
@@ -134,20 +158,28 @@ export async function readRepo(cwd: string, repo: string, prefix: string, given?
 }
 
 /** Every repository of an organisation with an open alert or a Dependabot pull request. */
-const WATCHED = "query($org:String!,$endCursor:String){organization(login:$org){repositories(first:100,after:$endCursor,isArchived:false){nodes{nameWithOwner hasVulnerabilityAlertsEnabled} pageInfo{hasNextPage endCursor}}}}";
+const WATCHED =
+  "query($org:String!,$endCursor:String){organization(login:$org){repositories(first:100,after:$endCursor,isArchived:false){nodes{nameWithOwner hasVulnerabilityAlertsEnabled} pageInfo{hasNextPage endCursor}}}}";
 
 /** Repositories of an organisation where Dependabot reports nothing because its alerts are switched off. */
 async function alertsOff(cwd: string, org: string): Promise<string[]> {
   const jq = ".data.organization.repositories.nodes[] | select(.hasVulnerabilityAlertsEnabled == false) | .nameWithOwner";
   const r = await run("gh", ["api", "graphql", "--hostname", "github.com", "--paginate", "-f", `org=${org}`, "-f", `query=${WATCHED}`, "--jq", jq], { ...GH, cwd, timeoutMs: 120_000 });
   if (r.exitCode !== 0) throw new Error((r.stderr.trim().split("\n")[0] ?? "").replace(/^gh: /, "").slice(0, 200));
-  return r.stdout.split("\n").map((l) => l.trim()).filter((l) => REPO.test(l)).sort();
+  return r.stdout
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => REPO.test(l))
+    .sort();
 }
 
 export async function readOrg(cwd: string, org: string, prefix: string): Promise<{ repos: RepoWork[]; unread: string[]; off: string[] }> {
   if (!/^[A-Za-z0-9][A-Za-z0-9-]{0,38}$/.test(org)) throw new Error(`"${org}" is not the name of an organisation`);
   const r = await getAll<RawAlert>(cwd, `orgs/${org}/dependabot/alerts?state=open&per_page=100`, FIELDS);
-  if (!r.ok) throw new Error(`the alerts of ${org} could not be read (${r.message}). GitHub shows them only to owners and security managers of an organisation; name the repositories instead: levi dependabot --repo ${org}/<name>`);
+  if (!r.ok)
+    throw new Error(
+      `the alerts of ${org} could not be read (${r.message}). GitHub shows them only to owners and security managers of an organisation; name the repositories instead: levi dependabot --repo ${org}/<name>`,
+    );
   const by = new Map<string, RawAlert[]>();
   for (const a of r.data) {
     const repo = String(a.repo ?? "");
@@ -233,7 +265,15 @@ export async function readPr(root: string, base: string, pr: number): Promise<{ 
       }
     }
     if (changes.length) return { changes };
-    return { changes, why: locks ? "levi could not tell which package it updates" : `it changes no lockfile levi can read (${files.slice(0, 2).join(", ").replace(/[^\w./, -]/g, "?")})` };
+    return {
+      changes,
+      why: locks
+        ? "levi could not tell which package it updates"
+        : `it changes no lockfile levi can read (${files
+            .slice(0, 2)
+            .join(", ")
+            .replace(/[^\w./, -]/g, "?")})`,
+    };
   } catch (e) {
     return { changes: [], why: `it could not be read: ${firstLine(e)}` };
   } finally {
@@ -282,7 +322,13 @@ export function planUpdates(root: string, alerts: Alert[], changes: PrChange[]):
     let locked: string[];
     try {
       confine(root, g.dir);
-      locked = [...new Set(lockedIn(root, g.dir).filter((p) => idOf(p.ecosystem, p.name) === idOf(g.eco, g.name)).map((p) => plain(p.version)))].sort(compareVersions);
+      locked = [
+        ...new Set(
+          lockedIn(root, g.dir)
+            .filter((p) => idOf(p.ecosystem, p.name) === idOf(g.eco, g.name))
+            .map((p) => plain(p.version)),
+        ),
+      ].sort(compareVersions);
     } catch (e) {
       manual.push(`${where}: ${firstLine(e)}`);
       continue;

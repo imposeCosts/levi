@@ -29,12 +29,15 @@ function model(p: (state: string) => number | Response, settings: object | null 
   resetDecisions();
   return stubFetch([
     [/\/v1\/models$/, { data: [{ id: "d1.gguf", architecture: { output_modalities: ["decisions"] } }] }],
-    [/\/v1\/systemone$/, (_u: string, init?: RequestInit) => {
-      const { state } = JSON.parse(init!.body as string) as { state: string };
-      asked.push(state);
-      const a = p(state);
-      return a instanceof Response ? a : { answers: { q: { type: "noul", noul: a } } };
-    }],
+    [
+      /\/v1\/systemone$/,
+      (_u: string, init?: RequestInit) => {
+        const { state } = JSON.parse(init!.body as string) as { state: string };
+        asked.push(state);
+        const a = p(state);
+        return a instanceof Response ? a : { answers: { q: { type: "noul", noul: a } } };
+      },
+    ],
   ]);
 }
 const hunted = (t: AgentTask) => /src\/\w+\.js/.exec(t.prompt.slice(t.prompt.indexOf("src/")))?.[0];
@@ -44,7 +47,17 @@ const by = (t: AgentTask) => (t.role === "hunt" ? nothing : TRUE);
 const found = (f: object[]) => vi.mocked(scanRepo).mockResolvedValue({ findings: f as never, ran: ["opengrep"], completeTools: ["opengrep"], skipped: [] });
 const two = () => [finding({ fingerprint: "f:a", file: "src/a.js", title: "In a" }), finding({ fingerprint: "f:b", file: "src/b.js", title: "In b" })];
 const scan = (o: object = {}) => runScan(root, { minSeverity: "low", ...o });
-const report = (kind: string) => readFileSync(path.join(st.reportsDir, readdirSync(st.reportsDir).filter((f) => f.startsWith(kind)).sort().at(-1)!), "utf8");
+const report = (kind: string) =>
+  readFileSync(
+    path.join(
+      st.reportsDir,
+      readdirSync(st.reportsDir)
+        .filter((f) => f.startsWith(kind))
+        .sort()
+        .at(-1)!,
+    ),
+    "utf8",
+  );
 const outcome = () => st.ledger().findings.map(({ fingerprint, status, severity, verification }) => ({ fingerprint, status, severity, verdict: verification?.verdict }));
 
 beforeEach(() => {
@@ -100,7 +113,10 @@ describe("estimates in a scan", () => {
 
   it("decide the order only when asked to", async () => {
     levi(root, { triage: { hunt: { maxBatches: 1 } } });
-    for (const [order, first] of [[false, "a"], [true, "b"]] as const) {
+    for (const [order, first] of [
+      [false, "a"],
+      [true, "b"],
+    ] as const) {
       found(two());
       const state = levi(root);
       state.saveLedger({ version: 1, updatedAt: "", findings: [] });

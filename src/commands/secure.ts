@@ -66,14 +66,21 @@ export function readPlan(root: string, file: string): Plan {
     throw new Error(`${json} is not a plan`);
   }
   // reports/ can be committed, and a plan carries gate verdicts: one written by someone else could wave a package through.
-  if (!isTrusted(root, PLAN_KEY, plan)) throw new Error(`${path.basename(json)} was changed, or not written by this version of levi on this machine, so it is not carried out; run \`levi secure\` for a new plan`);
+  if (!isTrusted(root, PLAN_KEY, plan))
+    throw new Error(`${path.basename(json)} was changed, or not written by this version of levi on this machine, so it is not carried out; run \`levi secure\` for a new plan`);
   return plan;
 }
 
 /** The newest plan if it fits: written by levi here, for this commit, recent. `used`: already carried out. */
 export function newestPlan(root: string, state: ProjectState, head: string | undefined): { plan: Plan; file: string; hours: number; used: boolean } | null {
   const files = [state.reportsDir, state.p("private", "plans")]
-    .flatMap((d) => (existsSync(d) ? readdirSync(d).filter((f) => /^plan-.*\.json$/.test(f)).map((f) => path.join(d, f)) : []))
+    .flatMap((d) =>
+      existsSync(d)
+        ? readdirSync(d)
+            .filter((f) => /^plan-.*\.json$/.test(f))
+            .map((f) => path.join(d, f))
+        : [],
+    )
     .sort((a, b) => path.basename(b).localeCompare(path.basename(a)));
   const file = files[0];
   if (!file || !head) return null;
@@ -232,7 +239,9 @@ export async function secure(root: string, opts: SecureOptions): Promise<number>
       const { text } = await backend.run({
         role: "plan",
         system: planSystem(BASE),
-        prompt: planPrompt(input, ctx, threatContext(input.threatModel, input.project, input.priorReports)) + (attempt ? `\n\nYour previous answer was not valid: ${last}\nReturn the corrected JSON object only.` : ""),
+        prompt:
+          planPrompt(input, ctx, threatContext(input.threatModel, input.project, input.priorReports)) +
+          (attempt ? `\n\nYour previous answer was not valid: ${last}\nReturn the corrected JSON object only.` : ""),
         ctx: { root, cfg, depPolicy: state.depPolicy(), workDir: state.workDir },
         stateRoot: root,
         label: `remediation plan (${ctx.refs.length} refs)${attempt ? " retry" : ""}`,
@@ -240,7 +249,11 @@ export async function secure(root: string, opts: SecureOptions): Promise<number>
       try {
         const parsed = AgentPlan.safeParse(extractJson(text));
         if (parsed.success) agentPlan = parsed.data;
-        else last = parsed.error.issues.slice(0, 8).map((i) => `${i.path.join(".")}: ${i.message}`).join("; ");
+        else
+          last = parsed.error.issues
+            .slice(0, 8)
+            .map((i) => `${i.path.join(".")}: ${i.message}`)
+            .join("; ");
       } catch (e) {
         last = (e as Error).message;
       }
@@ -272,7 +285,11 @@ export async function secure(root: string, opts: SecureOptions): Promise<number>
   printPlan(plan);
   log.info(`\n${bold("Review the plan:")} ${path.relative(process.cwd(), mdPath) || mdPath}${usesPrivate ? dim("  (in .levi/private/: it uses earlier-report findings you keep out of git)") : ""}`);
   if (opts.apply) return carryOut(root, plan, jsonPath, applyOpts);
-  log.info(dim(`Nothing was changed. ${((Date.now() - t0) / 1000).toFixed(0)}s. ${head ? !canAsk() ? "`levi next` shows the plan and gives the command that carries it out once the user has agreed." : "Run `levi secure --apply` to carry out this plan on a branch, without checking again." : "`levi secure --apply` needs a git repository; run levi inside one to have it make the changes."}`));
+  log.info(
+    dim(
+      `Nothing was changed. ${((Date.now() - t0) / 1000).toFixed(0)}s. ${head ? (!canAsk() ? "`levi next` shows the plan and gives the command that carries it out once the user has agreed." : "Run `levi secure --apply` to carry out this plan on a branch, without checking again.") : "`levi secure --apply` needs a git repository; run levi inside one to have it make the changes."}`,
+    ),
+  );
   return 0;
 }
 
@@ -291,5 +308,9 @@ function printPlan(p: Plan): void {
     log.info(`      ${auto}`);
   }
   const sev = (s: Severity) => p.items.filter((i) => severityRank(i.severity) >= severityRank(s)).length;
-  log.info(dim(`\n${p.items.length} items: ${p.items.filter((i) => i.priority === "now").length} now, ${sev("high")} high or critical, ${p.items.filter((i) => i.commands.length).length} with a levi command`));
+  log.info(
+    dim(
+      `\n${p.items.length} items: ${p.items.filter((i) => i.priority === "now").length} now, ${sev("high")} high or critical, ${p.items.filter((i) => i.commands.length).length} with a levi command`,
+    ),
+  );
 }

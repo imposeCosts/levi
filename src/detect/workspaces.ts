@@ -85,7 +85,10 @@ export function detectWorkspaces(root: string): Workspace[] {
   const cargo = read(path.join(root, "Cargo.toml"));
   const members = cargo ? /^\[workspace\][\s\S]*?members\s*=\s*\[([\s\S]*?)\]/m.exec(cargo)?.[1] : undefined;
   if (members) {
-    for (const dir of expandGlobs(root, [...members.matchAll(/["']([^"']+)["']/g)].map((m) => m[1]!))) {
+    for (const dir of expandGlobs(
+      root,
+      [...members.matchAll(/["']([^"']+)["']/g)].map((m) => m[1]!),
+    )) {
       const name = /^\[package\][\s\S]*?^name\s*=\s*["']([^"']+)["']/m.exec(read(path.join(root, dir, "Cargo.toml")) ?? "")?.[1];
       if (name) out.push({ dir, kind: "cargo", name, hasTests: true });
     }

@@ -28,15 +28,11 @@ export async function startMcpServer(opts: { role: Role; root: string; stateRoot
   const pace = new Pace(opts.maxTurns);
   const server = new McpServer({ name: "levi", version: VERSION });
   for (const tool of toolsFor(opts.role, { excludeBuiltinEquivalents: !opts.all, cfg })) {
-    server.registerTool(
-      tool.name,
-      { description: tool.description, inputSchema: tool.schema },
-      async (input: unknown) => {
-        const note = pace.before(tool.name, input);
-        const r = await callTool(ctx, tool, input).finally(() => pace.after());
-        return { content: [{ type: "text" as const, text: r.text }, ...(note ? [{ type: "text" as const, text: note }] : [])], isError: r.isError };
-      },
-    );
+    server.registerTool(tool.name, { description: tool.description, inputSchema: tool.schema }, async (input: unknown) => {
+      const note = pace.before(tool.name, input);
+      const r = await callTool(ctx, tool, input).finally(() => pace.after());
+      return { content: [{ type: "text" as const, text: r.text }, ...(note ? [{ type: "text" as const, text: note }] : [])], isError: r.isError };
+    });
   }
   // A cve-mcp-server started for this client must not keep this process running after it.
   process.stdin.once("end", () => void closeCveMcp());

@@ -80,7 +80,13 @@ export const codexBackend: Backend = {
     return compareVersions(version, MIN_CODEX) < 0 ? `Codex ${version} is too old: levi needs ${MIN_CODEX} to switch off its own tools (npm i -g @openai/codex)` : null;
   },
 
-  run: (task) => acpFirst("codex", task, async (prompted) => (await import("./acp/codex.js")).runCodexAcp(task, prompted), () => runCli(task)),
+  run: (task) =>
+    acpFirst(
+      "codex",
+      task,
+      async (prompted) => (await import("./acp/codex.js")).runCodexAcp(task, prompted),
+      () => runCli(task),
+    ),
 };
 
 /** `codex exec`, for when ACP cannot be used or `backends.transport` is `cli`. */

@@ -87,8 +87,7 @@ export const TOOLS: ToolSpec[] = [
     repo: "zizmorcore/zizmor",
     role: "GitHub Actions security",
     kind: "tar.gz",
-    asset: (n, p) =>
-      new RegExp(`^zizmor-${p.arch === "x64" ? "x86_64" : "aarch64"}-${p.os === "darwin" ? "apple-darwin" : "unknown-linux-gnu"}\\.tar\\.gz$`).test(n),
+    asset: (n, p) => new RegExp(`^zizmor-${p.arch === "x64" ? "x86_64" : "aarch64"}-${p.os === "darwin" ? "apple-darwin" : "unknown-linux-gnu"}\\.tar\\.gz$`).test(n),
   },
   {
     name: "codegraph",
@@ -153,9 +152,7 @@ export interface Pick {
 
 /** Newest stable release at least `minAgeDays` old that has a binary for the platform. */
 export function pickRelease(tool: ToolSpec, releases: Release[], p: Platform, minAgeDays: number, now = new Date()): Pick | { error: string } {
-  const stable = releases
-    .filter((r) => !r.draft && !r.prerelease && r.published_at)
-    .sort((a, b) => Date.parse(b.published_at!) - Date.parse(a.published_at!));
+  const stable = releases.filter((r) => !r.draft && !r.prerelease && r.published_at).sort((a, b) => Date.parse(b.published_at!) - Date.parse(a.published_at!));
   const skippedNewer: string[] = [];
   for (const r of stable) {
     const ageDays = (now.getTime() - Date.parse(r.published_at!)) / 86_400_000;
@@ -344,7 +341,8 @@ async function installZip(pick: Pick): Promise<InstallResult> {
       return link(path.basename(b), path.join(dir, b), warnings);
     });
     // Gigabytes each: older versions that levi unpacked go, unless a link of yours was left alone.
-    if (links.every(Boolean)) for (const d of readdirSync(home)) if (d !== release.tag_name && path.join(home, d) !== work && !d.startsWith("new-")) rmSync(path.join(home, d), { recursive: true, force: true });
+    if (links.every(Boolean))
+      for (const d of readdirSync(home)) if (d !== release.tag_name && path.join(home, d) !== work && !d.startsWith("new-")) rmSync(path.join(home, d), { recursive: true, force: true });
     return { tool: tool.name, version: release.tag_name, path: path.join(dir, bins[0]!), link: links[0], sha256: actual, verifiedBy: ["sha256 (GitHub asset digest)"], warnings };
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -413,9 +411,7 @@ export async function installPick(pick: Pick, opts: { requireSignature: boolean 
     verifiedBy.push("cosign signature");
   } else if (opts.requireSignature) {
     rmSync(dir, { recursive: true, force: true });
-    throw new Error(
-      `${tool.name}: --require-signatures, but ${sig && cert ? "cosign is not installed" : "this release has no per-binary cosign signature"}`,
-    );
+    throw new Error(`${tool.name}: --require-signatures, but ${sig && cert ? "cosign is not installed" : "this release has no per-binary cosign signature"}`);
   } else if (sig && cert) {
     warnings.push("install cosign to also verify the release signature");
   }

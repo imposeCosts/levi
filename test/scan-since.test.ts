@@ -51,7 +51,12 @@ describe("levi scan --since", () => {
   });
 
   it("does not let the branch loosen its own check", async () => {
-    write(root, { "app.js": "BAD old\nBAD new\n", ".levi/config.yaml": "version: 1\nscanners:\n  sast: off\n", ".levi/suppressions.yaml": "suppressions:\n  - { match: 'rule:bad', reason: x, owner: me }\n", ".gitleaksignore": "x\n" });
+    write(root, {
+      "app.js": "BAD old\nBAD new\n",
+      ".levi/config.yaml": "version: 1\nscanners:\n  sast: off\n",
+      ".levi/suppressions.yaml": "suppressions:\n  - { match: 'rule:bad', reason: x, owner: me }\n",
+      ".gitleaksignore": "x\n",
+    });
     commit(root, "sneaky");
     expect(await since()).toBe(2);
     expect(io.err()).toMatch(/edits files that can hide findings.*\.gitleaksignore.*\.levi\/config\.yaml/);
@@ -112,7 +117,8 @@ describe("for GitHub", () => {
 
   it("takes the severity of a rule from its worst finding and leaves out what has no file", () => {
     const { sarif: s, left } = toSarif([finding({ severity: "low" }), finding({ fingerprint: "b", severity: "critical", file: "a b/ü.js" }), finding({ fingerprint: "c", file: undefined })]);
-    const run = (s as { runs: Array<{ tool: { driver: { rules: Array<{ properties: object }> } }; results: Array<{ locations: Array<{ physicalLocation: { artifactLocation: object } }> }> }> }).runs[0]!;
+    const run = (s as { runs: Array<{ tool: { driver: { rules: Array<{ properties: object }> } }; results: Array<{ locations: Array<{ physicalLocation: { artifactLocation: object } }> }> }> })
+      .runs[0]!;
     expect(left).toBe(1);
     expect(run.tool.driver.rules).toHaveLength(1);
     expect(run.tool.driver.rules[0]!.properties).toMatchObject({ "security-severity": "9.5" });

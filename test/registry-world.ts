@@ -16,7 +16,10 @@ export function registries(o: { malicious?: string[]; fresh?: string[]; scripts?
         if (o.missing?.includes(name)) return 404;
         const at = o.fresh?.includes(name) ? new Date().toISOString() : "2020-01-01T00:00:00Z";
         const vs = ["1.0.0", "1.0.1", "1.1.0", "2.0.0"];
-        return { time: Object.fromEntries(vs.map((v) => [v, at])), versions: Object.fromEntries(vs.map((v) => [v, o.scripts?.includes(name) && v !== "1.0.0" ? { scripts: { postinstall: "x" } } : {}])) };
+        return {
+          time: Object.fromEntries(vs.map((v) => [v, at])),
+          versions: Object.fromEntries(vs.map((v) => [v, o.scripts?.includes(name) && v !== "1.0.0" ? { scripts: { postinstall: "x" } } : {}])),
+        };
       },
     ],
   ]);
@@ -35,7 +38,13 @@ export function tarGz(files: Record<string, string | Buffer>): Buffer {
     h.write("0", 156);
     h.write("ustar\0", 257);
     h.fill(" ", 148, 156);
-    h.write(`${h.reduce((a, b) => a + b, 0).toString(8).padStart(6, "0")}\0 `, 148);
+    h.write(
+      `${h
+        .reduce((a, b) => a + b, 0)
+        .toString(8)
+        .padStart(6, "0")}\0 `,
+      148,
+    );
     out.push(h, body, Buffer.alloc((512 - (body.length % 512)) % 512));
   }
   return gzipSync(Buffer.concat([...out, Buffer.alloc(1024)]));

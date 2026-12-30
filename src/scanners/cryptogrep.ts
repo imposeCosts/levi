@@ -53,8 +53,7 @@ export async function runCryptogrep(root: string, cfg: Config, out: string): Pro
   if (missing) return fail(`cryptogrep policy not found: ${missing}`);
 
   // --no-cache: by default it writes cryptogrep.db into the directory it scans.
-  const scan = (args: string[]) =>
-    run("cryptogrep", ["scan", "--no-cache", ...cfg.scanners.exclude.flatMap((e) => ["--exclude", e]), ...args, "."], { cwd: dir, timeoutMs: 10 * 60_000 });
+  const scan = (args: string[]) => run("cryptogrep", ["scan", "--no-cache", ...cfg.scanners.exclude.flatMap((e) => ["--exclude", e]), ...args, "."], { cwd: dir, timeoutMs: 10 * 60_000 });
   const json = (text: string) => {
     try {
       return JSON.parse(text.slice(text.indexOf("{")));

@@ -104,6 +104,13 @@ function sortKeys(l: Lock): Lock {
   return Object.fromEntries(
     Object.keys(l)
       .sort()
-      .map((k) => [k, Object.fromEntries(Object.keys(l[k]!).sort().map((f) => [f, l[k]![f]!]))]),
+      .map((k) => [
+        k,
+        Object.fromEntries(
+          Object.keys(l[k]!)
+            .sort()
+            .map((f) => [f, l[k]![f]!]),
+        ),
+      ]),
   );
 }

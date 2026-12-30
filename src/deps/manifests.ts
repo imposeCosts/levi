@@ -25,7 +25,15 @@ const tables = (text: string, name: string) => [...text.matchAll(table(text, nam
 function pep508(s: string): Declared | null {
   const m = /^([A-Za-z0-9][\w.-]*)\s*(?:\[[^\]]*\])?\s*(.*)$/.exec(s.trim());
   if (!m) return null;
-  return { name: m[1]!, spec: m[2]!.startsWith("@") ? m[2]!.slice(1).trim() : m[2]!.replace(/\s*;.*$/, "").replace(/^\((.*)\)$/, "$1").trim() };
+  return {
+    name: m[1]!,
+    spec: m[2]!.startsWith("@")
+      ? m[2]!.slice(1).trim()
+      : m[2]!
+          .replace(/\s*;.*$/, "")
+          .replace(/^\((.*)\)$/, "$1")
+          .trim(),
+  };
 }
 
 /** "name = '1.0'" and "name = { version = '1.0', git = '...' }" as in Cargo.toml and Poetry. */
@@ -51,7 +59,12 @@ interface Kind {
 
 function pyproject(text: string): Declared[] {
   const out: Declared[] = [];
-  const add = (list: string) => out.push(...literals(list).map(pep508).filter((d): d is Declared => !!d));
+  const add = (list: string) =>
+    out.push(
+      ...literals(list)
+        .map(pep508)
+        .filter((d): d is Declared => !!d),
+    );
   // A list ends at a "]" at the end of a line: extras such as "a[b]" have one inside.
   const list = (body: string, key: string) => new RegExp(`^${key}\\s*=\\s*\\[([\\s\\S]*?)\\]\\s*(?:#.*)?$`, "gm");
   for (const b of tables(text, "project")) for (const m of b.matchAll(list(b, "dependencies"))) add(m[1]!);
@@ -77,13 +90,24 @@ const KINDS: Record<string, Kind> = {
   "pyproject.toml": { ecosystem: "pypi", parse: pyproject },
   "Cargo.toml": { ecosystem: "cargo", caret: true, parse: (t) => tables(t, "(?:workspace\\.|target\\..+\\.)?(?:dev-|build-)?dependencies").flatMap(tomlDeps) },
   "go.mod": { ecosystem: "go", parse: (t) => [...t.matchAll(/^\s*(?:require\s+)?([\w.-]+\.[\w-]+\/\S+)\s+(v\d\S*)(?=\s|$)(?!\s*=>)/gm)].map((m) => ({ name: m[1]!, spec: m[2]! })) },
-  Gemfile: { ecosystem: "rubygems", parse: (t) => [...t.matchAll(/^\s*gem\s+["']([^"']+)["'](.*)$/gm)].map((m) => ({ name: m[1]!, spec: /\b(?:git|github)\s*(?:=>|:)/.test(m[2]!) ? "git" : /\bpath\s*(?:=>|:)/.test(m[2]!) ? "path:" : literals(m[2]!.replace(/\b\w+\s*(?:=>|:).*$/, "")).join(", ") })) },
+  Gemfile: {
+    ecosystem: "rubygems",
+    parse: (t) =>
+      [...t.matchAll(/^\s*gem\s+["']([^"']+)["'](.*)$/gm)].map((m) => ({
+        name: m[1]!,
+        spec: /\b(?:git|github)\s*(?:=>|:)/.test(m[2]!) ? "git" : /\bpath\s*(?:=>|:)/.test(m[2]!) ? "path:" : literals(m[2]!.replace(/\b\w+\s*(?:=>|:).*$/, "")).join(", "),
+      })),
+  },
   "composer.json": {
     ecosystem: "packagist",
     parse: (t) => {
       const j = JSON.parse(t) as Record<string, Record<string, string> | undefined>;
       // "php" and "ext-*" are the platform, not packages.
-      return ["require", "require-dev"].flatMap((k) => Object.entries(j[k] ?? {}).filter(([n]) => n.includes("/")).map(([name, spec]) => ({ name, spec })));
+      return ["require", "require-dev"].flatMap((k) =>
+        Object.entries(j[k] ?? {})
+          .filter(([n]) => n.includes("/"))
+          .map(([name, spec]) => ({ name, spec })),
+      );
     },
   },
   "pom.xml": {
@@ -100,22 +124,28 @@ const KINDS: Record<string, Kind> = {
       });
     },
   },
-  gradle: { ecosystem: "maven", parse: (t) => [...t.replace(/^\s*\/\/.*$/gm, "").matchAll(/["']([\w.-]+:[\w.-]+):([\w.+-]+|\$\{?[\w.]+\}?)(?:@\w+)?["']/g)].map((m) => ({ name: m[1]!, spec: m[2]! })) },
+  gradle: {
+    ecosystem: "maven",
+    parse: (t) => [...t.replace(/^\s*\/\/.*$/gm, "").matchAll(/["']([\w.-]+:[\w.-]+):([\w.+-]+|\$\{?[\w.]+\}?)(?:@\w+)?["']/g)].map((m) => ({ name: m[1]!, spec: m[2]! })),
+  },
   requirements: { ecosystem: "pypi", parse: requirements },
 };
 
 /** Lines of a requirements file, except pins with ==, which are gated like lockfile entries. */
 function requirements(text: string): Declared[] {
-  return text.replace(/\\\r?\n/g, " ").split(/\r?\n/).flatMap((l) => {
-    const line = l.replace(/(^|\s)#.*$/, "").trim();
-    if (!line) return [];
-    // The value can hold a password, so only the option's name is kept; the change shows by its hash.
-    const option = /^(--?[\w-]+)[\s=]*(.*)$/.exec(line);
-    if (option) return /^(-e|--editable)$/.test(option[1]!) && /^\.{0,2}(\/|$)/.test(option[2]!) ? [] : [{ name: option[1]!, spec: option[2]! }];
-    if (/^[\w+]+:\/\//.test(line)) return [{ name: "a package from a URL", spec: line }];
-    const d = pep508(line.replace(/\s--hash.*$/, ""));
-    return !d ? [{ name: "a line levi cannot read", spec: line }] : /^={2,3}\s*[^\s*,]+$/.test(d.spec) ? [] : [d];
-  });
+  return text
+    .replace(/\\\r?\n/g, " ")
+    .split(/\r?\n/)
+    .flatMap((l) => {
+      const line = l.replace(/(^|\s)#.*$/, "").trim();
+      if (!line) return [];
+      // The value can hold a password, so only the option's name is kept; the change shows by its hash.
+      const option = /^(--?[\w-]+)[\s=]*(.*)$/.exec(line);
+      if (option) return /^(-e|--editable)$/.test(option[1]!) && /^\.{0,2}(\/|$)/.test(option[2]!) ? [] : [{ name: option[1]!, spec: option[2]! }];
+      if (/^[\w+]+:\/\//.test(line)) return [{ name: "a package from a URL", spec: line }];
+      const d = pep508(line.replace(/\s--hash.*$/, ""));
+      return !d ? [{ name: "a line levi cannot read", spec: line }] : /^={2,3}\s*[^\s*,]+$/.test(d.spec) ? [] : [d];
+    });
 }
 
 export function manifestKind(file: string): Kind | null {
@@ -174,7 +204,13 @@ export function manifestChange(file: string, before: string | null, after: strin
   const type = ECOSYSTEMS[eco].purl;
   if (kind === KINDS.requirements) {
     for (const d of changed) {
-      const why = !d.name.startsWith("-") ? "not pinned to one version with ==, so the next install decides" : /index|find-links|trusted-host/.test(d.name) || d.name === "-i" || d.name === "-f" ? "changes where packages come from" : /^(-r|-c|--requirement|--constraint)$/.test(d.name) ? "" : "an option that changes what gets installed";
+      const why = !d.name.startsWith("-")
+        ? "not pinned to one version with ==, so the next install decides"
+        : /index|find-links|trusted-host/.test(d.name) || d.name === "-i" || d.name === "-f"
+          ? "changes where packages come from"
+          : /^(-r|-c|--requirement|--constraint)$/.test(d.name)
+            ? ""
+            : "an option that changes what gets installed";
       if (why) out.held.push({ what: `${file}: ${d.name}`, why });
     }
     return out;
@@ -187,12 +223,15 @@ export function manifestChange(file: string, before: string | null, after: strin
     if (d === "." || d === "/") break;
   }
   const isReq = (f: string) => path.posix.basename(f).startsWith("requirements");
-  const near = dirs.map((d) => [...locks].filter(([f, p]) => path.posix.dirname(f) === d && !isReq(f) && (p.length ? p[0]!.ecosystem === eco : LOCK_OF[eco]?.test(path.posix.basename(f))))).find((l) => l.length);
+  const near = dirs
+    .map((d) => [...locks].filter(([f, p]) => path.posix.dirname(f) === d && !isReq(f) && (p.length ? p[0]!.ecosystem === eco : LOCK_OF[eco]?.test(path.posix.basename(f)))))
+    .find((l) => l.length);
   if (!near) {
     // That one is held already, and its packages are to be checked by hand.
     if (unreadable.some((f) => dirs.includes(path.posix.dirname(f)) && LOCK_OF[eco]?.test(path.posix.basename(f)))) return out;
     for (const d of changed) {
-      if (eco === "maven" && /^\d[\w.+-]*$/.test(d.spec) && !d.spec.endsWith("+")) out.packages.push({ ecosystem: eco, name: d.name, version: d.spec, from: old.find((o) => o.name === d.name)?.spec || undefined });
+      if (eco === "maven" && /^\d[\w.+-]*$/.test(d.spec) && !d.spec.endsWith("+"))
+        out.packages.push({ ecosystem: eco, name: d.name, version: d.spec, from: old.find((o) => o.name === d.name)?.spec || undefined });
       // Without a version it comes from a parent or a BOM, whose own version is gated.
       else if (!(eco === "maven" && d.spec === "")) out.held.push({ what: `${file}: ${d.name}`, why: "declared, but no lockfile fixes its version, so the next install decides" });
     }
@@ -210,7 +249,8 @@ export function manifestChange(file: string, before: string | null, after: strin
     const url = /^(git|github|gitlab|bitbucket|ssh|https?)\b.*[:/]|^git$|^[\w.-]+\/[\w.-]+(#.*)?$/.test(d.spec);
     if (url) {
       // The lockfile must say so too, and then its entry is held or gated like any other.
-      if (!versions.some((p) => p.elsewhere) && (/^(git|ssh|github|gitlab|bitbucket)/.test(d.spec) || elsewhere(d.spec))) out.held.push({ what, why: `declared from another place than in ${lock}: the lockfile was not updated` });
+      if (!versions.some((p) => p.elsewhere) && (/^(git|ssh|github|gitlab|bitbucket)/.test(d.spec) || elsewhere(d.spec)))
+        out.held.push({ what, why: `declared from another place than in ${lock}: the lockfile was not updated` });
       continue;
     }
     let ok: boolean | null = null;
@@ -220,7 +260,8 @@ export function manifestChange(file: string, before: string | null, after: strin
     } catch {
       /* a tag, a branch or an unusual range: the name is in the lockfile, and what it names is gated */
     }
-    if (ok === false) out.held.push({ what, why: `asks for ${d.spec.slice(0, 60)}, but ${lock} has ${[...new Set(versions.map((p) => p.version))].slice(0, 3).join(", ")}: the lockfile was not updated` });
+    if (ok === false)
+      out.held.push({ what, why: `asks for ${d.spec.slice(0, 60)}, but ${lock} has ${[...new Set(versions.map((p) => p.version))].slice(0, 3).join(", ")}: the lockfile was not updated` });
   }
   return out;
 }

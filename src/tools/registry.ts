@@ -93,7 +93,10 @@ function applyEdit(ctx: ToolContext, p: string, oldText: string, newText: string
   const text = readFileSync(abs, "utf8");
   const count = text.split(oldText).length - 1;
   if (count !== 1) throw new Error(`old_text must occur exactly once in ${p}; found ${count}`);
-  writeFileNoFollow(abs, text.replace(oldText, () => newText));
+  writeFileNoFollow(
+    abs,
+    text.replace(oldText, () => newText),
+  );
   return `edited ${p}`;
 }
 
@@ -102,8 +105,7 @@ const READ_ROLES: Role[] = ["threat-model", "verify", "fix", "test", "review", "
 export const TOOLS: ToolDef[] = [
   def({
     name: "read_file",
-    description:
-      "Read a text file from the project, with line numbers. Use start_line/end_line for large files (max 400 lines per call).",
+    description: "Read a text file from the project, with line numbers. Use start_line/end_line for large files (max 400 lines per call).",
     roles: READ_ROLES,
     builtinEquivalent: true,
     schema: z.object({
@@ -163,8 +165,7 @@ export const TOOLS: ToolDef[] = [
   }),
   def({
     name: "search_code",
-    description:
-      "Search the project's files with an extended regular expression (git grep). Returns file:line:text matches, max 200. Files excluded by .gitignore are not searched.",
+    description: "Search the project's files with an extended regular expression (git grep). Returns file:line:text matches, max 200. Files excluded by .gitignore are not searched.",
     roles: READ_ROLES,
     builtinEquivalent: true,
     schema: z.object({
@@ -182,19 +183,24 @@ export const TOOLS: ToolDef[] = [
       if (r.exitCode === 1) return "(no matches)";
       if (r.exitCode !== 0) return `search failed: ${r.stderr.slice(0, 500)}`;
       // file NUL line NUL text. Repositories inside the project have ignore rules of their own.
-      const hits = r.stdout.split("\n").filter(Boolean).map((l) => l.split("\0"));
+      const hits = r.stdout
+        .split("\n")
+        .filter(Boolean)
+        .map((l) => l.split("\0"));
       const files = [...new Set(hits.map((h) => h[0]!))];
       const hidden = ignoredPaths(ctx.root, files);
       const lines = hits.filter((h) => !hidden.has(h[0]!) && !isGitInternal(h[0]!)).map((h) => h.join(":"));
       if (lines.length === 0) return "(no matches)";
-      const body = lines.slice(0, 200).map((l) => l.slice(0, 300)).join("\n");
+      const body = lines
+        .slice(0, 200)
+        .map((l) => l.slice(0, 300))
+        .join("\n");
       return wrapUntrusted(body + (lines.length > 200 ? `\n[${lines.length - 200} more matches]` : ""), `search:${pattern}`);
     },
   }),
   def({
     name: "edit_file",
-    description:
-      "Replace exactly one occurrence of old_text with new_text in a file. To create a new file (e.g. a regression test), pass an empty old_text and a path that does not exist yet.",
+    description: "Replace exactly one occurrence of old_text with new_text in a file. To create a new file (e.g. a regression test), pass an empty old_text and a path that does not exist yet.",
     roles: ["fix", "upgrade"],
     builtinEquivalent: true,
     schema: z.object({ path: z.string(), old_text: z.string(), new_text: z.string() }),
@@ -202,8 +208,7 @@ export const TOOLS: ToolDef[] = [
   }),
   def({
     name: "rescan",
-    description:
-      "Re-run the SAST and secret scanners on the given files and return any findings still present. Use after editing to confirm the finding is gone and no new one appeared.",
+    description: "Re-run the SAST and secret scanners on the given files and return any findings still present. Use after editing to confirm the finding is gone and no new one appeared.",
     roles: ["fix", "upgrade"],
     schema: z.object({ files: z.array(z.string()).min(1).max(50) }),
     run: async (ctx, { files }) => {
@@ -216,8 +221,7 @@ export const TOOLS: ToolDef[] = [
   }),
   def({
     name: "run_tests",
-    description:
-      "Run the project's configured test command and return the exit code and the last part of the output. Takes no arguments: the command comes from .levi/config.yaml.",
+    description: "Run the project's configured test command and return the exit code and the last part of the output. Takes no arguments: the command comes from .levi/config.yaml.",
     roles: ["fix", "upgrade"],
     schema: z.object({}),
     run: async (ctx) => {
@@ -275,10 +279,7 @@ export const TOOLS: ToolDef[] = [
     }),
     run: async (ctx, input) => {
       const { collectEvidence } = await import("../deps/evidence.js");
-      const ev = await collectEvidence(
-        { ecosystem: input.ecosystem, name: input.name, version: input.version, from: input.previous_version },
-        ctx.depPolicy,
-      );
+      const ev = await collectEvidence({ ecosystem: input.ecosystem, name: input.name, version: input.version, from: input.previous_version }, ctx.depPolicy);
       return wrapUntrusted(JSON.stringify(ev, null, 2), `evidence:${input.ecosystem}:${input.name}@${input.version}`);
     },
   }),
@@ -340,7 +341,10 @@ function CODE_TOOLS(): ToolDef[] {
       const list =
         what === "callers"
           ? d.callers.flatMap((c) => (c.lines.length ? c.lines : [c.startLine]).flatMap((l) => at(ctx, c.filePath, l) ?? []).map((t) => `  in ${c.name}: ${t}`))
-          : d.affected.filter((n) => n.filePath !== d.definition.filePath || n.startLine !== d.definition.startLine).flatMap((n) => at(ctx, n.filePath, n.startLine) ?? []).map((t) => `  ${t}`);
+          : d.affected
+              .filter((n) => n.filePath !== d.definition.filePath || n.startLine !== d.definition.startLine)
+              .flatMap((n) => at(ctx, n.filePath, n.startLine) ?? [])
+              .map((t) => `  ${t}`);
       return `${def ?? `${name} (place not readable)`}\n${list.length ? cut(list, 120) : "  (none found)"}`;
     });
     return `${wrapUntrusted(clip(body.join("\n\n"), 24_000), `codegraph:${what}`)}\nCalls through variables, callbacks, reflection or configuration may be missing: "none found" is no proof. Check with search_code.`;
@@ -383,7 +387,8 @@ function CODE_TOOLS(): ToolDef[] {
     }),
     def({
       name: "trace_dataflow",
-      description: "Whether a value on one line can flow to another line, through assignments and calls (Joern). Give the line where outside input comes in and the line where it is used. The first question about a project takes minutes. Returns the steps of each path.",
+      description:
+        "Whether a value on one line can flow to another line, through assignments and calls (Joern). Give the line where outside input comes in and the line where it is used. The first question about a project takes minutes. Returns the steps of each path.",
       roles: ["hunt", "verify", "review", "chat", "reachability"],
       needs: "joern",
       schema: z.object({ source_file: z.string().max(400), source_line: z.number().int().min(1), sink_file: z.string().max(400), sink_line: z.number().int().min(1) }),
@@ -391,7 +396,22 @@ function CODE_TOOLS(): ToolDef[] {
         const { trace } = await import("../index/joern.js");
         const flows = await trace(ctx.root, { file: visiblePath(ctx, i.source_file).rel, line: i.source_line }, { file: visiblePath(ctx, i.sink_file).rel, line: i.sink_line });
         if (!flows.length) return "Joern found no flow between these lines. That is no proof: it loses values in callbacks, frameworks and dynamic calls. Read the code between them.";
-        return wrapUntrusted(clip(flows.map((f, n) => `path ${n + 1}:\n${f.flatMap((s) => at(ctx, s.file, s.line) ?? []).filter((x, k, a) => x !== a[k - 1]).map((x) => `  ${x}`).join("\n")}`).join("\n"), 16_000), "joern data flow");
+        return wrapUntrusted(
+          clip(
+            flows
+              .map(
+                (f, n) =>
+                  `path ${n + 1}:\n${f
+                    .flatMap((s) => at(ctx, s.file, s.line) ?? [])
+                    .filter((x, k, a) => x !== a[k - 1])
+                    .map((x) => `  ${x}`)
+                    .join("\n")}`,
+              )
+              .join("\n"),
+            16_000,
+          ),
+          "joern data flow",
+        );
       },
     }),
   ];
@@ -407,7 +427,10 @@ function SKILL_TOOLS(): ToolDef[] {
       roles,
       needs: "skills",
       schema: z.object({}),
-      run: async () => listSkills().map((s) => `${s.name}: ${s.description}`).join("\n"),
+      run: async () =>
+        listSkills()
+          .map((s) => `${s.name}: ${s.description}`)
+          .join("\n"),
     }),
     def({
       name: "read_skill",
@@ -464,8 +487,7 @@ function TARIFF_TOOLS(): ToolDef[] {
     }),
     def({
       name: "tariff_related",
-      description:
-        "Crosswalk for an id: for a CWE, the ASVS requirements that prevent it, its OWASP Top 10 category, Cheat Sheets, CAPEC attack patterns and parent weaknesses; for a CVE, its CWEs.",
+      description: "Crosswalk for an id: for a CWE, the ASVS requirements that prevent it, its OWASP Top 10 category, Cheat Sheets, CAPEC attack patterns and parent weaknesses; for a CVE, its CWEs.",
       roles: KNOWLEDGE,
       needs: "tariff",
       schema: z.object({ id: z.string().min(2).max(120), depth: z.number().int().min(1).max(2).optional() }),
@@ -544,14 +566,30 @@ function CVE_MCP_TOOLS(): ToolDef[] {
       schema: z.object({ cve_id: cveId, depth: z.enum(["quick", "standard", "deep"]).optional() }),
       run: async (_ctx, a) => call("triage_cve", a),
     }),
-    cve("cve_exploits", "check_poc_exists", "Public exploits for a CVE on GitHub, Exploit-DB and in Nuclei templates. A repository that claims to be a PoC may be fake or malware: never fetch or run one."),
+    cve(
+      "cve_exploits",
+      "check_poc_exists",
+      "Public exploits for a CVE on GitHub, Exploit-DB and in Nuclei templates. A repository that claims to be a PoC may be fake or malware: never fetch or run one.",
+    ),
     cve("cve_advisories", "get_vendor_advisory", "Advisories for a CVE from Microsoft, Red Hat and Ubuntu, with patch availability. Use it for system packages and base images."),
     cve("cve_lookup", "lookup_cve", "The NVD record for a CVE: description, CVSS, weaknesses, affected products, references."),
     cve("cve_timeline", "get_cve_timeline", "When a CVE was published, changed, scored and patched."),
     cve("cve_attack", "get_attack_mapping", "MITRE ATT&CK techniques and threat groups linked to a CVE."),
-    extra("search_cves", "Search NVD by keyword.", z.object({ query: word("Product or keyword"), severity: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).optional(), limit: z.number().int().min(1).max(50).optional() })),
-    extra("check_package_vulns", "Known vulnerabilities of one package (OSV).", z.object({ package: word("Package name"), ecosystem: word("OSV ecosystem, e.g. npm or PyPI"), version: z.string().max(100).optional() })),
-    extra("scan_dependencies", "Known vulnerabilities of a list of dependencies (OSV).", z.object({ dependency_list: z.string().min(1).max(20_000).describe("requirements.txt or package.json style text") })),
+    extra(
+      "search_cves",
+      "Search NVD by keyword.",
+      z.object({ query: word("Product or keyword"), severity: z.enum(["LOW", "MEDIUM", "HIGH", "CRITICAL"]).optional(), limit: z.number().int().min(1).max(50).optional() }),
+    ),
+    extra(
+      "check_package_vulns",
+      "Known vulnerabilities of one package (OSV).",
+      z.object({ package: word("Package name"), ecosystem: word("OSV ecosystem, e.g. npm or PyPI"), version: z.string().max(100).optional() }),
+    ),
+    extra(
+      "scan_dependencies",
+      "Known vulnerabilities of a list of dependencies (OSV).",
+      z.object({ dependency_list: z.string().min(1).max(20_000).describe("requirements.txt or package.json style text") }),
+    ),
     extra("scan_container_packages", "Known vulnerabilities of a container's system packages.", z.object({ packages: z.string().min(1).max(20_000).describe("Output of dpkg -l or rpm -qa") })),
     extra("check_ip_reputation", "Abuse reports and scanning activity of a public IP address (AbuseIPDB, GreyNoise).", z.object({ ip: word("IP address") })),
     extra("shodan_host_lookup", "Open ports and services Shodan has seen on a public IP address.", z.object({ ip: word("IP address") })),
@@ -561,13 +599,25 @@ function CVE_MCP_TOOLS(): ToolDef[] {
     extra("lookup_file_hash", "Whether a file hash is known malware or a known good file.", z.object({ hash_str: word("MD5, SHA-1 or SHA-256") })),
     extra("lookup_malware_family", "The malware family linked to an indicator (ThreatFox).", z.object({ ioc: word("Hash, IP address, domain or URL") })),
     extra("check_ransomware_intel", "Whether a bitcoin address is linked to ransomware.", z.object({ bitcoin_address: word("Bitcoin address") })),
-    extra("scan_repo_secrets", "Search public GitHub files for a term, to find leaked credentials. Never search for a secret itself.", z.object({ search_term: word("Your organisation, project or tool name; never a secret value") })),
+    extra(
+      "scan_repo_secrets",
+      "Search public GitHub files for a term, to find leaked credentials. Never search for a secret itself.",
+      z.object({ search_term: word("Your organisation, project or tool name; never a secret value") }),
+    ),
   ];
 }
 
 export function toolsFor(role: Role, opts: { excludeBuiltinEquivalents?: boolean; cfg?: Config } = {}): ToolDef[] {
   return TOOLS.filter(
-    (t) => t.roles.includes(role) && !(opts.excludeBuiltinEquivalents && t.builtinEquivalent) && (t.needs !== "tariff" || tariffEnabled()) && (t.needs !== "cve-mcp" || cveMcpEnabled()) && (!t.extra || !!cveMcpSettings()?.extraTools.includes(t.extra)) && (t.needs !== "skills" || skillsInstalled()) && (t.needs !== "codegraph" || codegraphReady(opts.cfg)) && (t.needs !== "joern" || joernReady(opts.cfg)),
+    (t) =>
+      t.roles.includes(role) &&
+      !(opts.excludeBuiltinEquivalents && t.builtinEquivalent) &&
+      (t.needs !== "tariff" || tariffEnabled()) &&
+      (t.needs !== "cve-mcp" || cveMcpEnabled()) &&
+      (!t.extra || !!cveMcpSettings()?.extraTools.includes(t.extra)) &&
+      (t.needs !== "skills" || skillsInstalled()) &&
+      (t.needs !== "codegraph" || codegraphReady(opts.cfg)) &&
+      (t.needs !== "joern" || joernReady(opts.cfg)),
   );
 }
 

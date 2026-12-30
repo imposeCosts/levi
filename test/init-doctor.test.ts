@@ -13,8 +13,26 @@ vi.mock("../src/util/exec.js", async (orig) => (await import("./support.js")).fa
 vi.mock("@inquirer/prompts", async () => (await import("./support.js")).fakePrompts());
 isolate();
 
-const threat = (id: string) => ({ id, threat: `threat ${id}`, stride: ["tampering"], actor: "remote_unauth", impact: "high", likelihood: "likely", status: "unmitigated", owaspTop10: ["A05"], asvs: ["V1"] });
-const draft = (o: object = {}) => JSON.stringify({ system: "shop", context: "sells things", threats: [threat("T1"), threat("T2")], openQuestions: ["Who runs it?", "Any SLA?"], profile: { exposure: "internet", exposureEvidence: ["ingress"], dataSensitivity: ["pii"], asvsLevel: 2 }, ...o });
+const threat = (id: string) => ({
+  id,
+  threat: `threat ${id}`,
+  stride: ["tampering"],
+  actor: "remote_unauth",
+  impact: "high",
+  likelihood: "likely",
+  status: "unmitigated",
+  owaspTop10: ["A05"],
+  asvs: ["V1"],
+});
+const draft = (o: object = {}) =>
+  JSON.stringify({
+    system: "shop",
+    context: "sells things",
+    threats: [threat("T1"), threat("T2")],
+    openQuestions: ["Who runs it?", "Any SLA?"],
+    profile: { exposure: "internet", exposureEvidence: ["ingress"], dataSensitivity: ["pii"], asvsLevel: 2 },
+    ...o,
+  });
 
 let io: ReturnType<typeof capture>;
 let root: string;
@@ -34,7 +52,10 @@ beforeEach(() => {
 
 describe("levi init without a terminal", () => {
   it("lets the agent draft everything", async () => {
-    write(root, { ".github/workflows/ci.yml": "on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: someone/thing@v1\n", "k8s/ingress.yaml": "kind: Ingress\nmetadata:\n  annotations:\n    service.beta.kubernetes.io/aws-load-balancer-scheme: internal\n" });
+    write(root, {
+      ".github/workflows/ci.yml": "on: push\njobs:\n  a:\n    runs-on: x\n    steps:\n      - uses: someone/thing@v1\n",
+      "k8s/ingress.yaml": "kind: Ingress\nmetadata:\n  annotations:\n    service.beta.kubernetes.io/aws-load-balancer-scheme: internal\n",
+    });
     const a = agents({ codex: () => draft() });
     await init(root, {});
     expect(io.err()).toContain("no terminal: auto mode");
@@ -53,7 +74,14 @@ describe("levi init without a terminal", () => {
     expect(io.err()).toContain("already recorded, skipped");
     expect(io.err()).toContain("links are recorded, not fetched");
     expect(io.err()).toContain("/nope.md: /nope.md: no such file");
-    expect(state().priorReports().reports.map((r) => [r.id, r.kind])).toEqual([["R1", "audit"], ["R2", "other"]]);
+    expect(
+      state()
+        .priorReports()
+        .reports.map((r) => [r.id, r.kind]),
+    ).toEqual([
+      ["R1", "audit"],
+      ["R2", "other"],
+    ]);
     await expect(init(root, { report: ["poem:x"] })).rejects.toThrow('unknown kind "poem"');
   });
 
@@ -87,7 +115,10 @@ describe("levi init without a terminal", () => {
 
   it("sends a report to the agent only when it must read text", async () => {
     write(root, { "pentest.md": "# Report\nSQL injection in login" });
-    const a = agents({ codex: (t) => (t.system.includes("extract findings") ? '{"vendor":"Acme","findings":[{"id":"PT-1","title":"SQLi","severity":"high","status":"open"},{"title":"old","status":"fixed"}]}' : draft()) });
+    const a = agents({
+      codex: (t) =>
+        t.system.includes("extract findings") ? '{"vendor":"Acme","findings":[{"id":"PT-1","title":"SQLi","severity":"high","status":"open"},{"title":"old","status":"fixed"}]}' : draft(),
+    });
     await init(root, { report: [path.join(root, "pentest.md")] });
     expect(a.codex.calls[0]!.label).toBe("extract report findings");
     expect(io.err()).toContain("R1 pentest from Acme: 2 findings (1 not marked fixed) [agent]");
@@ -120,20 +151,33 @@ describe("levi init at a terminal", () => {
     answers.push(
       "guided",
       ...agentSetup,
-      ["pentest"], path.join(root, "report.txt"), "", // earlier reports
+      ["pentest"],
+      path.join(root, "report.txt"),
+      "", // earlier reports
       true, // may be sent to the agent
       "repo",
       (o: { default: string }) => (expect(o.default).toBe("internet"), "internet"),
-      ["pii"], "OIDC", "AWS", 3,
-      "npm run check", "node --test {files}",
-      "the platform team", "", // open questions
-      ["T2"], true, "Security team",
+      ["pii"],
+      "OIDC",
+      "AWS",
+      3,
+      "npm run check",
+      "node --test {files}",
+      "the platform team",
+      "", // open questions
+      ["T2"],
+      true,
+      "Security team",
     );
     await init(root, {});
     expect(answers).toEqual([]);
     expect(loadUserConfigRaw()).toMatchObject({ backends: { codex: { model: "gpt-x" } } });
     const tm = state().threatModel()!;
-    expect(tm).toMatchObject({ openQuestions: ["Any SLA?"], provenance: { mode: "bootstrap-then-interview", owner: "Security team" }, deprioritized: [{ threat: "T2 threat T2", reason: "owner: does not apply" }] });
+    expect(tm).toMatchObject({
+      openQuestions: ["Any SLA?"],
+      provenance: { mode: "bootstrap-then-interview", owner: "Security team" },
+      deprioritized: [{ threat: "T2 threat T2", reason: "owner: does not apply" }],
+    });
     expect(tm.context).toContain("Q: Who runs it?\n  A: the platform team");
     expect(tm.threats.map((t) => t.id)).toEqual(["T1"]);
     expect(state().project()).toMatchObject({ profileBy: "owner", asvsLevel: 3, authModel: "OIDC", exposureEvidence: ["ingress", "confirmed by the owner"] });
@@ -150,7 +194,11 @@ describe("levi init at a terminal", () => {
     expect(answers).toEqual([]);
     expect(io.err()).toContain("continuing with the interview only");
     expect(io.err()).toContain("already recorded: R4 audit (0 findings)");
-    expect(state().priorReports().reports.map((r) => r.id)).toEqual(["R4", "R5"]);
+    expect(
+      state()
+        .priorReports()
+        .reports.map((r) => r.id),
+    ).toEqual(["R4", "R5"]);
     expect(state().config().fix.testCommand).toBeUndefined();
     expect(state().project()).toMatchObject({ exposure: "unknown", exposureEvidence: [] });
     expect(asked[0]).toBe("How do you want to set up levi for this project?");
@@ -170,7 +218,10 @@ describe("levi init at a terminal", () => {
 
 it("reads the agent's profile leniently", () => {
   expect(parseProfile(null)).toEqual({});
-  expect(parseProfile({ exposure: "unknown", exposureEvidence: ["x"], dataSensitivity: ["bogus"], authModel: " a\n b ", deployTarget: "k8s", asvsLevel: 9 })).toEqual({ authModel: "a b", deployTarget: "k8s" });
+  expect(parseProfile({ exposure: "unknown", exposureEvidence: ["x"], dataSensitivity: ["bogus"], authModel: " a\n b ", deployTarget: "k8s", asvsLevel: 9 })).toEqual({
+    authModel: "a b",
+    deployTarget: "k8s",
+  });
   expect(parseProfile({ exposure: "internal", exposureEvidence: "no", dataSensitivity: ["pii", "pii"] })).toEqual({ exposure: "internal", dataSensitivity: ["pii"] });
   const owner = { profileBy: "owner" } as never;
   expect(applyProfile(owner, { asvsLevel: 3 })).toBe(owner);
@@ -213,7 +264,11 @@ describe("levi doctor", () => {
       resetTariffSettings();
       stubFetch([[/v1\/sources/, reply]]);
       await doctor(root, {});
-      return io.out().split("\n").filter((l) => l.includes(" tariff ")).at(-1);
+      return io
+        .out()
+        .split("\n")
+        .filter((l) => l.includes(" tariff "))
+        .at(-1);
     };
     expect(await detail({ sources: [{ id: "osv", stale: true, items: 1 }] })).toContain("https://tariff.example (env), 1 sources; stale: osv");
     expect(await detail({ sources: [] })).toMatch(/✓ tariff .*0 sources$/);
@@ -252,7 +307,15 @@ describe("levi doctor", () => {
       // Yours to set: a repository cannot switch the sandbox off.
       write(userConfigDir(), { "config.yaml": `agents:\n  sandbox:\n    mode: "${mode}"\n` });
       const code = await doctor(root, {});
-      return [code, io.out().split("\n").filter((l) => l.includes("agent sandbox")).at(-1)!.slice(0, 1)];
+      return [
+        code,
+        io
+          .out()
+          .split("\n")
+          .filter((l) => l.includes("agent sandbox"))
+          .at(-1)!
+          .slice(0, 1),
+      ];
     };
     expect(await line("require")).toEqual([1, "✗"]);
     expect(await line("off")).toEqual([0, "!"]);
@@ -278,14 +341,21 @@ describe("levi doctor", () => {
 
 it("asks for the agent with a deep order set, and forgets a blank model", async () => {
   setTty(true);
-  saveUserSettings([[["agents", "deep"], ["codex"]], [["backends", "codex", "model"], "old"]]);
+  saveUserSettings([
+    [["agents", "deep"], ["codex"]],
+    [["backends", "codex", "model"], "old"],
+  ]);
   agents({ codex: () => "" });
   const { setupAgent } = await import("../src/commands/agent-setup.js");
-  answers.push((o: { default: string; choices: Array<{ name: string }> }) => {
-    expect(o.default).toBe("codex");
-    expect(o.choices.map((c) => c.name)).toContain("claude-code (not available: not here)");
-    return "codex";
-  }, " ", "small");
+  answers.push(
+    (o: { default: string; choices: Array<{ name: string }> }) => {
+      expect(o.default).toBe("codex");
+      expect(o.choices.map((c) => c.name)).toContain("claude-code (not available: not here)");
+      return "codex";
+    },
+    " ",
+    "small",
+  );
   await setupAgent(new ProjectState(root).config());
   expect(loadUserConfigRaw()).toMatchObject({ agents: { deep: ["codex"] }, backends: { codex: { lightModel: "small" } } });
   expect((loadUserConfigRaw() as { backends: { codex: object } }).backends.codex).not.toHaveProperty("model");

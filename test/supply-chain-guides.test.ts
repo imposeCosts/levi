@@ -66,7 +66,11 @@ describe("secrets in git history", () => {
     gitleaks([leak(), leak({ StartLine: 9 }), leak({ File: "old.js" })], true);
     await runScan(root, { minSeverity: "medium", verify: false, history: true });
     const open = () => state.ledger().findings.filter((f) => f.status === "open");
-    expect(open().map((f) => f.title).sort()).toEqual([`Secret in git history: .env @ ${sha.slice(0, 10)}`, `Secret in git history: old.js @ ${sha.slice(0, 10)}`]);
+    expect(
+      open()
+        .map((f) => f.title)
+        .sort(),
+    ).toEqual([`Secret in git history: .env @ ${sha.slice(0, 10)}`, `Secret in git history: old.js @ ${sha.slice(0, 10)}`]);
     const call = ran.filter((r) => r.cmd === "gitleaks").at(-1)!.args;
     expect(call[0]).toBe("detect");
     expect(call).toContain("--redact");
@@ -112,7 +116,19 @@ describe("secrets in git history", () => {
 });
 
 describe("known-exploited vulnerabilities", () => {
-  const dep = (o: Partial<Finding> = {}): Finding => ({ ...finding({ tool: "osv-scanner", ruleId: "GHSA-x", message: "GHSA-x, CVE-2021-44228 (npm)", packageName: "a", packageVersion: "1", severity: "low", scannerSeverity: "low", file: "package-lock.json" }), ...o });
+  const dep = (o: Partial<Finding> = {}): Finding => ({
+    ...finding({
+      tool: "osv-scanner",
+      ruleId: "GHSA-x",
+      message: "GHSA-x, CVE-2021-44228 (npm)",
+      packageName: "a",
+      packageVersion: "1",
+      severity: "low",
+      scannerSeverity: "low",
+      file: "package-lock.json",
+    }),
+    ...o,
+  });
   const list = { vulnerabilities: [{ cveID: "CVE-2021-44228" }, null, { cveID: 7 }] };
 
   it("matches aliases, but not a CVE that a code finding only mentions", async () => {
@@ -181,13 +197,19 @@ describe("install checks", () => {
   const wf = (...run: string[]) => `permissions: {}\njobs:\n  a:\n    steps:\n${run.map((r) => `      - ${r}\n`).join("")}`;
 
   it("wants a lockfile next to the manifest or above it", () => {
-    expect(rules({ "package.json": deps, "sub/package.json": deps, "empty/package.json": "{}", "bad/package.json": "{", "tests/x/package.json": deps })).toEqual(["no-lockfile package.json:1", "no-lockfile sub/package.json:1"]);
+    expect(rules({ "package.json": deps, "sub/package.json": deps, "empty/package.json": "{}", "bad/package.json": "{", "tests/x/package.json": deps })).toEqual([
+      "no-lockfile package.json:1",
+      "no-lockfile sub/package.json:1",
+    ]);
     expect(rules({ "package.json": deps, "pnpm-lock.yaml": "", "packages/a/package.json": deps })).toEqual([]);
     // Ignored, so nobody else has it.
     expect(rules({ "package.json": deps, "package-lock.json": "{}", ".gitignore": "package-lock.json\n" })).toEqual(["no-lockfile package.json:1"]);
     expect(rules({ "pyproject.toml": '[project]\nname = "x"\ndependencies = [\n  "a",\n]\n' })).toEqual(["no-lockfile pyproject.toml:1"]);
     expect(rules({ "pyproject.toml": '[project]\ndependencies = []\n\n[tool.poetry.dependencies]\npython = "^3.12"\n' })).toEqual([]);
-    expect(rules({ "Cargo.toml": '[package]\nname = "x"\n\n[dependencies]\nserde = "1"\n', Gemfile: "gem 'rails'\n", "composer.json": '{"require":{"php":"8","ext-json":"*"}}' })).toEqual(["no-lockfile Cargo.toml:1", "no-lockfile Gemfile:1"]);
+    expect(rules({ "Cargo.toml": '[package]\nname = "x"\n\n[dependencies]\nserde = "1"\n', Gemfile: "gem 'rails'\n", "composer.json": '{"require":{"php":"8","ext-json":"*"}}' })).toEqual([
+      "no-lockfile Cargo.toml:1",
+      "no-lockfile Gemfile:1",
+    ]);
   });
 
   it("wants hashes on Python pins, and does not break them when updating", async () => {
@@ -214,7 +236,8 @@ describe("install checks", () => {
   });
 
   it("tells a private registry from a proxy and from a linked tarball", () => {
-    const lock = (pk: Record<string, string>) => JSON.stringify({ lockfileVersion: 3, packages: Object.fromEntries(Object.entries(pk).map(([n, resolved]) => [`node_modules/${n}`, { version: "1.0.0", resolved }])) });
+    const lock = (pk: Record<string, string>) =>
+      JSON.stringify({ lockfileVersion: 3, packages: Object.fromEntries(Object.entries(pk).map(([n, resolved]) => [`node_modules/${n}`, { version: "1.0.0", resolved }])) });
     const pub = "https://registry.npmjs.org/a/-/a-1.0.0.tgz";
     const priv = (n: string) => `https://u:tok3n@npm.corp.example/${n}/-/${n}-1.0.0.tgz`;
     const of = (pk: Record<string, string>) => analyzeCi(repo({ "package-lock.json": lock(pk) })).findings.filter((f) => f.ruleId.endsWith("index-confusion"));
@@ -251,8 +274,21 @@ describe("install checks", () => {
     expect(ids).not.toContain("ci.gha.no-permissions");
     // One without a tag it does report; then levi does not repeat it.
     const file = ".github/workflows/ci.yml";
-    const line = readFileSync(path.join(root, file), "utf8").split("\n").findIndex((l) => l.includes("docker://")) + 1;
-    programs.set("zizmor", () => JSON.stringify({ runs: [{ results: [{ ruleId: "zizmor/unpinned-images", level: "error", message: { text: "x" }, locations: [{ physicalLocation: { artifactLocation: { uri: file }, region: { startLine: line } } }] }] }] }));
+    const line =
+      readFileSync(path.join(root, file), "utf8")
+        .split("\n")
+        .findIndex((l) => l.includes("docker://")) + 1;
+    programs.set("zizmor", () =>
+      JSON.stringify({
+        runs: [
+          {
+            results: [
+              { ruleId: "zizmor/unpinned-images", level: "error", message: { text: "x" }, locations: [{ physicalLocation: { artifactLocation: { uri: file }, region: { startLine: line } } }] },
+            ],
+          },
+        ],
+      }),
+    );
     expect((await scan()).findings.map((f) => f.ruleId).filter((r) => r.includes("image"))).toEqual(["zizmor/unpinned-images"]);
   });
 

@@ -89,7 +89,8 @@ export async function depsSearch(root: string, words: string[], o: SearchOptions
     const inv = inventory(r, { sboms: true });
     looked += inv.sources.length;
     gaps.push(...inv.gaps.map((g) => ({ repo: r, ...g })));
-    for (const s of inv.sources) for (const p of s.packages)
+    for (const s of inv.sources)
+      for (const p of s.packages)
         for (const q of queries) {
           const m = matches(q, p);
           if (m) hits.push({ query: q.text, package: p.name, type: p.type, version: p.version, repo: r, file: s.file });
@@ -104,7 +105,13 @@ export async function depsSearch(root: string, words: string[], o: SearchOptions
   const where = (x: { repo: string; file: string }) => (roots.length > 1 ? path.join(path.basename(x.repo), x.file) : x.file);
   for (const h of hits) log.info(`${red("found")}  ${h.type}:${h.package}@${h.version}  ${dim(where(h))}`);
   const missing = queries.filter((q) => !hits.some((h) => h.query === q.text));
-  if (missing.length) log.info(`${green("not found")}  ${missing.slice(0, 20).map((q) => q.text).join(", ")}${missing.length > 20 ? ` and ${missing.length - 20} more` : ""}`);
+  if (missing.length)
+    log.info(
+      `${green("not found")}  ${missing
+        .slice(0, 20)
+        .map((q) => q.text)
+        .join(", ")}${missing.length > 20 ? ` and ${missing.length - 20} more` : ""}`,
+    );
   log.info(dim(`looked in ${looked} lockfile(s) and SBOM(s)`));
   if (!looked) log.warn("no lockfile or SBOM found, so there was nothing to search");
   for (const g of gaps) log.warn(`${g.why.includes("cannot be compared") ? "not certain" : "not searched"}: ${where(g)} (${g.why})`);

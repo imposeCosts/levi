@@ -91,7 +91,12 @@ export async function decisionModel(base: string): Promise<string> {
   const m = Models.parse(await call(`${base}/v1/models`, CONNECT_TIMEOUT_MS)).data[0]!;
   // Older servers do not say what a model puts out.
   if (m.architecture && !m.architecture.output_modalities.includes("decisions")) throw new Error("the server's model is not a decision model");
-  const name = m.id.split(/[\\/]/).at(-1)!.replace(/\.gguf$/i, "").replace(/[^\w.:-]/g, "").slice(0, 60);
+  const name = m.id
+    .split(/[\\/]/)
+    .at(-1)!
+    .replace(/\.gguf$/i, "")
+    .replace(/[^\w.:-]/g, "")
+    .slice(0, 60);
   return name || "unnamed model";
 }
 

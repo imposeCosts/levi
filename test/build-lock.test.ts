@@ -27,7 +27,14 @@ fs.writeFileSync("uv.lock", "# " + Object.values(seen).join() + " " + fs.existsS
   );
   chmodSync(path.join(bin, "uv"), 0o755);
 }
-const project = () => repo({ ".gitignore": "ignored.env\n", "ignored.env": "PRIVATE", "pyproject.toml": "[project]\n", "setup.py": "mine", "uv.lock": '[[package]]\nname = "x"\nversion = "1"\nsource = { registry = "https://pypi.org/simple" }\n' });
+const project = () =>
+  repo({
+    ".gitignore": "ignored.env\n",
+    "ignored.env": "PRIVATE",
+    "pyproject.toml": "[project]\n",
+    "setup.py": "mine",
+    "uv.lock": '[[package]]\nname = "x"\nversion = "1"\nsource = { registry = "https://pypi.org/simple" }\n',
+  });
 const update = (d: string, safeChain = false) => applyUpdate(d, { ecosystem: "pypi", name: "x", version: "2", reason: "vulnerable" } as never, { safeChain });
 beforeEach(() => {
   process.env.PATH = `${bin}:${PATH}`;
@@ -133,7 +140,7 @@ describe("what may change in pyproject.toml", () => {
     expect(ok(list("a (>=1)", "x[e] (>=1,<2) ; python_version > '3'"), list("a (>=1)", "x[e] (==2) ; python_version > '3'"))).toBe(true);
     // New: another package brought it in until now.
     expect(ok(list("a (>=1)"), list("a (>=1)", "x (==2)"))).toBe(true);
-    expect(ok('[project]\ndependencies = []\n', '[project]\ndependencies = [\n    "x (==2)"\n]\n')).toBe(true);
+    expect(ok("[project]\ndependencies = []\n", '[project]\ndependencies = [\n    "x (==2)"\n]\n')).toBe(true);
     expect(ok(PY.replace('x = "^1"\n', ""), PY.replace("^1", "2"))).toBe(true);
     expect(ok('[tool.poetry]\nname = "app"\n', '[tool.poetry]\nname = "app"\n\n[tool.poetry.dependencies]\nx = "2"\n')).toBe(true);
   });

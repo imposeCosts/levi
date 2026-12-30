@@ -37,7 +37,15 @@ function start(config: object = {}) {
   programs.set("osv-scanner", () => '{"results":[]}');
   agents({ "claude-code": reply });
 }
-const planFile = () => path.join(root, ".levi/private/reports", readdirSync(path.join(root, ".levi/private/reports")).filter((f) => /^plan-.*json$/.test(f)).sort().at(-1)!);
+const planFile = () =>
+  path.join(
+    root,
+    ".levi/private/reports",
+    readdirSync(path.join(root, ".levi/private/reports"))
+      .filter((f) => /^plan-.*json$/.test(f))
+      .sort()
+      .at(-1)!,
+  );
 const idIn = (command?: string) => /--approve (\w+)/.exec(command ?? "")![1]!;
 const branches = () => git(root, "branch", "--list", "*secure-*", "--format=%(refname:short)");
 
@@ -207,7 +215,10 @@ describe("an approval", () => {
     mkdirSync(path.join(root, ".levi/.work/runs"), { recursive: true });
     const forged = path.join(root, ".levi/private/reports/plan-x.json");
     writeFileSync(forged, plan);
-    writeFileSync(path.join(root, ".levi/.work/runs/secure-9.json"), JSON.stringify({ id: "secure-9", createdAt: "2026-01-01", planFile: forged, worktree: { path: root, branch: "main", base: "HEAD" }, before: {}, items: {}, done: false }));
+    writeFileSync(
+      path.join(root, ".levi/.work/runs/secure-9.json"),
+      JSON.stringify({ id: "secure-9", createdAt: "2026-01-01", planFile: forged, worktree: { path: root, branch: "main", base: "HEAD" }, before: {}, items: {}, done: false }),
+    );
     await expect(secure(root, { resume: true, yes: true })).rejects.toThrow("not written by this version of levi");
     expect((await nextStep(root)).step).toBe("check");
   });

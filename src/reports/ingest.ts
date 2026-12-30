@@ -42,7 +42,9 @@ export function guessKind(source: string, text = ""): ReportKind {
 }
 
 export function normalizeSeverity(raw: unknown, cvss?: number): z.infer<typeof Severity> {
-  const s = String(raw ?? "").toLowerCase().trim();
+  const s = String(raw ?? "")
+    .toLowerCase()
+    .trim();
   if (/crit|^p1$|^s1$/.test(s)) return "critical";
   if (/high|^p2$|^s2$/.test(s)) return "high";
   if (/med|moderate|^p3$|^s3$/.test(s)) return "medium";
@@ -206,7 +208,12 @@ export async function reportText(file: string): Promise<string> {
     if (!(await which("unzip"))) throw new Error("reading Word files needs unzip: or export the document as PDF, Markdown or text");
     const r = await run("unzip", ["-p", "--", file, "word/document.xml"], { timeoutMs: 60_000 });
     if (r.exitCode !== 0 || !r.stdout) throw new Error("this .docx cannot be read: export it as PDF, Markdown or text");
-    return markupText(r.stdout.replace(/<\/w:p>|<w:br\b[^>]*>/g, "\n").replace(/<w:tab\b[^>]*>|<\/w:tc>/g, " ").replace(/<[^>]+>/g, ""));
+    return markupText(
+      r.stdout
+        .replace(/<\/w:p>|<w:br\b[^>]*>/g, "\n")
+        .replace(/<w:tab\b[^>]*>|<\/w:tc>/g, " ")
+        .replace(/<[^>]+>/g, ""),
+    );
   }
   if ([".doc", ".pages", ".odt", ".xlsx", ".xls"].includes(ext)) {
     throw new Error(`${ext} is not supported: export the report as PDF, Markdown, text or CSV`);
@@ -225,7 +232,15 @@ export async function reportText(file: string): Promise<string> {
 }
 
 /** Entities and spaces, after the tags are gone. "&amp;" last, so that nothing is decoded twice. */
-const markupText = (s: string) => s.replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&amp;/g, "&").replace(/[ \t]+/g, " ");
+const markupText = (s: string) =>
+  s
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;|&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/[ \t]+/g, " ");
 
 const Extracted = z.object({
   title: z.string().default(""),
@@ -257,7 +272,14 @@ function readFacts(raw: unknown[]): DocumentFact[] {
   const out: DocumentFact[] = [];
   for (const x of raw) {
     const f = Fact.safeParse(x);
-    const text = f.success ? redact(f.data.text.replace(/[\p{Cc}\p{Cf}]+/gu, " ").replace(/\s+/g, " ").trim()).slice(0, MAX_FACT_CHARS) : "";
+    const text = f.success
+      ? redact(
+          f.data.text
+            .replace(/[\p{Cc}\p{Cf}]+/gu, " ")
+            .replace(/\s+/g, " ")
+            .trim(),
+        ).slice(0, MAX_FACT_CHARS)
+      : "";
     if (f.success && text && !out.some((o) => o.text === text)) out.push({ topic: f.data.topic, text });
     if (out.length >= MAX_FACTS) break;
   }
@@ -338,7 +360,10 @@ export async function ingestReport(source: string, opts: IngestOptions): Promise
     try {
       const parsed = Extracted.safeParse(extractJson(out));
       if (!parsed.success) {
-        last = parsed.error.issues.slice(0, 8).map((i) => `${i.path.join(".")}: ${i.message}`).join("\n");
+        last = parsed.error.issues
+          .slice(0, 8)
+          .map((i) => `${i.path.join(".")}: ${i.message}`)
+          .join("\n");
         continue;
       }
       const e = parsed.data;
@@ -357,7 +382,17 @@ export async function ingestReport(source: string, opts: IngestOptions): Promise
       );
       const k = ReportKindOf(e.kind) ?? kind;
       return {
-        report: { ...base, sha256, kind: opts.kind ?? k, title: e.title.slice(0, 200), vendor: e.vendor.slice(0, 120), date: e.date.slice(0, 40), extraction: "agent", findings, facts: readFacts(e.facts) },
+        report: {
+          ...base,
+          sha256,
+          kind: opts.kind ?? k,
+          title: e.title.slice(0, 200),
+          vendor: e.vendor.slice(0, 120),
+          date: e.date.slice(0, 40),
+          extraction: "agent",
+          findings,
+          facts: readFacts(e.facts),
+        },
         note: text.length > MAX_REPORT_CHARS ? `report is long: only the first ${MAX_REPORT_CHARS} characters were read` : undefined,
       };
     } catch (err) {
