@@ -106,6 +106,23 @@ describe("the gate", () => {
     expect(gate({ verification: { ok: false, error: "offline" } }, p).verdict).toBe("review");
     expect(gate({ verification: { ok: true, attestation: "verified", repository: "a/b" } }, p).verdict).toBe("allow");
   });
+  it("takes its own verified attestation when deps.dev does not know the new version yet", () => {
+    const depsDev = { ok: true, publishedAt: "2026-01-01T00:00:00Z", provenance: false, scorecard: 9 } as Evidence["depsDev"];
+    const previous = (provenanceRepo?: string) => ({ ok: true, provenance: true, provenanceRepo }) as never;
+    const by = (attestation: string, repository?: string) => ({ ok: true, attestation, repository }) as Evidence["verification"];
+    const good = previous("https://github.com/good/x");
+    expect(gate({ depsDev, previous: good, verification: by("verified", "Good/x") })).toMatchObject({ verdict: "allow", signals: [] });
+    // Somebody who took the package over can attest a build of their own repository.
+    expect(gate({ depsDev, previous: good, verification: by("verified", "evil/x") })).toMatchObject({
+      verdict: "review",
+      signals: ["built from another repository: 1.0.0 from good/x, 2.0.0 from evil/x"],
+    });
+    // Nothing to compare with, or nothing verified.
+    expect(gate({ depsDev, previous: previous(), verification: by("verified", "good/x") }).signals[0]).toContain("provenance disappeared");
+    for (const v of [by("none"), by("unchecked"), by("failed"), { ok: false as const, error: "offline" }, undefined]) {
+      expect(gate({ depsDev, previous: good, verification: v })).toMatchObject({ verdict: "review", signals: expect.arrayContaining([expect.stringContaining("provenance disappeared")]) });
+    }
+  });
   it("notices a release built from another repository", () => {
     const dd = (provenanceRepo: string) => ({ ok: true, publishedAt: "2026-01-01T00:00:00Z", provenance: true, provenanceRepo }) as Evidence["depsDev"];
     expect(gate({ depsDev: dd("https://github.com/evil/x"), previous: dd("https://github.com/good/x") as never }).verdict).toBe("review");

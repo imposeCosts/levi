@@ -47,7 +47,8 @@ export function gitlabRepoOf(url: unknown): string | undefined {
   const m = /^(?:git\+)?(?:https:\/\/|ssh:\/\/git@|git@|gitlab:)(?:gitlab\.com[/:])?([\w.-]+(?:\/[\w.-]+)+?)(?:\.git)?(?:\/?(?:[#?]|-\/).*)?\/?$/.exec(typeof url === "string" ? url.trim() : "");
   return m && /gitlab(\.com[/:]|:)/.test(url as string) ? `gitlab.com/${m[1]!.replace(/\.git$/, "")}` : undefined;
 }
-const repoOf = (url: unknown) => githubRepoOf(url) ?? gitlabRepoOf(url);
+/** owner/name on GitHub, gitlab.com/group/name on GitLab. */
+export const repoOf = (url: unknown) => githubRepoOf(url) ?? gitlabRepoOf(url);
 export const sameRepo = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 interface NpmKey {
