@@ -2,6 +2,23 @@
 
 Newest first. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may change behaviour, and such changes are listed under "Changed".
 
+## 0.5.0 (2026-12-30)
+
+### Added
+
+- **More rules for code scanning.** All are optional: `levi setup opengrep-rules`, whose licence limits selling, `levi setup trailofbits-rules`, the rules of Trail of Bits (AGPL 3.0), and `levi setup --semgrep-rules`, Semgrep's own rules, for internal use only. See [Rules](README.md#rules).
+- **87 rules of levi's own from the OWASP cheat sheets**, for JavaScript, TypeScript and Python, with a few for PHP: NoSQL, LDAP, XPath and template injection, cross-site scripting, path traversal, server-side request forgery, open redirects, CORS, login cookies, JWTs, TLS, password hashing, XML entities, deserialisation, prototype pollution, mass assignment and uploads; unsafe settings and open views in Django, Django REST framework, FastAPI, Express and Next.js; unsafe HTML and links in React; and secrets and stack traces that leak. [Rule coverage](docs/rule-coverage.md) says what is done with each of the 146 sheets.
+- **JavaScript in PHP files is scanned**, too, with all configured rules. Findings name the PHP file and its line.
+- **`levi deps` uses Trail of Bits' skills** when they are installed (`levi setup --trailofbits-skills`): the agent that judges unclear updates first reads `supply-chain-risk-auditor`, and can read the others.
+- The [Opengrep skill](https://github.com/opengrep/skills), as guidance for levi's agents.
+
+### Changed
+
+- **`p/default` now also runs with opengrep**, which skipped it before. Expect new findings, and more work for the agents that verify them, on the next scan; `levi scan --baseline` records them as known. levi downloads the pack from semgrep.dev once a week. Without a copy and offline, the scan is reported as partly done and marks no code finding as fixed.
+- **Code scanning skips the top-level `docs/` folder.** Secrets in it are still found. To scan it, set `scanners.exclude` without `"/docs"`.
+- A finding stays open when its rule pack is not installed on the machine that scans.
+- Reports of the same rule from several packs count once, as do pipeline checks that zizmor makes, too. Secrets found by community rules are treated as such: their text is not kept.
+
 ## 0.4.0 (2026-12-30)
 
 ### Added

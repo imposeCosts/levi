@@ -155,8 +155,11 @@ export const Config = z.object({
   scanners: z
     .object({
       sast: z.enum(["auto", "opengrep", "semgrep", "off"]).default("auto"),
-      /** Rule packs/paths for opengrep/semgrep; "builtin" is levi's own pack. Pin them so scan and re-scan agree. */
-      rules: z.array(z.string()).default(["builtin", "p/default"]),
+      /**
+       * Rule packs/paths for opengrep/semgrep, the preferred first; "builtin" is levi's own pack.
+       * opengrep-rules, semgrep-rules and trailofbits-rules count once `levi setup` has downloaded them.
+       */
+      rules: z.array(z.string()).default(["builtin", "p/default", "opengrep-rules", "semgrep-rules", "trailofbits-rules"]),
       secrets: z.boolean().default(true),
       sca: z.boolean().default(true),
       trivy: z.boolean().default(true),
@@ -182,7 +185,8 @@ export const Config = z.object({
       gitlab: z.boolean().default(false),
       /** Optional: versions of your own packages on npm, PyPI and crates.io that you did not tag. Sends their names to the registry. */
       releases: z.boolean().default(false),
-      exclude: z.array(z.string()).default(["node_modules", "vendor", "dist", ".levi"]),
+      /** What code scanning skips, by name at any depth; with a "/" in front, only at the top. Secrets are looked for there, too. */
+      exclude: z.array(z.string()).default(["node_modules", "vendor", "dist", ".levi", "/docs"]),
       /**
        * Drop findings in files excluded by .gitignore (in a git repo). Agents never see ignored
        * files regardless of this setting; turn it off only to have secrets in local, ignored
@@ -566,6 +570,8 @@ export const Finding = z.object({
   fingerprint: z.string(),
   tool: z.string(),
   ruleId: z.string(),
+  /** Which entry of scanners.rules the rule came from (code scanners only). */
+  rulePack: z.string().optional(),
   category: z.string(),
   title: z.string(),
   message: z.string().default(""),

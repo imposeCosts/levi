@@ -1,0 +1,251 @@
+# levi's own rules, written from the OWASP Cheat Sheets that each one names. What they cover, and what
+# not: docs/rule-coverage.md. Examples, vulnerable and safe: test/fixtures/rules/.
+# &name marks a list that later rules use again as *name.
+rules:
+  - id: levi.js.secret-in-log
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      A password or key is written to the log, where many more people and services can read it. Leave it
+      out. See https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-532: Insertion of Sensitive Information into Log File"]
+      owasp: ["A09:2025 - Security Logging and Alerting Failures"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: '$LOG.$M(..., $S, ...)'
+          - pattern: '$LOG.$M(..., { $S }, ...)'
+          - pattern: '$LOG.$M(..., { $K: $S }, ...)'
+          - pattern: '$LOG.$M(..., `...${$S}...`, ...)'
+          - pattern: '$LOG.$M(..., $A + $S, ...)'
+      - metavariable-regex:
+          metavariable: $LOG
+          regex: '(?i)^(this\.|ctx\.|req\.|app\.)?(console|log|logger)$'
+      - metavariable-regex:
+          metavariable: $M
+          regex: '^(log|info|warn|error|debug|trace|fatal)$'
+      - metavariable-regex:
+          metavariable: $S
+          regex: '(?i)^(?!.*(count|length|usage|limit|name|type|label|max|used|num|budget)).*(\b|_|\.|[a-z])(password|passwd|passphrase|secret|access_?token|refresh_?token|id_?token|auth_?token|api_?key|private_?key|client_?secret|authorization|credentials?|jwt)\}?$'
+      - metavariable-regex:
+          metavariable: $S
+          regex: '^(\$\{)?[\w$.\[\]()]+\}?$'
+    paths:
+      exclude: &js-tests ["*.test.*", "*.spec.*", "**/__tests__/**", "**/tests/**", "**/e2e/**", "**/playwright/**"]
+
+  - id: levi.python.secret-in-log
+    languages: [python]
+    severity: WARNING
+    message: >-
+      A password or key is written to the log, where many more people and services can read it. Leave it
+      out. See https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-532: Insertion of Sensitive Information into Log File"]
+      owasp: ["A09:2025 - Security Logging and Alerting Failures"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: '$LOG.$M(..., $S, ...)'
+                  - pattern: '$LOG.$M(..., f"...{$S}...", ...)'
+              - metavariable-regex:
+                  metavariable: $LOG
+                  regex: '(?i)^(self\.|app\.|current_app\.)?_?(logging|log|logger)$'
+              - metavariable-regex:
+                  metavariable: $M
+                  regex: '^(info|warning|error|debug|critical|exception)$'
+          - pattern: 'print(..., $S, ...)'
+          - pattern: 'print(..., f"...{$S}...", ...)'
+      - metavariable-regex:
+          metavariable: $S
+          regex: '(?i)^(?!.*(count|length|usage|limit|name|type|label|max|used|num|budget)).*(\b|_|\.|[a-z])(password|passwd|passphrase|secret|access_?token|refresh_?token|id_?token|auth_?token|api_?key|private_?key|client_?secret|authorization|credentials?|jwt)\}?$'
+      - metavariable-regex:
+          metavariable: $S
+          regex: '^(\$\{)?[\w$.\[\]()]+\}?$'
+    paths:
+      exclude: &python-tests ["test_*.py", "*_test.py", "conftest.py", "**/tests/**"]
+
+  - id: levi.js.stack-to-visitor
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      The visitor gets the stack trace, with paths, libraries and sometimes data. Write it to the log, and
+      send a short message. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Error_Handling_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-209: Generation of Error Message Containing Sensitive Information"]
+      owasp: ["A10:2025 - Mishandling of Exceptional Conditions"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Error_Handling_Cheat_Sheet.html"]
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: '$RES.send(<... $E.stack ...>)'
+              - pattern: '$RES.json(<... $E.stack ...>)'
+              - pattern: '$RES.end(<... $E.stack ...>)'
+              - pattern: '$RES.json(<... $E.stack ...>, ...)'
+              - pattern: 'new Response(<... $E.stack ...>, ...)'
+          - pattern-not: '$RES.json(<... $C ? $E.stack : $D ...>, ...)'
+          - pattern-not: '$RES.send(<... $C ? $E.stack : $D ...>)'
+          - pattern-not: '$RES.json(<... $C ? $D : $E.stack ...>, ...)'
+          - pattern-not: '$RES.send(<... $C ? $D : $E.stack ...>)'
+          - pattern-not: '$RES.json(<... $C && $E.stack ...>, ...)'
+          - pattern-not: '$RES.json(<... $C ? { stack: $E.stack } : $D ...>, ...)'
+          - pattern-not: '$RES.json(<... $C && { stack: $E.stack } ...>, ...)'
+          - pattern-not-inside: 'if (<... process.env.NODE_ENV ...>) { ... }'
+          - metavariable-regex:
+              metavariable: $E
+              regex: '(?i)^\w*(e|err|error|ex|exception)$'
+    paths:
+      exclude: *js-tests
+
+  - id: levi.python.stack-to-visitor
+    mode: taint
+    languages: [python]
+    severity: WARNING
+    message: >-
+      The visitor gets the stack trace, with paths, libraries and sometimes data. Write it to the log, and
+      send a short message. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Error_Handling_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-209: Generation of Error Message Containing Sensitive Information"]
+      owasp: ["A10:2025 - Mishandling of Exceptional Conditions"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Error_Handling_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources:
+      - pattern: traceback.format_exc(...)
+      - pattern: traceback.format_exception(...)
+      - pattern: traceback.format_tb(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: 'fastapi.HTTPException(..., detail=$X, ...)'
+              - pattern: 'fastapi.responses.JSONResponse($X, ...)'
+              - pattern: 'fastapi.responses.JSONResponse(..., content=$X, ...)'
+              - pattern: 'fastapi.responses.PlainTextResponse($X, ...)'
+              - pattern: 'starlette.responses.JSONResponse($X, ...)'
+              - pattern: 'django.http.HttpResponse($X, ...)'
+              - pattern: 'django.http.HttpResponseServerError($X, ...)'
+              - pattern: 'django.http.JsonResponse($X, ...)'
+              - pattern: 'rest_framework.response.Response($X, ...)'
+              - pattern: 'flask.jsonify($X, ...)'
+              - pattern: 'flask.jsonify(..., $K=$X, ...)'
+              - pattern: 'flask.make_response($X, ...)'
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  def $F(...):
+                      ...
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  async def $F(...):
+                      ...
+          - metavariable-regex:
+              metavariable: $VERB
+              regex: '^(route|get|post|put|patch|delete|errorhandler|exception_handler)$'
+          - pattern: return $X
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: len(...)
+    paths:
+      exclude: *python-tests
+
+  - id: levi.js.token-in-local-storage
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Any script in the page can read this login token, also one that got in through a mistake elsewhere.
+      Keep it in a cookie with httpOnly, which scripts cannot read. See
+      https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-922: Insecure Storage of Sensitive Information"]
+      owasp: ["A04:2025 - Cryptographic Failures"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: 'localStorage.setItem($K, $V)'
+          - pattern: 'window.localStorage.setItem($K, $V)'
+          - pattern: 'sessionStorage.setItem($K, $V)'
+          - pattern: 'window.sessionStorage.setItem($K, $V)'
+          - pattern: 'localStorage.$K = $V'
+      - metavariable-regex:
+          metavariable: $K
+          regex: '(?i)^(?!.*(csrf|xsrf|push|device|fcm|count|expir|tokeniz)).*(token|jwt|_?auth[\"''`]?$|api_?key).*$'
+      - pattern-not: 'localStorage.setItem($K, "")'
+    paths:
+      exclude: *js-tests
+
+  - id: levi.js.secret-in-code
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Logins are signed with a secret that is written in the code, so anyone who reads the code can make
+      one for any user. Read it from the environment, and make a new one. See
+      https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-798: Use of Hard-coded Credentials"]
+      owasp: ["A04:2025 - Cryptographic Failures"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: 'jwt.sign($P, "$S", ...)'
+      - pattern: 'jwt.verify($P, "$S", ...)'
+      - pattern: 'jsonwebtoken.sign($P, "$S", ...)'
+      - pattern: 'jsonwebtoken.verify($P, "$S", ...)'
+      - pattern: 'session({ secret: "$S" })'
+      - pattern: 'expressSession({ secret: "$S" })'
+      - pattern: 'cookieParser("$S")'
+      - pattern: 'new JwtStrategy({ secretOrKey: "$S" }, ...)'
+      - pattern: 'JwtModule.register({ secret: "$S" })'
+      - pattern: '{ secretOrKey: "$S", jwtFromRequest: $F }'
+    paths:
+      exclude: *js-tests
+
+  - id: levi.python.secret-in-code
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Logins are signed with a secret that is written in the code, so anyone who reads the code can make
+      one for any user. Read it from the environment, and make a new one. See
+      https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-798: Use of Hard-coded Credentials"]
+      owasp: ["A04:2025 - Cryptographic Failures"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/JSON_Web_Token_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: $APP.secret_key = "$S"
+              - metavariable-regex:
+                  metavariable: $APP
+                  regex: '(?i)^(.*\.)?\w*(app|application|server)$'
+          - pattern: 'jwt.encode($P, "$S", ...)'
+          - pattern: 'jwt.decode($P, "$S", ..., algorithms=$A, ...)'
+          - pattern: 'jose.jwt.encode($P, "$S", ...)'
+          - pattern: '$APP.config["SECRET_KEY"] = "$S"'
+          - pattern: '$APP.config["JWT_SECRET_KEY"] = "$S"'
+          - pattern: '$APP.add_middleware(SessionMiddleware, ..., secret_key="$S", ...)'
+      - metavariable-regex:
+          metavariable: $S
+          regex: '(?s)^.+$'
+    paths:
+      exclude: *python-tests

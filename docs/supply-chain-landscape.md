@@ -108,7 +108,7 @@ Added to levi as an optional scanner (`scanners.cryptogrep`, off by default); tr
 
 If you installed skills from skills.sh, also check their source addresses against Vercel's bulletin and JFrog's host list; levi does not do this for you.
 
-levi can also install [Trail of Bits' skills](https://github.com/trailofbits/skills) for its own agents (optional). That is a curated source, in line with their advice above.
+levi can also install [Trail of Bits' skills](https://github.com/trailofbits/skills) for its own agents (optional), among them the one that judges dependencies. That is a curated source, in line with their advice above.
 
 ## Socket, StepSecurity, Aikido and 0security
 

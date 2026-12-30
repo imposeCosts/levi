@@ -75,12 +75,16 @@ levi's own dependencies are under the same supply-chain rules it applies to your
 levi setup --dry-run                # what would be installed, from which release, verified how
 levi setup                          # install whatever is missing (asks first; -y to skip)
 levi setup opengrep zizmor --force  # (re)install specific tools
+levi setup opengrep-rules           # more code scanning rules; their licence limits selling
+levi setup trailofbits-rules        # and those of Trail of Bits (AGPL 3.0)
+levi setup --semgrep-rules          # and Semgrep's own, for internal use only
 ```
 
 `levi setup` installs **opengrep, gitleaks, osv-scanner, trivy, zizmor** and, on Linux, **codegraph** from their GitHub releases, with the same rules as the dependency gate:
 
 - **Cooldown**: it uses the newest stable release published at least 7 days ago (`cooldownDays` from `.levi/dep-policy.yaml`, or `--min-age <days>`). Drafts and pre-releases are skipped. A newer release that is still too young is shown as skipped.
 - **Verified**: the download's SHA-256 must match GitHub's per-asset digest, or the release's checksums file. A release with neither is refused. When a release ships a cosign signature (opengrep does) and `cosign` is installed, the signature is checked against the project's release workflow identity. `--require-signatures` makes that mandatory.
+- **Rules**: more rules for code scanning are optional: `levi setup opengrep-rules` or `trailofbits-rules`, at a pinned commit ([Rules](#rules)).
 - **No scripts**: no `curl | bash`. Binaries go to `~/.local/share/levi/tools/<tool>/<version>/` and are linked from `~/.local/bin`. A file there that levi did not create is left alone. Release lookups use `gh` when it is logged in (higher rate limit), otherwise the public API.
 - Linux and macOS, x86_64 and arm64. Tools already on `PATH` are left alone unless you pass `--force`.
 
@@ -145,7 +149,7 @@ All of these are off until you install or configure them, except CodeGraph, whic
 - [**cryptogrep**](docs/optional-tools.md#cryptography-inventory-cryptogrep): an inventory of where the code uses cryptography.
 - [**gh-secure**](docs/optional-tools.md#security-settings-on-github-gh-secure): reports security settings that are off on GitHub. levi only reads them.
 - [**`scanners.github`, `scanners.releases`**](docs/optional-tools.md#who-can-change-the-code-on-github-and-releases-you-did-not-make): who can change the code, and published versions you did not make. The second sends the names of your public packages to their registries.
-- [**Trail of Bits skills**](docs/optional-tools.md#trail-of-bits-skills): extra guidance for levi's agents.
+- [**Trail of Bits skills**](docs/optional-tools.md#trail-of-bits-skills): extra guidance for levi's agents, also when they judge a dependency (`levi deps`).
 - [**Tariff**](docs/optional-tools.md#security-knowledge-from-tariff): imposeCosts' security knowledge server (OWASP, CWE, CVE, KEV). Gets search words, ids and package names, never code.
 - [**cve-mcp-server**](docs/optional-tools.md#live-cve-triage-from-cve-mcp-server): live CVE lookups. **Do not install it from PyPI**: that name there is an unrelated project.
 - [**Decision model**](docs/optional-tools.md#estimates-from-a-local-decision-model): uncalibrated estimates, from a small model on your CPU, that a finding is real or a fix is complete. They decide nothing.
@@ -360,10 +364,19 @@ Findings are mapped from CWE and rule tags to **OWASP Top 10:2025** (2021 labels
 
 ## Rules
 
-`scanners.rules` defaults to `["builtin", "p/default"]`.
+`scanners.rules` defaults to `["builtin", "p/default", "opengrep-rules", "semgrep-rules", "trailofbits-rules"]`:
 
-- `builtin` is [rules/levi-builtin.yaml](rules/levi-builtin.yaml), a small high-signal pack (SQL string building, shell injection, eval, unsafe deserialisation) that works offline with opengrep and semgrep.
-- `p/default` is the Semgrep registry pack. opengrep cannot fetch registry packs, so they are skipped there with a warning: with opengrep you get the built-in pack plus any local rule paths you list.
+- `builtin` is [levi's own rules](rules/), for JavaScript, TypeScript and Python, with a few for PHP, and they also read the scripts in PHP files: injection (SQL, shell, eval, NoSQL, LDAP, XPath, templates), cross-site scripting, path traversal, requests and redirects to an address that the user chose, unsafe deserialisation, XML entities, prototype pollution, mass assignment and uploads; unsafe settings for login cookies, CORS, JWTs, TLS and password hashing; mistakes in Django, FastAPI, Express, Next.js and React; and passwords, keys and stack traces that leak. They work offline with opengrep and semgrep. [Rule coverage](docs/rule-coverage.md) lists what they and the other scanners find of each OWASP cheat sheet, and what no rule can find.
+- `p/default` is the Semgrep registry pack. levi downloads it from semgrep.dev, sends nothing about your project, and takes a new copy at most once a week. A fix is checked with the copy of the project's last full scan. Without a copy and without a connection, the scan says that it was missed.
+- `opengrep-rules` are the security rules of [opengrep/opengrep-rules](https://github.com/opengrep/opengrep-rules) (LGPL 2.1 with the Commons Clause). Only when you ask: `levi setup opengrep-rules`.
+- `semgrep-rules` are the security rules of [semgrep/semgrep-rules](https://github.com/semgrep/semgrep-rules), only when you ask: `levi setup --semgrep-rules`. Semgrep's licence allows internal business use only.
+- `trailofbits-rules` are the 117 security rules of [trailofbits/semgrep-rules](https://github.com/trailofbits/semgrep-rules) (AGPL 3.0), for Go, Python machine learning, Ruby, Terraform, Nomad, Ansible, GitHub Actions and commands in scripts. Rules that read any text skip documentation, which is full of example commands. Only when you ask: `levi setup trailofbits-rules`.
+
+levi ships none of the last three: you download them, at a pinned commit, into `~/.local/share/levi/rules/`. A pack that is not there is left out, and its earlier findings stay open. `p/default` is mostly under Semgrep's licence, too; to do without it, set `scanners.rules` to `["builtin"]`.
+
+When several packs report the same thing on a line, the pack named first keeps the finding, so installing another one does not undo your suppressions.
+
+Code scanning skips the `docs/` folder at the top of the project: examples in a manual are not the app. Secrets in it are still found. To scan its code as well, set `scanners.exclude` without `"/docs"` (default: `["node_modules", "vendor", "dist", ".levi", "/docs"]`).
 
 Each pack runs separately, so a pack your scanner version cannot parse is reported as `sast (partly)` and does not silently zero out the others. Pin versioned packs or local paths so scans and rescans agree.
 
@@ -379,6 +392,7 @@ levi reads untrusted code, scanner output, package metadata and READMEs, and pas
 - **Agent lockdown, off by default**: `agents.lockdown: true` takes away the agents' own tools. Without it they work only in a sandbox without ignored files or your home directory; see [Agent lockdown](#agent-lockdown).
 - **Packages, skills and hooks an agent reads** are shown as a copy with changed file names in a folder of its own, outside the project. The agent must return a code from the index of that folder, so an answer given without opening it counts as failed, and failed is a hold.
 - **Findings and reports stay out of git** unless you share them. `.levi/private/` ignores itself, so it does not depend on a `.gitignore` the repository wrote, and levi refuses to write there through a symlink. A changed setting moves and publishes nothing.
+- **Downloaded scanner rules** are kept in your own data folder, never in `.levi/`, where a repository could put an empty pack to hide its findings.
 - **Subprocesses** run with no shell, with timeouts, output caps and a stripped environment.
 - **An agent that drives levi** gets its next step from `levi next`, which contains no text from the project and no branch name that a shell could read as a command. Approvals name one plan or one commit. A stopped run is only continued with a plan that levi wrote on this machine.
 - **Deterministic gates have the last word.** An agent can downgrade a verdict, never upgrade a block, and every patch is rescanned, tested and blind-reviewed.

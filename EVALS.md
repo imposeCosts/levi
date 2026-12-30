@@ -163,8 +163,13 @@ holds all of it per case.
 
 ## Results so far
 
+**Detection** (`pnpm eval --detect-only`, 2026-12-30, opengrep): **2/11** with `builtin` and `p/default`
+(minimist, twitter-fetcher), and the same with `opengrep-rules` and `semgrep-rules` added. With `builtin`
+alone, 0/11. The rules from the OWASP cheat sheets do not change this: they look for request data in
+dangerous calls, and these cases are logic flaws inside libraries. The earlier result below is from when levi did not use `p/default` with opengrep.
+
 **Detection** (`pnpm eval --detect-only`, 2026-12-22): **0/8**. With the default rule set, which under
-opengrep is levi's small built-in pack (registry packs such as `p/default` need semgrep), no scanner
+opengrep was levi's small built-in pack, no scanner
 reported any of these vulnerabilities. They are logic flaws inside libraries (prototype walking, a
 missing type case, a missing depth limit, cookie name decoding), not the injection and secret patterns
 that pack targets. So every case is currently fixed from the seeded advisory.

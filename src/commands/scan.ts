@@ -83,6 +83,7 @@ export async function runScan(root: string, opts: ScanOptions): Promise<{ exitCo
     suppressions: state.suppressions(),
     root,
     completeTools: outcome.completeTools,
+    missingPacks: outcome.missingPacks,
   });
   log.ok(`ledger: ${summary.new} new, ${summary.reopened} reopened, ${summary.fixed} fixed, ${summary.stillOpen} still open, ${summary.suppressed} suppressed`);
 

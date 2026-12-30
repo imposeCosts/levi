@@ -10,7 +10,6 @@ import { markKnownExploited } from "../knowledge/kev.js";
 import { runEol } from "../detect/eol.js";
 import { statSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { isLocked, readActionsLock } from "../detect/actions-lock.js";
 import { readApprovals, unapproved } from "../detect/approvals.js";
 import { scanAgentTooling } from "../detect/agent-tooling.js";
@@ -20,16 +19,20 @@ import { analyzeCi } from "../detect/cicd.js";
 import { copyVisibleTree, ignoredPaths, isGitRepo, unignoredDependencyDirs, untrackedDependencies } from "../util/gitignore.js";
 import { Config, type Finding } from "../config/schema.js";
 import { ProjectState } from "../config/state.js";
-import { writeFileNoFollow } from "../util/paths.js";
+import { relPath, writeFileNoFollow } from "../util/paths.js";
 import { run, versionOf, which } from "../util/exec.js";
 import { log } from "../util/log.js";
 import { dedupe, parseOsvScannerJson, parseSarif } from "./normalize.js";
+import { phpFileOf, writePhpScripts } from "./php-scripts.js";
+import { ruleSources, type RuleSource } from "./rules.js";
 
 export interface ScanOutcome {
   findings: Finding[];
   ran: string[];
   /** Finding `tool` values whose scanner ran successfully (for marking absent findings fixed). */
   completeTools: string[];
+  /** Rule packs that are not installed here: their earlier findings were not looked for. */
+  missingPacks: string[];
   skipped: Array<{ scanner: string; reason: string }>;
 }
 
@@ -51,53 +54,52 @@ export async function sastBinary(cfg: Config): Promise<"opengrep" | "semgrep" | 
   return null;
 }
 
-/** levi's own rule pack, shipped next to dist/ and src/. */
-export const BUILTIN_RULES = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "rules");
-
-/** Rule configs usable by this binary. "builtin" = levi's pack. Opengrep has no access to the Semgrep registry (p/..., r/...). */
-function usableRules(bin: "opengrep" | "semgrep", configured: string[]): string[] {
-  const rules = configured.map((r) => (r === "builtin" ? BUILTIN_RULES : r));
-  if (bin === "semgrep") return rules;
-  const ok = rules.filter((r) => !/^(p|r|s)\/|^auto$/.test(r));
-  if (ok.length < rules.length) {
-    const msg = `opengrep skips Semgrep registry rules (${rules.filter((r) => !ok.includes(r)).join(", ")}); add local rule paths to scanners.rules for more coverage`;
-    // Only worth a warning when nothing but the built-in pack (or nothing at all) is left.
-    if (ok.every((r) => r === BUILTIN_RULES)) log.debug(msg);
-    else log.warn(msg);
-  }
-  return ok;
-}
-
 interface SastResult {
   findings: Finding[];
   note?: string;
   /** Rule packs that failed (invalid for this scanner version, unreachable registry, ...). */
   failedConfigs: string[];
+  missingPacks?: string[];
 }
 
 /** One run per rule pack, so a pack this scanner version cannot parse doesn't silently zero out the others. */
-async function runSast(root: string, cfg: Config, out: string, targets: string[], full = false): Promise<SastResult> {
+async function runSast(root: string, cfg: Config, workDir: string, out: string, targets: string[], full = false): Promise<SastResult> {
   const bin = await sastBinary(cfg);
   if (!bin) return { findings: [], note: "no opengrep/semgrep on PATH", failedConfigs: [] };
-  let rules = usableRules(bin, cfg.scanners.rules);
-  if (rules.length === 0) return { findings: [], note: `${bin}: no usable rules configured`, failedConfigs: [] };
+  const snap = bin === "semgrep" && !!(await which("semgrep"))?.startsWith("/snap/");
+  const { sources: found, missing: missingPacks } = await ruleSources(bin, cfg.scanners.rules, { project: workDir, refresh: full, snap });
+  if (found.length === 0) return { findings: [], note: `${bin}: no usable rules configured`, failedConfigs: [], missingPacks };
 
   // Both find the .gitignore files of the repository they run in, not those of repositories further
   // down: a folder that is no repository is scanned as a copy without ignored files.
   const dir = full && cfg.scanners.respectGitignore && !isGitRepo(root) ? visibleTree(root, out) : root;
-  if (dir !== root) rules = rules.map((r) => (existsSync(path.resolve(root, r)) ? path.resolve(root, r) : r));
-  const results = await Promise.all(rules.map((rule) => runSastConfig(bin, rule, dir, cfg, targets)));
+  const elsewhere = found.map((s) => ({ ...s, configs: s.configs.map((r) => (existsSync(path.resolve(root, r)) ? path.resolve(root, r) : r)) }));
+  const runs = (dir === root ? found : elsewhere).map((s) => runSastConfig(bin, s, dir, cfg, targets));
+  const scripts = path.join(out, "scripts");
+  if (writePhpScripts(root, scripts, cfg.scanners.exclude, full ? undefined : targets)) runs.push(...elsewhere.map((s) => runSastConfig(bin, s, scripts, cfg, ["."], root)));
+  const results = await Promise.all(runs);
   const findings = results.flatMap((r) => r.findings);
   const failed = results.filter((r) => r.error);
-  const failedConfigs = failed.map((r) => (r.rule === BUILTIN_RULES ? "builtin" : r.rule));
-  const note = failed.length ? failed.map((r) => `${r.rule === BUILTIN_RULES ? "builtin" : r.rule}: ${r.error}`).join("; ") : undefined;
-  return { findings, note, failedConfigs };
+  const note = failed.length ? failed.map((r) => `${r.rule}: ${r.error}`).join("; ") : undefined;
+  return { findings, note, failedConfigs: [...new Set(failed.map((r) => r.rule))], missingPacks };
 }
 
-async function runSastConfig(bin: "opengrep" | "semgrep", rule: string, root: string, cfg: Config, targets: string[]): Promise<{ rule: string; findings: Finding[]; error?: string }> {
+/** `phpRoot`: the project, when `root` holds the scripts from its PHP files. */
+async function runSastConfig(
+  bin: "opengrep" | "semgrep",
+  source: RuleSource,
+  root: string,
+  cfg: Config,
+  targets: string[],
+  phpRoot?: string,
+): Promise<{ rule: string; findings: Finding[]; error?: string }> {
+  const rule = source.name;
+  if (source.error) return { rule, findings: [], error: source.error };
   // SARIF goes to stdout: sandboxed (e.g. snap) scanners may not be allowed to write into .levi/.work.
-  const args = ["scan", "--sarif", "--quiet", "--disable-version-check", "--config", rule];
+  const args = ["scan", "--sarif", "--quiet", "--disable-version-check", ...source.configs.flatMap((c) => ["--config", c])];
   if (bin === "semgrep") args.push("--metrics=off");
+  // The scripts are in .levi/, which git ignores and levi excludes: they are a project of their own.
+  if (phpRoot) args.push("--no-git-ignore", "--project-root", ".");
   // Both read .gitignore themselves; dependency directories missing from it are excluded by name.
   const forgotten = cfg.scanners.respectGitignore ? unignoredDependencyDirs(root).map((d) => path.posix.basename(d)) : [];
   for (const e of new Set([...cfg.scanners.exclude, ...forgotten])) args.push("--exclude", e);
@@ -111,7 +113,8 @@ async function runSastConfig(bin: "opengrep" | "semgrep", rule: string, root: st
     sarif = null;
   }
   if (!sarif) return { rule, findings: [], error: `no SARIF (exit ${r.exitCode}): ${lastLine(r.stderr)}` };
-  const findings = parseSarif(sarif as never, root, bin);
+  if (phpRoot) toPhpFiles(sarif as never, root);
+  const findings = parseSarif(sarif as never, phpRoot ?? root, bin).map((f) => ({ ...f, rulePack: rule }));
   // Exit codes above 1 mean the scan itself had errors (bad config, parse failures of the rule pack).
   const inv = sarif.runs?.[0]?.invocations?.[0];
   const configError = r.exitCode > 1 || inv?.executionSuccessful === false;
@@ -120,6 +123,15 @@ async function runSastConfig(bin: "opengrep" | "semgrep", rule: string, root: st
     return { rule, findings, error: `exit ${r.exitCode}: ${msg.slice(0, 300)}` };
   }
   return { rule, findings };
+}
+
+/** Findings in a script belong to the PHP file that it is from: also their fingerprint, which has the file in it. */
+function toPhpFiles(sarif: { runs?: Array<{ results?: Array<{ locations?: Array<{ physicalLocation?: { artifactLocation?: { uri?: string } } }> }> }> }, scripts: string): void {
+  for (const res of sarif.runs?.flatMap((r) => r.results ?? []) ?? [])
+    for (const l of res.locations ?? []) {
+      const at = l.physicalLocation?.artifactLocation;
+      if (at?.uri) at.uri = phpFileOf(relPath(scripts, at.uri));
+    }
 }
 
 const lastLine = (s: string) => s.trim().split("\n").filter(Boolean).slice(-3).join(" ").slice(0, 300);
@@ -280,6 +292,7 @@ export async function scanRepo(
   const out = tmpDir(workDir);
   const ran: string[] = [];
   const completeTools: string[] = [];
+  const missingPacks: string[] = [];
   const skipped: ScanOutcome["skipped"] = [];
   const all: Finding[] = [];
   const sast = await sastBinary(cfg);
@@ -303,7 +316,14 @@ export async function scanRepo(
 
   try {
     const tasks: Array<Promise<void>> = [];
-    if (cfg.scanners.sast !== "off") tasks.push(track("sast", () => runSast(root, cfg, out, ["."], true)));
+    if (cfg.scanners.sast !== "off")
+      tasks.push(
+        track("sast", async () => {
+          const r = await runSast(root, cfg, workDir, out, ["."], true);
+          missingPacks.push(...(r.missingPacks ?? []));
+          return r;
+        }),
+      );
     if (cfg.scanners.secrets) tasks.push(track("gitleaks", () => runGitleaks(root, out, ["."], cfg.scanners.respectGitignore)));
     const osvAvailable = !!(await which("osv-scanner"));
     if (cfg.scanners.sca) tasks.push(track("osv-scanner", () => runOsv(root)));
@@ -332,7 +352,7 @@ export async function scanRepo(
     const { note } = await markKnownExploited(findings, path.join(workDir, "kev"));
     if (note) skipped.push({ scanner: "known-exploited check", reason: note });
   }
-  return { findings, ran, completeTools, skipped };
+  return { findings, ran, completeTools, missingPacks, skipped };
 }
 
 export interface RescanResult {
@@ -349,7 +369,7 @@ export async function rescanFiles(root: string, cfg: Config, workDir: string, fi
     if (existing.length === 0) return { findings: [], failed: [] };
     const bin = await sastBinary(cfg);
     const [sast, secrets] = await Promise.all([
-      runSast(root, cfg, out, existing),
+      runSast(root, cfg, workDir, out, existing),
       cfg.scanners.secrets ? runGitleaks(root, out, existing) : Promise.resolve<{ findings: Finding[]; note?: string }>({ findings: [] }),
     ]);
     const failed: RescanResult["failed"] = [];

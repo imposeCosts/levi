@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { answerKey, cachedAnswer, saveAnswer } from "../agents/answer-cache.js";
 import { Estimate, type LedgerEntry, severityRank } from "../config/schema.js";
+import { isSecretFinding } from "../scanners/normalize.js";
 import { isIgnored } from "../util/gitignore.js";
 import { log } from "../util/log.js";
 import { confine } from "../util/paths.js";
@@ -105,7 +106,7 @@ function stateOf(root: string, f: LedgerEntry): string | null {
 }
 
 /** Findings in code; what a secret scanner found is no question of how the code behaves. */
-const isCode = (f: LedgerEntry) => !!f.file && !f.packageName && f.tool !== "gitleaks";
+const isCode = (f: LedgerEntry) => !!f.file && !f.packageName && !isSecretFinding(f);
 
 /** Removes estimates about code that has changed since, and all of them when estimates are off. */
 export function dropStaleEstimates(root: string, findings: LedgerEntry[]): void {

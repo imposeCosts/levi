@@ -95,14 +95,16 @@ jobs:
           exit 1
         env:
           GH_TOKEN: ${{ github.token }} # read-only: without it, GitHub limits the release lookups
+      - name: Test levi's own rules on their examples
+        run: opengrep test --config rules test/fixtures/rules
       - name: Scan all code
-        # evals/cases holds vulnerable code on purpose.
+        # evals/cases and test/fixtures hold vulnerable code on purpose; docs/ holds no code.
         run: |
           configs=(--config rules)
           for d in .opengrep-rules/{javascript,typescript,python,bash,dockerfile,yaml/github-actions}/{security,*/security}; do
             if [ -d "$d" ]; then configs+=(--config "$d"); fi
           done
-          opengrep scan --error --severity ERROR --disable-version-check --exclude .opengrep-rules --exclude evals/cases "${configs[@]}" .
+          opengrep scan --error --severity ERROR --disable-version-check --exclude .opengrep-rules --exclude evals/cases --exclude test/fixtures --exclude /docs "${configs[@]}" .
 
   levi:
     runs-on: ubuntu-latest

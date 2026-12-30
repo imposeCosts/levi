@@ -2,12 +2,14 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSy
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setup } from "../src/commands/setup.js";
+import { normalizeRuleId } from "../src/scanners/normalize.js";
+import { packInstalled, RULE_PACKS, rulesHome } from "../src/scanners/rules.js";
 import { bumpRuntime, guessEcosystem, resolveTarget, upgrade } from "../src/commands/upgrade.js";
 import type { ProjectState } from "../src/config/state.js";
 import { binDir, currentPlatform, fetchReleases, type Release, TOOLS, toolsHome } from "../src/setup/tools.js";
 import { agents } from "./agents.js";
 import { registries, sha, tarGz } from "./registry-world.js";
-import { answers, capture, git, isolate, levi, programs, ran, repo, sarif, setTty, stubFetch, tmp, write } from "./support.js";
+import { answers, asked, capture, git, isolate, levi, programs, ran, repo, sarif, setTty, stubFetch, tmp, write } from "./support.js";
 
 vi.mock("../src/util/exec.js", async (orig) => (await import("./support.js")).fakeExec(await orig()));
 vi.mock("@inquirer/prompts", async () => (await import("./support.js")).fakePrompts());
@@ -355,8 +357,74 @@ describe("levi setup", () => {
     expect(await run({ yes: false })).toBe(1);
     await expect(run({ tools: ["nmap"] })).rejects.toThrow("unknown tool(s): nmap");
     for (const t of TOOLS) programs.set(t.bin, () => "");
-    expect(await setup(levi(repo()).root, {})).toBe(0);
+    const plain = levi(repo()).root;
+    expect(await setup(plain, {})).toBe(0);
     expect(io.err()).toContain("everything is already installed");
+    expect(io.err()).not.toMatch(/(opengrep|semgrep|trailofbits)-rules/); // only when named
+    answers.push(false);
+    expect(await setup(plain, { tools: ["opengrep-rules"] })).toBe(1);
+    expect(asked.at(-1)).toBe("Install opengrep-rules?");
+    expect(io.err()).toContain("Commons Clause");
+    write(path.join(rulesHome(), "opengrep-rules", RULE_PACKS[0]!.commit), { "levi-rules.json": "{}" });
+    expect(await setup(plain, { tools: ["opengrep-rules"] })).toBe(0);
+  });
+
+  it("downloads Semgrep's rules only on request, after showing the licence", async () => {
+    const pack = RULE_PACKS.find((p) => p.name === "semgrep-rules")!;
+    expect(await setup(tmp(), { semgrepRules: true, dryRun: true })).toBe(0);
+    expect(io.err()).toContain("own internal business purposes");
+    await expect(setup(tmp(), { semgrepRules: true })).rejects.toThrow("not a terminal");
+    programs.set("git", () => ({ exitCode: 128, stderr: "no network" }));
+    expect(await setup(tmp(), { semgrepRules: true, yes: true })).toBe(1);
+    expect(io.err()).toContain("semgrep-rules: git init failed: no network");
+    expect(packInstalled(pack)).toBe(false);
+    write(path.join(rulesHome(), "semgrep-rules"), { "older/x": "" });
+    const checkout = (files: Record<string, string>) => programs.set("git", (a, o) => (a.includes("checkout") && write(o.cwd!, files), ""));
+    checkout({ "python/lang/security/x.yaml": "rules: []" });
+    expect(await setup(tmp(), { semgrepRules: true, yes: true })).toBe(1);
+    expect(io.err()).toContain("no security rules in it");
+    expect(packInstalled(pack)).toBe(false);
+    const rule = (id: string) => `rules:\n  - id: ${id}\n    pattern: f(...)\n`;
+    checkout({
+      "python/lang/security/audit/a.yaml": rule("a"),
+      "python/lang/security/a.test.yaml": rule("example"),
+      "python/lang/security/k8s.yaml": "kind: Pod\n",
+      "python/lang/security/broken.yaml": "rules: [\n",
+      "python/lang/correctness/c.yaml": rule("c"),
+      "scripts/security/s.yaml": rule("s"),
+      "go/security/g.yml": rule("g"),
+    });
+    expect(await setup(tmp(), { tools: ["semgrep-rules"], yes: true })).toBe(0);
+    expect(packInstalled(pack)).toBe(true);
+    expect(readdirSync(path.join(rulesHome(), "semgrep-rules"))).toEqual([pack.commit]);
+    const merged = JSON.parse(readFileSync(path.join(rulesHome(), "semgrep-rules", pack.commit, "levi-rules.json"), "utf8")) as { rules: object[] };
+    expect(merged.rules).toEqual([
+      { id: "go.security.g", pattern: "f(...)" },
+      { id: "python.lang.security.audit.a", pattern: "f(...)" },
+    ]);
+    expect(io.err()).toContain("left out python/lang/security/broken.yaml");
+    expect(await setup(tmp(), { semgrepRules: true })).toBe(0); // there already: no question
+  });
+
+  it("takes from the rules of Trail of Bits those that are about security", async () => {
+    const pack = RULE_PACKS.find((p) => p.name === "trailofbits-rules")!;
+    const rule = (id: string, category: string) => `rules:\n  - id: ${id}\n    pattern: f(...)\n    metadata: {category: ${category}}\n`;
+    const files = {
+      "go/nil.yaml": rule("nil", "security"),
+      "go/slow.yaml": rule("slow", "performance"),
+      "yaml/ansible/key.yaml": rule("key", "security"),
+      "yaml/ansible/key.test.yaml": "- hosts: all\n",
+      "generic/curl.yaml": rule("curl", "security") + "    languages: [generic]\n",
+      ".github/x.yaml": rule("x", "security"),
+      "go/none.yaml": "rules:\n  - id: none\n    pattern: f(...)\n",
+    };
+    programs.set("git", (a, o) => (a.includes("checkout") && write(o.cwd!, files), ""));
+    expect(await setup(tmp(), { tools: ["trailofbits-rules"], yes: true })).toBe(0);
+    expect(io.err()).toContain("AGPL 3.0");
+    const merged = JSON.parse(readFileSync(path.join(rulesHome(), pack.name, pack.commit, "levi-rules.json"), "utf8")) as { rules: Array<{ id: string; paths?: object }> };
+    expect(merged.rules.map((r) => r.id)).toEqual(["trailofbits.generic.curl", "trailofbits.go.nil", "trailofbits.yaml.ansible.key"]);
+    expect(merged.rules.map((r) => !!r.paths)).toEqual([true, false, false]); // not in documentation
+    expect(normalizeRuleId(`home.me.levi.rules.${pack.name}.${pack.commit}.trailofbits.go.nil`)).toBe("trailofbits.go.nil");
   });
 
   it("uses gh when it is logged in", async () => {

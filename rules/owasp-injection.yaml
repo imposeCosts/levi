@@ -1,0 +1,500 @@
+# levi's own rules, written from the OWASP Cheat Sheets that each one names. What they cover, and what
+# not: docs/rule-coverage.md. Examples, vulnerable and safe: test/fixtures/rules/.
+# &name marks a list that later rules use again as *name.
+rules:
+  - id: levi.js.nosql-query-object
+    mode: taint
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      A value from the request goes into a MongoDB filter as it is. If it is an object such as {"$ne":
+      null}, it changes the query. Turn it into a string, check it against a schema, or wrap it in $eq.
+      See https://cheatsheetseries.owasp.org/cheatsheets/NoSQL_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-943: Improper Neutralization of Special Elements in Data Query Logic"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/NoSQL_Security_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.json()
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(_?req|request|ctx|(ctx|context)\.request|(c|ctx|context)\.req)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $C.$M($Q, ...)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(find|findOne|findOneAndUpdate|findOneAndDelete|findOneAndReplace|updateOne|updateMany|replaceOne|deleteOne|deleteMany|countDocuments)$
+          - pattern-not: $C.$M((...) => ..., ...)
+          - pattern-not: "$C.$M(function (...) { ... }, ...)"
+          # Sequelize, TypeORM and Prisma: SQL.
+          - pattern-not: "$C.$M({ where: $W }, ...)"
+          - focus-metavariable: $Q
+    pattern-sanitizers:
+      - pattern: String(...)
+      - pattern: $X.toString()
+      - pattern: "`...`"
+      - pattern: "{ $eq: ... }"
+      - pattern: $SCHEMA.parse(...)
+      - pattern: $SCHEMA.parseAsync(...)
+      - pattern: $SCHEMA.safeParse(...)
+      - pattern: $SCHEMA.validate(...)
+      - pattern: new ObjectId(...)
+      - pattern: new $M.ObjectId(...)
+      - pattern: new $M.Types.ObjectId(...)
+      - pattern: $S.sanitize(...)
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+
+  - id: levi.js.nosql-where-code
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      MongoDB runs $where as JavaScript, and this one contains data from the request. Use query operators
+      such as $eq or $expr instead. See
+      https://cheatsheetseries.owasp.org/cheatsheets/NoSQL_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-943: Improper Neutralization of Special Elements in Data Query Logic"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/NoSQL_Security_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources: &js-request
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+              - pattern: $REQ.headers
+              - pattern: $REQ.cookies
+              - pattern: $REQ.param
+              - pattern: $REQ.nextUrl.searchParams
+              - pattern: $REQ.json()
+              - pattern: $REQ.text()
+              - pattern: $REQ.formData()
+              - pattern: new URL($REQ.url, ...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(_?req|request|ctx|(ctx|context)\.request|(c|ctx|context)\.req)$
+      # A handler that takes the request apart: ({ body }, res) => ...
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  ({ query }, $RES, ...) => { ... }
+              - pattern-inside: |
+                  ({ query }: Request, $RES: $T, ...) => { ... }
+          - pattern: query
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  ({ body }, $RES, ...) => { ... }
+              - pattern-inside: |
+                  ({ body }: Request, $RES: $T, ...) => { ... }
+          - pattern: body
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  ({ params }, $RES, ...) => { ... }
+              - pattern-inside: |
+                  ({ params }: Request, $RES: $T, ...) => { ... }
+          - pattern: params
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "{ $where: $X }"
+              - pattern: $Q.$where($X)
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+
+  - id: levi.js.ldap-injection
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Data from the request becomes part of an LDAP filter or name, so it can change which entries match.
+      Build the filter from objects such as EqualityFilter, or escape the value for a filter or a DN. See
+      https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-90: Improper Neutralization of Special Elements used in an LDAP Query"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources: *js-request
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: "$C.search($X, { filter: $F }, ...)"
+              - pattern: "$C.search($B, { filter: $X }, ...)"
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: new EqualityFilter(...)
+      - pattern: new $L.EqualityFilter(...)
+      - pattern: ldapEscape.$F`...`
+      - patterns:
+          - pattern-either:
+              - pattern: $ESC(...)
+              - pattern: $O.$ESC(...)
+          - metavariable-regex:
+              metavariable: $ESC
+              regex: (?i)^(ldap)?_?(escape|sanitize)_?(ldap)?_?(filter|dn|rdn|value|ldap)?(chars|value)?$
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+
+  - id: levi.js.xpath-injection
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Data from the request becomes part of an XPath expression, so it can select other nodes. Keep the
+      expression fixed and pass the value as a variable, for example with xpath.parse(...).select({
+      variables }). See
+      https://cheatsheetseries.owasp.org/cheatsheets/XPath_Injection_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-643: Improper Neutralization of Data within XPath Expressions"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/XPath_Injection_Prevention_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources: *js-request
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: xpath.select($X, ...)
+              - pattern: xpath.select1($X, ...)
+              - pattern: xpath.evaluate($X, ...)
+              - pattern: xpath.parse($X)
+              - pattern: xpath.useNamespaces(...)($X, ...)
+              - pattern: document.evaluate($X, ...)
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+
+  - id: levi.js.template-injection
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Data from the request is compiled as a template, which can run code on the server. Keep the template
+      fixed and pass the data as a variable. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Template_Injection_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-1336: Improper Neutralization of Special Elements Used in a Template Engine"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Template_Injection_Prevention_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources: *js-request
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: ejs.render($X, ...)
+              - pattern: ejs.compile($X, ...)
+              - pattern: pug.render($X, ...)
+              - pattern: pug.compile($X, ...)
+              - pattern: handlebars.compile($X, ...)
+              - pattern: Handlebars.compile($X, ...)
+              - pattern: nunjucks.renderString($X, ...)
+              - pattern: nunjucks.compile($X, ...)
+              - pattern: _.template($X, ...)
+              - pattern: lodash.template($X, ...)
+              - pattern: doT.template($X, ...)
+              - pattern: eta.renderString($X, ...)
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+
+  - id: levi.python.nosql-query-object
+    mode: taint
+    languages: [python]
+    severity: WARNING
+    message: >-
+      A value from the request's JSON goes into a MongoDB filter as it is. If it is an object such as
+      {"$ne": null}, it changes the query. Turn it into a string, check it against a schema, or wrap it in
+      $eq. See https://cheatsheetseries.owasp.org/cheatsheets/NoSQL_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-943: Improper Neutralization of Special Elements in Data Query Logic"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/NoSQL_Security_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.json
+              - pattern: $REQ.get_json(...)
+              - pattern: $REQ.data
+              - pattern: $REQ.json()
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(self\.)?(flask\.)?(request|req)$
+      - pattern: json.loads(...)
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $C.$M($Q, ...)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(find_one|find_one_and_update|find_one_and_delete|find_one_and_replace|update_one|update_many|replace_one|delete_one|delete_many|count_documents)$
+          - focus-metavariable: $Q
+      - patterns:
+          - pattern-either:
+              - pattern: "$C.find({..., $K: $Q, ...}, ...)"
+          - focus-metavariable: $Q
+    pattern-sanitizers:
+      - pattern: str(...)
+      - pattern: int(...)
+      - pattern: float(...)
+      - pattern: bson.ObjectId(...)
+      - pattern: bson.objectid.ObjectId(...)
+      - pattern: '{"$eq": ...}'
+      - pattern: $MODEL.model_validate(...)
+      - pattern: $MODEL.model_validate_json(...)
+      - pattern: $SCHEMA.load(...)
+
+  - id: levi.python.nosql-where-code
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: >-
+      MongoDB runs $where as JavaScript, and this one contains data from the request. Use query operators
+      such as $eq or $expr instead. See
+      https://cheatsheetseries.owasp.org/cheatsheets/NoSQL_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-943: Improper Neutralization of Special Elements in Data Query Logic"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/NoSQL_Security_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources: &python-request
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.args
+              - pattern: $REQ.form
+              - pattern: $REQ.values
+              - pattern: $REQ.json
+              - pattern: $REQ.get_json(...)
+              - pattern: $REQ.data
+              - pattern: $REQ.cookies
+              - pattern: $REQ.headers
+              - pattern: $REQ.view_args
+              - pattern: $REQ.GET
+              - pattern: $REQ.POST
+              - pattern: $REQ.COOKIES
+              - pattern: $REQ.body
+              - pattern: $REQ.META
+              - pattern: $REQ.query_params
+              - pattern: $REQ.path_params
+              - pattern: $REQ.form()
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(self\.)?(flask\.)?(request|req)$
+      # Text parameters of a FastAPI route.
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  def $F(..., $P: $T, ...):
+                      ...
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  async def $F(..., $P: $T, ...):
+                      ...
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  def $F(..., $P: $T = $D, ...):
+                      ...
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  async def $F(..., $P: $T = $D, ...):
+                      ...
+          - metavariable-regex:
+              metavariable: $VERB
+              regex: ^(get|post|put|patch|delete|api_route|route)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^((typing\.)?(Optional|Annotated|Union)\[)*str\b
+          - focus-metavariable: $P
+      # Untyped parameters of a Flask route.
+      - patterns:
+          - pattern-inside: |
+              @$APP.route($ROUTE, ...)
+              def $F(..., $P, ...):
+                  ...
+          - metavariable-regex:
+              metavariable: $ROUTE
+              regex: '.*<.*'
+          - focus-metavariable: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '{..., "$where": $X, ...}'
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: int(...)
+      - pattern: float(...)
+
+  - id: levi.python.ldap-injection
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Data from the request becomes part of an LDAP filter or name, so it can change which entries match.
+      Escape it with escape_filter_chars() in a filter and escape_dn_chars() or escape_rdn() in a name.
+      See https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-90: Improper Neutralization of Special Elements used in an LDAP Query"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/LDAP_Injection_Prevention_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources: *python-request
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $C.$M($X, ...)
+              - pattern: $C.$M($B, $S, $X, ...)
+              - pattern: $C.$M(..., filterstr=$X, ...)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^search(_s|_st|_ext|_ext_s)$
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: $C.search(..., search_filter=$X, ...)
+              - pattern: $C.search(..., search_base=$X, ...)
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: $C.search($X, $F, ...)
+              - pattern: $C.search($B, $X, ...)
+          - metavariable-regex:
+              metavariable: $C
+              regex: (?i)^(self\.)?_?(.*ldap.*|conn|connection|c|l)$
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: ldap.filter.escape_filter_chars(...)
+      - pattern: ldap.filter.filter_format(...)
+      - pattern: ldap.dn.escape_dn_chars(...)
+      - pattern: ldap3.utils.conv.escape_filter_chars(...)
+      - pattern: ldap3.utils.dn.escape_rdn(...)
+      - pattern: int(...)
+
+  - id: levi.python.xpath-injection
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Data from the request becomes part of an XPath expression, so it can select other nodes. Keep the
+      expression fixed and pass the value as a variable: tree.xpath("//user[@name=$name]", name=value).
+      See https://cheatsheetseries.owasp.org/cheatsheets/XPath_Injection_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-643: Improper Neutralization of Data within XPath Expressions"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/XPath_Injection_Prevention_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources: *python-request
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $T.xpath($X, ...)
+              - pattern: lxml.etree.XPath($X, ...)
+              - pattern: lxml.etree.ETXPath($X, ...)
+              - pattern: elementpath.select($R, $X, ...)
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: int(...)
+      - pattern: float(...)
+
+  - id: levi.python.template-injection
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Data from the request is compiled as a template, which can run code on the server. Keep the template
+      fixed and pass the data as a variable. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Template_Injection_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-1336: Improper Neutralization of Special Elements Used in a Template Engine"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Template_Injection_Prevention_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources: *python-request
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: jinja2.Template($X, ...)
+              - pattern: flask.render_template_string($X, ...)
+              - pattern: mako.template.Template($X, ...)
+              - pattern: django.template.Template($X, ...)
+              - pattern: tornado.template.Template($X, ...)
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: $ENV.from_string($X, ...)
+          - metavariable-regex:
+              metavariable: $ENV
+              regex: (?i).*(env|jinja|engine|template).*
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: int(...)
+      - pattern: float(...)

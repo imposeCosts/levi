@@ -157,13 +157,14 @@ program
 program
   .command("setup")
   .description("install the scanners (opengrep, gitleaks, osv-scanner, trivy, zizmor) and, on Linux, the code index (codegraph) from GitHub releases: cooldown-aged, checksum-verified")
-  .argument("[tools...]", "only these tools; joern (1.8 GB, needs Java 21) is installed only when named, and then switched on")
+  .argument("[tools...]", "only these tools or rule packs (opengrep-rules, semgrep-rules, trailofbits-rules); joern (1.8 GB, needs Java 21) is installed only when named, and then switched on")
   .option("--dry-run", "show what would be installed")
   .option("-y, --yes", "install without asking")
   .option("--force", "reinstall tools that are already on PATH")
   .option("--min-age <days>", "release cooldown in days (default: dep-policy cooldownDays, else 7)", (v) => Number(v))
   .option("--require-signatures", "fail unless a cosign signature can be verified")
   .option("--trailofbits-skills", "instead of scanners, install Trail of Bits' security skills for levi's agents (optional)")
+  .option("--semgrep-rules", "instead of scanners, download Semgrep's own rules, for your internal use only (optional)")
   .action((tools: string[], o) => main(async () => (await import("./commands/setup.js")).setup(root(), { ...o, ...unasked(), tools })));
 
 program

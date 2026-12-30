@@ -1,0 +1,576 @@
+# levi's own rules, written from the OWASP Cheat Sheets that each one names. What they cover, and what
+# not: docs/rule-coverage.md. Examples, vulnerable and safe: test/fixtures/rules/.
+# &name marks a list that later rules use again as *name.
+rules:
+  - id: levi.python.django-debug-default
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Django runs in debug mode unless something switches it off, and then shows visitors its settings and
+      code when an error occurs. Make False the default. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Django_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-489: Active Debug Code"]
+      owasp: ["A02:2025 - Security Misconfiguration"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Django_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: DEBUG = True
+              # The project's main settings, not a file for development that changes a few of them.
+              - pattern-either:
+                  - pattern-inside: |
+                      INSTALLED_APPS = $APPS
+                      ...
+                  - pattern-inside: |
+                      ...
+                      INSTALLED_APPS = $APPS
+                  - pattern-inside: |
+                      MIDDLEWARE = $APPS
+                      ...
+                  - pattern-inside: |
+                      ...
+                      MIDDLEWARE = $APPS
+              - pattern-not-inside: |
+                  if $COND:
+                      ...
+          - pattern: DEBUG = $FROMENV("=~/DEBUG$/", True)
+          - pattern: DEBUG = $FROMENV("=~/DEBUG$/", "=~/^(True|true|1|yes|on)$/")
+          - pattern: 'DEBUG = os.environ.get($N, "=~/^(True|true|1|yes|on)$/") == $V'
+          - pattern: 'DEBUG = os.getenv($N, "=~/^(True|true|1|yes|on)$/") == $V'
+          - pattern: 'DEBUG = os.environ.get($N, True)'
+          - pattern: 'DEBUG = os.getenv($N, True)'
+          - pattern: 'DEBUG = bool(os.environ.get($N, "=~/.+/"))'
+          - pattern: 'DEBUG = bool(os.getenv($N, "=~/.+/"))'
+          - pattern: 'DEBUG = $ENV.bool($N, default=True)'
+          - pattern: 'DEBUG = $ENV.bool($N, True)'
+          - pattern: 'DEBUG = $ENV($N, default=True)'
+          - pattern: 'DEBUG = config($N, default=True, ...)'
+          - pattern: 'DEBUG = os.environ.get($N, "=~/^(True|true|1|yes|on)$/").lower() == $V'
+          - pattern: 'DEBUG = os.environ.get($N, "=~/^(True|true|1|yes|on)$/") in $V'
+          - pattern: 'DEBUG = os.getenv($N, "=~/^(True|true|1|yes|on)$/") in $V'
+          - pattern: 'DEBUG = os.getenv($N, "=~/^(True|true|1|yes|on)$/").lower() == $V'
+          - pattern: 'DEBUG = os.environ.get($N, "=~/^(True|true|1|yes|on)$/").lower() in $V'
+          - pattern: 'DEBUG = os.getenv($N, "=~/^(True|true|1|yes|on)$/").lower() in $V'
+    paths:
+      exclude: &python-tests ["test_*.py", "*_test.py", "conftest.py", "**/tests/**"]
+
+  - id: levi.python.django-weak-setting
+    languages: [python]
+    severity: WARNING
+    message: >-
+      This setting switches off a protection that Django has. Remove it, or set it for development only.
+      See https://cheatsheetseries.owasp.org/cheatsheets/Django_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-1188: Initialization of a Resource with an Insecure Default"]
+      owasp: ["A02:2025 - Security Misconfiguration"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Django_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: 'SESSION_COOKIE_SECURE = False'
+          - pattern: 'CSRF_COOKIE_SECURE = False'
+          - pattern: 'SESSION_COOKIE_HTTPONLY = False'
+          - pattern: 'SECURE_CONTENT_TYPE_NOSNIFF = False'
+          - pattern: 'DEBUG_PROPAGATE_EXCEPTIONS = True'
+          - pattern: 'ALLOWED_HOSTS = [..., "*", ...]'
+          - pattern: 'X_FRAME_OPTIONS = "=~/^ALLOW/"'
+          - pattern: 'SESSION_SERIALIZER = "=~/PickleSerializer$/"'
+          - pattern: 'PASSWORD_HASHERS = ["=~/[.](MD5|SHA1|UnsaltedMD5|UnsaltedSHA1)PasswordHasher$/", ...]'
+      # The project's main settings, not a file for development that changes a few of them.
+      - pattern-either:
+          - pattern-inside: |
+              INSTALLED_APPS = $APPS
+              ...
+          - pattern-inside: |
+              ...
+              INSTALLED_APPS = $APPS
+          - pattern-inside: |
+              MIDDLEWARE = $APPS
+              ...
+          - pattern-inside: |
+              ...
+              MIDDLEWARE = $APPS
+      - pattern-not-inside: |
+          if $COND:
+              ...
+    paths:
+      exclude: *python-tests
+
+  - id: levi.python.django-secret-key
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Django signs logins and password resets with this key, and anyone who reads the code has it. Read it
+      from the environment, without a default, and make a new one. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Django_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-798: Use of Hard-coded Credentials"]
+      owasp: ["A04:2025 - Cryptographic Failures"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Django_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern: SECRET_KEY = "$KEY"
+              # The project's main settings, not a file for development that changes a few of them.
+              - pattern-either:
+                  - pattern-inside: |
+                      INSTALLED_APPS = $APPS
+                      ...
+                  - pattern-inside: |
+                      ...
+                      INSTALLED_APPS = $APPS
+                  - pattern-inside: |
+                      MIDDLEWARE = $APPS
+                      ...
+                  - pattern-inside: |
+                      ...
+                      MIDDLEWARE = $APPS
+              - pattern-not-inside: |
+                  if $COND:
+                      ...
+          - pattern: SECRET_KEY = "=~/^django-insecure-/"
+          - pattern: SECRET_KEY = $ENV($N, default="$KEY")
+          - pattern: SECRET_KEY = $ENV.str($N, default="$KEY")
+      - pattern-not: 'SECRET_KEY = ""'
+      - pattern-not: 'SECRET_KEY = $ENV($N, default="")'
+      - pattern-not: 'SECRET_KEY = $ENV.str($N, default="")'
+    paths:
+      exclude: *python-tests
+
+  - id: levi.python.drf-open-by-default
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Every view without permissions of its own is open to everyone, as Django REST framework allows that
+      by default. Set DEFAULT_PERMISSION_CLASSES to IsAuthenticated, and open the few views that need it.
+      See https://cheatsheetseries.owasp.org/cheatsheets/Django_REST_Framework_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-862: Missing Authorization"]
+      owasp: ["A01:2025 - Broken Access Control"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Django_REST_Framework_Cheat_Sheet.html"]
+    pattern-either:
+      - patterns:
+          - pattern: 'REST_FRAMEWORK = {...}'
+          - pattern-not: 'REST_FRAMEWORK = {..., "DEFAULT_PERMISSION_CLASSES": $V, ...}'
+          - pattern-not: 'REST_FRAMEWORK = {..., **$V, ...}'
+      - pattern: 'REST_FRAMEWORK = {..., "DEFAULT_PERMISSION_CLASSES": [..., "=~/AllowAny$/", ...], ...}'
+      - pattern: 'REST_FRAMEWORK = {..., "DEFAULT_PERMISSION_CLASSES": (..., "=~/AllowAny$/", ...), ...}'
+    paths:
+      exclude: *python-tests
+
+  - id: levi.python.drf-open-write
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Anyone can change data here without logging in. If that is not meant, use IsAuthenticated or a
+      permission of your own. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Django_REST_Framework_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-862: Missing Authorization"]
+      owasp: ["A01:2025 - Broken Access Control"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Django_REST_Framework_Cheat_Sheet.html"]
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - patterns:
+                  - pattern: |
+                      class $CLASS(...):
+                          ...
+                          permission_classes = $PERM
+                          ...
+                          def $VERB(...):
+                              ...
+                  - metavariable-regex:
+                      metavariable: $VERB
+                      regex: '^(post|put|patch|delete|create|update|partial_update|destroy)$'
+              - patterns:
+                  - pattern: |
+                      class $CLASS(..., $BASE, ...):
+                          ...
+                          permission_classes = $PERM
+                          ...
+                  - metavariable-regex:
+                      metavariable: $BASE
+                      regex: '^(.*\.)?(ModelViewSet|(List)?CreateAPIView|(Retrieve)?(Update|Destroy|UpdateDestroy)APIView|(Create|Update|Destroy)ModelMixin)$'
+          - metavariable-regex:
+              metavariable: $PERM
+              regex: '^[\[(]\s*((permissions\.)?AllowAny)?\s*,?\s*[\])]$'
+          - metavariable-regex:
+              metavariable: $CLASS
+              regex: '(?i)^(?!.*(log_?in|log_?out|sign_?(in|up|out)|register|token|webhook|hook|password|health|status|public|auth|contact|verify|confirm|invit|callback|csrf|refresh)).*$'
+          - focus-metavariable: $PERM
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  @api_view($METHODS)
+                  @permission_classes($PERM)
+                  def $CLASS(...):
+                      ...
+          - metavariable-regex:
+              metavariable: $METHODS
+              regex: '(?s).*(POST|PUT|PATCH|DELETE).*'
+          - metavariable-regex:
+              metavariable: $PERM
+              regex: '^[\[(]\s*((permissions\.)?AllowAny)?\s*,?\s*[\])]$'
+          - metavariable-regex:
+              metavariable: $CLASS
+              regex: '(?i)^(?!.*(log_?in|log_?out|sign_?(in|up|out)|register|token|webhook|hook|password|health|status|public|auth|contact|verify|confirm|invit|callback|csrf|refresh)).*$'
+          - focus-metavariable: $PERM
+    paths:
+      exclude: *python-tests
+
+  - id: levi.python.django-all-fields
+    languages: [python]
+    severity: WARNING
+    message: >-
+      All fields of this model can be read or set here, also ones that are added later, such as is_staff
+      or a password hash. Name the fields. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Django_REST_Framework_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes"]
+      owasp: ["A08:2025 - Software or Data Integrity Failures"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Django_REST_Framework_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: |
+              class Meta:
+                  ...
+                  model = $MODEL
+                  ...
+                  fields = "__all__"
+          - pattern: |
+              class Meta:
+                  ...
+                  fields = "__all__"
+                  ...
+                  model = $MODEL
+      - metavariable-regex:
+          metavariable: $MODEL
+          regex: '(?i)^(.*\.)?\w*(user|account|profile|customer|member|patient|employee|payment|credential)\w*$'
+    paths:
+      exclude: *python-tests
+
+  - id: levi.python.drf-object-without-check
+    languages: [python]
+    severity: WARNING
+    message: >-
+      This get_object() replaces the one that checks permissions for the object, so a visitor can ask for
+      the id of someone else's. Call self.check_object_permissions(self.request, obj), or look only among
+      the user's own objects. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Django_REST_Framework_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-639: Authorization Bypass Through User-Controlled Key"]
+      owasp: ["A01:2025 - Broken Access Control"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Django_REST_Framework_Cheat_Sheet.html"]
+    patterns:
+      - pattern: |
+          def get_object(self, ...):
+              ...
+      - pattern-either:
+          - pattern: |
+              def get_object(self, ...):
+                  ...
+                  $O = get_object_or_404($MODEL, ...)
+                  ...
+          - pattern: |
+              def get_object(self, ...):
+                  ...
+                  return get_object_or_404($MODEL, ...)
+          - pattern: |
+              def get_object(self, ...):
+                  ...
+                  $O = $MODEL.objects.get(...)
+                  ...
+          - pattern: |
+              def get_object(self, ...):
+                  ...
+                  return $MODEL.objects.get(...)
+      - pattern-inside: |
+          class $VIEW(..., $BASE, ...):
+              ...
+      - metavariable-regex:
+          metavariable: $BASE
+          regex: '^(.*\.)?\w*(APIView|ViewSet)$'
+      - metavariable-regex:
+          metavariable: $MODEL
+          regex: '^[A-Z]\w*(\.objects)?$'
+      - pattern-not: |
+          def get_object(self, ...):
+              ...
+              <... self.check_object_permissions(...) ...>
+              ...
+      - pattern-not: |
+          def get_object(self, ...):
+              ...
+              <... self.request.user ...>
+              ...
+      - pattern-not: |
+          def get_object(self, ...):
+              ...
+              <... self.request.user.$F ...>
+              ...
+      - pattern-not: |
+          def get_object(self, ...):
+              ...
+              <... super().get_object(...) ...>
+              ...
+    paths:
+      exclude: *python-tests
+
+  - id: levi.python.fastapi-token-not-checked
+    languages: [python]
+    severity: ERROR
+    message: >-
+      OAuth2PasswordBearer and HTTPBearer only look whether a token was sent, not whether it is real, so
+      any text lets a visitor in. Depend on a function that checks the token and returns the user. See
+      https://cheatsheetseries.owasp.org/cheatsheets/FastAPI_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-287: Improper Authentication"]
+      owasp: ["A07:2025 - Authentication Failures"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/FastAPI_Security_Cheat_Sheet.html"]
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: '$CALL(..., dependencies=[..., Depends($SCHEME), ...], ...)'
+              - pattern: '$CALL(..., dependencies=[..., Security($SCHEME), ...], ...)'
+          - metavariable-regex:
+              metavariable: $SCHEME
+              regex: '^_?(\w*oauth2\w*|\w*bearer\w*)$'
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  @$APP.$VERB(...)
+                  def $F(..., $T: $TY = Depends($SCHEME), ...):
+                      ...
+              - pattern: |
+                  @$APP.$VERB(...)
+                  async def $F(..., $T: $TY = Depends($SCHEME), ...):
+                      ...
+          - metavariable-regex:
+              metavariable: $SCHEME
+              regex: '^_?(\w*oauth2\w*|\w*bearer\w*)$'
+          - pattern-not: |
+              @$APP.$VERB(...)
+              def $F(..., $T: $TY = Depends($SCHEME), ...):
+                  ...
+                  <... $T ...>
+                  ...
+          - pattern-not: |
+              @$APP.$VERB(...)
+              async def $F(..., $T: $TY = Depends($SCHEME), ...):
+                  ...
+                  <... $T ...>
+                  ...
+          - pattern-not: |
+              @$APP.$VERB(...)
+              def $F(..., $T: $TY = Depends($SCHEME), ...):
+                  <... $T ...>
+          - pattern-not: |
+              @$APP.$VERB(...)
+              async def $F(..., $T: $TY = Depends($SCHEME), ...):
+                  <... $T ...>
+          - focus-metavariable: $T
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  @$APP.$VERB(...)
+                  def $F(..., $T = Depends($SCHEME), ...):
+                      ...
+              - pattern: |
+                  @$APP.$VERB(...)
+                  async def $F(..., $T = Depends($SCHEME), ...):
+                      ...
+          - metavariable-regex:
+              metavariable: $SCHEME
+              regex: '^_?(\w*oauth2\w*|\w*bearer\w*)$'
+          - pattern-not: |
+              @$APP.$VERB(...)
+              def $F(..., $T = Depends($SCHEME), ...):
+                  ...
+                  <... $T ...>
+                  ...
+          - pattern-not: |
+              @$APP.$VERB(...)
+              async def $F(..., $T = Depends($SCHEME), ...):
+                  ...
+                  <... $T ...>
+                  ...
+          - pattern-not: |
+              @$APP.$VERB(...)
+              def $F(..., $T = Depends($SCHEME), ...):
+                  <... $T ...>
+          - pattern-not: |
+              @$APP.$VERB(...)
+              async def $F(..., $T = Depends($SCHEME), ...):
+                  <... $T ...>
+          - focus-metavariable: $T
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  @$APP.$VERB(...)
+                  def $F(..., $T: Annotated[$TY, Depends($SCHEME)], ...):
+                      ...
+              - pattern: |
+                  @$APP.$VERB(...)
+                  async def $F(..., $T: Annotated[$TY, Depends($SCHEME)], ...):
+                      ...
+          - metavariable-regex:
+              metavariable: $SCHEME
+              regex: '^_?(\w*oauth2\w*|\w*bearer\w*)$'
+          - pattern-not: |
+              @$APP.$VERB(...)
+              def $F(..., $T: Annotated[$TY, Depends($SCHEME)], ...):
+                  ...
+                  <... $T ...>
+                  ...
+          - pattern-not: |
+              @$APP.$VERB(...)
+              async def $F(..., $T: Annotated[$TY, Depends($SCHEME)], ...):
+                  ...
+                  <... $T ...>
+                  ...
+          - pattern-not: |
+              @$APP.$VERB(...)
+              def $F(..., $T: Annotated[$TY, Depends($SCHEME)], ...):
+                  <... $T ...>
+          - pattern-not: |
+              @$APP.$VERB(...)
+              async def $F(..., $T: Annotated[$TY, Depends($SCHEME)], ...):
+                  <... $T ...>
+          - focus-metavariable: $T
+    paths:
+      exclude: *python-tests
+
+  - id: levi.python.fastapi-returns-record
+    languages: [python]
+    severity: WARNING
+    message: >-
+      The whole database record is sent, with fields such as the password hash. Give the route a
+      response_model that names the fields that may leave. See
+      https://cheatsheetseries.owasp.org/cheatsheets/FastAPI_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-200: Exposure of Sensitive Information to an Unauthorized Actor"]
+      owasp: ["A01:2025 - Broken Access Control"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/FastAPI_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  def $F(...):
+                      ...
+              - pattern-not-inside: |
+                  @$APP.$VERB(..., response_model=$RM, ...)
+                  def $F(...):
+                      ...
+              - pattern-not-inside: |
+                  @$APP.$VERB(...)
+                  def $F(...) -> $RT:
+                      ...
+          - patterns:
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  async def $F(...):
+                      ...
+              - pattern-not-inside: |
+                  @$APP.$VERB(..., response_model=$RM, ...)
+                  async def $F(...):
+                      ...
+              - pattern-not-inside: |
+                  @$APP.$VERB(...)
+                  async def $F(...) -> $RT:
+                      ...
+      - pattern-either:
+          - patterns:
+              - pattern-inside: |
+                  $U = $DB.query($M).filter(...).first()
+                  ...
+              - pattern: return $U
+          - patterns:
+              - pattern-inside: |
+                  $U = $DB.query($M).get(...)
+                  ...
+              - pattern: return $U
+          - patterns:
+              - pattern-inside: |
+                  $U = $DB.get($M, ...)
+                  ...
+              - pattern: return $U
+          - patterns:
+              - pattern-inside: |
+                  $U = await $DB.get($M, ...)
+                  ...
+              - pattern: return $U
+          - patterns:
+              - pattern-inside: |
+                  $U = $DB.query($M).all()
+                  ...
+              - pattern: return $U
+          - patterns:
+              - pattern-inside: |
+                  $U = $DB.exec(select($M)).all()
+                  ...
+              - pattern: return $U
+          - pattern: return $DB.query($M).filter(...).first()
+          - pattern: return $DB.query($M).get(...)
+          - pattern: return $DB.get($M, ...)
+          - pattern: return await $DB.get($M, ...)
+          - pattern: return $DB.query($M).all()
+          - pattern: return $DB.exec(select($M)).all()
+      - metavariable-regex:
+          metavariable: $VERB
+          regex: '^(get|post|put|patch|api_route)$'
+      - metavariable-regex:
+          metavariable: $M
+          regex: '(?i)^(.*\.)?\w*(user|account|profile|customer|member|patient|employee|payment|credential)\w*$'
+    paths:
+      exclude: *python-tests
+
+  - id: levi.python.debug-server
+    languages: [python]
+    severity: WARNING
+    message: >-
+      The debug mode shows visitors code and values when an error occurs; Flask's can also run code that
+      they type. Leave it off, and switch it on in development only. See
+      https://cheatsheetseries.owasp.org/cheatsheets/FastAPI_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-489: Active Debug Code"]
+      owasp: ["A02:2025 - Security Misconfiguration"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/FastAPI_Security_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: fastapi.FastAPI(..., debug=True, ...)
+      - pattern: starlette.applications.Starlette(..., debug=True, ...)
+      - patterns:
+          - pattern: '$APP.run(..., debug=True, ...)'
+          - pattern-either:
+              - pattern-inside: |
+                  $APP = flask.Flask(...)
+                  ...
+              - pattern-inside: |
+                  import flask
+                  ...
+              - pattern-inside: |
+                  from flask import $ANY
+                  ...
+    paths:
+      exclude: *python-tests
