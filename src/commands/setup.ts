@@ -3,6 +3,7 @@ import { ProjectState } from "../config/state.js";
 import { loadUserConfigRaw, saveUserSettings, userConfigFile } from "../config/user.js";
 import { installSkills, skillsHome, TOB_COMMIT, TOB_COMMIT_DATE, TOB_REPO } from "../skills/trailofbits.js";
 import { currentPlatform, fetchReleases, hashSource, installPick, type Pick, pickRelease, TOOLS, toolsHome, zipBlocked } from "../setup/tools.js";
+import { installPack, packInstalled, RULE_PACKS, type RulePack, rulesHome } from "../scanners/rules.js";
 import { which } from "../util/exec.js";
 import { bold, dim, log } from "../util/log.js";
 import { canAsk } from "../util/ask.js";
@@ -15,6 +16,7 @@ export interface SetupOptions {
   minAge?: number;
   requireSignatures?: boolean;
   trailofbitsSkills?: boolean;
+  semgrepRules?: boolean;
 }
 
 async function setupSkills(opts: SetupOptions): Promise<number> {
@@ -27,6 +29,21 @@ async function setupSkills(opts: SetupOptions): Promise<number> {
   }
   log.ok(`${await installSkills()} skills installed; to remove them, delete ${skillsHome()} (or set LEVI_SKILLS=off)`);
   return 0;
+}
+
+/** The rule packs that were asked for by name. A plain setup has none: their licences limit what you may do. */
+function wantedPacks(opts: SetupOptions): RulePack[] {
+  return RULE_PACKS.filter((p) => {
+    if (!opts.tools?.includes(p.name)) return false;
+    if (!packInstalled(p) || opts.force) return true;
+    log.info(`  ${dim("·")} ${p.name.padEnd(12)} already installed (${p.commit.slice(0, 12)}); --force to replace`);
+    return false;
+  });
+}
+
+function showPack(p: RulePack): void {
+  log.info(`  ${bold("+")} ${p.name.padEnd(12)} ${p.commit.slice(0, 12)} (${p.date})  ${p.repo}  ${dim("[pinned commit]")}`);
+  log.info(`    ${p.licence}. ${p.terms}`);
 }
 
 /** Installing Joern by name means wanting it: switch it on, unless your settings say something about it. */
@@ -47,14 +64,16 @@ function useJoern(dryRun: boolean): void {
  */
 export async function setup(root: string, opts: SetupOptions): Promise<number> {
   if (opts.trailofbitsSkills) return setupSkills(opts);
+  if (opts.semgrepRules) opts = { ...opts, tools: ["semgrep-rules"] };
   const platform = currentPlatform();
   const state = new ProjectState(root);
   const minAge = opts.minAge ?? (state.exists() ? state.depPolicy().cooldownDays : 7);
-  const wanted = opts.tools?.length ? opts.tools : TOOLS.filter((t) => !t.optional && (!t.only || t.only === platform.os)).map((t) => t.name);
+  const packNames = RULE_PACKS.map((p) => p.name);
+  const wanted = opts.tools?.length ? opts.tools.filter((t) => !packNames.includes(t)) : TOOLS.filter((t) => !t.optional && (!t.only || t.only === platform.os)).map((t) => t.name);
   const unknown = wanted.filter((w) => !TOOLS.some((t) => t.name === w));
-  if (unknown.length) throw new Error(`unknown tool(s): ${unknown.join(", ")} (known: ${TOOLS.map((t) => t.name).join(", ")})`);
+  if (unknown.length) throw new Error(`unknown tool(s): ${unknown.join(", ")} (known: ${[...TOOLS.map((t) => t.name), ...packNames].join(", ")})`);
 
-  log.step(`checking ${wanted.join(", ")} for ${platform.os}/${platform.arch} — releases at least ${minAge} days old`);
+  if (wanted.length) log.step(`checking ${wanted.join(", ")} for ${platform.os}/${platform.arch} — releases at least ${minAge} days old`);
   const picks: Pick[] = [];
   let failures = 0;
   for (const tool of TOOLS.filter((t) => wanted.includes(t.name))) {
@@ -92,15 +111,20 @@ export async function setup(root: string, opts: SetupOptions): Promise<number> {
     }
   }
 
-  if (picks.length === 0) {
+  const packs = wantedPacks(opts);
+  packs.forEach(showPack);
+
+  if (picks.length === 0 && packs.length === 0) {
     log.ok(failures ? "nothing installable" : "everything is already installed");
     return failures ? 1 : 0;
   }
-  log.info(dim(`\n  binaries go to ${toolsHome()}/<tool>/<version>/, linked from ~/.local/bin`));
+  if (packs.length) log.info(dim(`\n  rules go to ${rulesHome()}; levi scans use them from then on`));
+  if (picks.length) log.info(dim(`\n  binaries go to ${toolsHome()}/<tool>/<version>/, linked from ~/.local/bin`));
   if (opts.dryRun) return 0;
   if (!opts.yes) {
     if (!canAsk()) throw new Error("not a terminal: pass --yes to install, or --dry-run to only show the plan");
-    if (!(await confirm({ message: `Install ${picks.length} tool(s)?`, default: true }))) return 1;
+    if (!(await confirm({ message: packs.length ? `Install ${[...picks.map((p) => p.tool.name), ...packs.map((p) => p.name)].join(", ")}?` : `Install ${picks.length} tool(s)?`, default: true })))
+      return 1;
   }
 
   for (const p of picks) {
@@ -112,6 +136,15 @@ export async function setup(root: string, opts: SetupOptions): Promise<number> {
       if (r.tool === "joern") useJoern(false);
     } catch (e) {
       log.error((e as Error).message);
+      failures++;
+    }
+  }
+  for (const p of packs) {
+    try {
+      const n = await installPack(p);
+      log.ok(`${p.name} ${p.commit.slice(0, 12)}: ${n} security rules → ${rulesHome()}/${p.name}  (verified: commit id)`);
+    } catch (e) {
+      log.error(`${p.name}: ${(e as Error).message}`);
       failures++;
     }
   }

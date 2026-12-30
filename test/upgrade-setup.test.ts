@@ -2,12 +2,13 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSy
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setup } from "../src/commands/setup.js";
+import { packInstalled, RULE_PACKS, rulesHome } from "../src/scanners/rules.js";
 import { bumpRuntime, guessEcosystem, resolveTarget, upgrade } from "../src/commands/upgrade.js";
 import type { ProjectState } from "../src/config/state.js";
 import { binDir, currentPlatform, fetchReleases, type Release, TOOLS, toolsHome } from "../src/setup/tools.js";
 import { agents } from "./agents.js";
 import { registries, sha, tarGz } from "./registry-world.js";
-import { answers, capture, git, isolate, levi, programs, ran, repo, sarif, setTty, stubFetch, tmp, write } from "./support.js";
+import { answers, asked, capture, git, isolate, levi, programs, ran, repo, sarif, setTty, stubFetch, tmp, write } from "./support.js";
 
 vi.mock("../src/util/exec.js", async (orig) => (await import("./support.js")).fakeExec(await orig()));
 vi.mock("@inquirer/prompts", async () => (await import("./support.js")).fakePrompts());
@@ -355,8 +356,53 @@ describe("levi setup", () => {
     expect(await run({ yes: false })).toBe(1);
     await expect(run({ tools: ["nmap"] })).rejects.toThrow("unknown tool(s): nmap");
     for (const t of TOOLS) programs.set(t.bin, () => "");
-    expect(await setup(levi(repo()).root, {})).toBe(0);
+    const plain = levi(repo()).root;
+    expect(await setup(plain, {})).toBe(0);
     expect(io.err()).toContain("everything is already installed");
+    expect(io.err()).not.toMatch(/(opengrep|semgrep)-rules/); // only when named
+    answers.push(false);
+    expect(await setup(plain, { tools: ["opengrep-rules"] })).toBe(1);
+    expect(asked.at(-1)).toBe("Install opengrep-rules?");
+    expect(io.err()).toContain("Commons Clause");
+    write(path.join(rulesHome(), "opengrep-rules", RULE_PACKS[0]!.commit), { "levi-rules.json": "{}" });
+    expect(await setup(plain, { tools: ["opengrep-rules"] })).toBe(0);
+  });
+
+  it("downloads Semgrep's rules only on request, after showing the licence", async () => {
+    const pack = RULE_PACKS.find((p) => p.name === "semgrep-rules")!;
+    expect(await setup(tmp(), { semgrepRules: true, dryRun: true })).toBe(0);
+    expect(io.err()).toContain("own internal business purposes");
+    await expect(setup(tmp(), { semgrepRules: true })).rejects.toThrow("not a terminal");
+    programs.set("git", () => ({ exitCode: 128, stderr: "no network" }));
+    expect(await setup(tmp(), { semgrepRules: true, yes: true })).toBe(1);
+    expect(io.err()).toContain("semgrep-rules: git init failed: no network");
+    expect(packInstalled(pack)).toBe(false);
+    write(path.join(rulesHome(), "semgrep-rules"), { "older/x": "" });
+    const checkout = (files: Record<string, string>) => programs.set("git", (a, o) => (a.includes("checkout") && write(o.cwd!, files), ""));
+    checkout({ "python/lang/security/x.yaml": "rules: []" });
+    expect(await setup(tmp(), { semgrepRules: true, yes: true })).toBe(1);
+    expect(io.err()).toContain("no security rules in it");
+    expect(packInstalled(pack)).toBe(false);
+    const rule = (id: string) => `rules:\n  - id: ${id}\n    pattern: f(...)\n`;
+    checkout({
+      "python/lang/security/audit/a.yaml": rule("a"),
+      "python/lang/security/a.test.yaml": rule("example"),
+      "python/lang/security/k8s.yaml": "kind: Pod\n",
+      "python/lang/security/broken.yaml": "rules: [\n",
+      "python/lang/correctness/c.yaml": rule("c"),
+      "scripts/security/s.yaml": rule("s"),
+      "go/security/g.yml": rule("g"),
+    });
+    expect(await setup(tmp(), { tools: ["semgrep-rules"], yes: true })).toBe(0);
+    expect(packInstalled(pack)).toBe(true);
+    expect(readdirSync(path.join(rulesHome(), "semgrep-rules"))).toEqual([pack.commit]);
+    const merged = JSON.parse(readFileSync(path.join(rulesHome(), "semgrep-rules", pack.commit, "levi-rules.json"), "utf8")) as { rules: object[] };
+    expect(merged.rules).toEqual([
+      { id: "go.security.g", pattern: "f(...)" },
+      { id: "python.lang.security.audit.a", pattern: "f(...)" },
+    ]);
+    expect(io.err()).toContain("left out python/lang/security/broken.yaml");
+    expect(await setup(tmp(), { semgrepRules: true })).toBe(0); // there already: no question
   });
 
   it("uses gh when it is logged in", async () => {

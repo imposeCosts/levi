@@ -8,6 +8,7 @@ import { detachedWorktree, removeWorktree } from "../git/worktree.js";
 import { scanRepo } from "../scanners/run.js";
 import { mergeScan, openFindings } from "../triage/ledger.js";
 import { run } from "../util/exec.js";
+import { isNamedRules } from "../scanners/rules.js";
 import { bold, log, printRaw } from "../util/log.js";
 import { writeSarif } from "./scan.js";
 
@@ -54,7 +55,7 @@ export async function scanSince(root: string, baseRef: string, opts: { minSeveri
     if (!base.exists()) log.info(`no .levi/ at ${start.slice(0, 10)}: using levi's defaults and your own settings`);
     const cfg = base.config();
     // Rule files of the repository, too, as they were.
-    cfg.scanners.rules = cfg.scanners.rules.map((r) => (!path.isAbsolute(r) && r !== "builtin" && existsSync(path.join(wt.path, r)) ? path.join(wt.path, r) : r));
+    cfg.scanners.rules = cfg.scanners.rules.map((r) => (!path.isAbsolute(r) && !isNamedRules(r) && existsSync(path.join(wt.path, r)) ? path.join(wt.path, r) : r));
     const project = base.exists() ? base.project() : null;
     log.step(`scanning ${start.slice(0, 10)}, where this branch started`);
     const before = await scanRepo(wt.path, cfg, state.workDir);

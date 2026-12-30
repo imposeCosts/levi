@@ -361,7 +361,14 @@ export async function applyPlan(root: string, plan: Plan, planFile: string, opts
       // Merge into a copy of the ledger so "after" is weighed and filtered exactly like "before".
       const outcome = await scanRepo(wt.path, cfg, state.workDir);
       const copy = structuredClone(state.ledger());
-      await mergeScan(copy, outcome.findings, { cfg, project: state.project(), suppressions: state.suppressions(), root: wt.path, completeTools: outcome.completeTools });
+      await mergeScan(copy, outcome.findings, {
+        cfg,
+        project: state.project(),
+        suppressions: state.suppressions(),
+        root: wt.path,
+        completeTools: outcome.completeTools,
+        missingPacks: outcome.missingPacks,
+      });
       // A scanner cannot say that what an agent found is gone; the fix was checked before it was committed.
       after = countBySeverity(openFindings(copy).filter((f) => !(f.tool === HUNT_TOOL && f.fix?.commit && f.fix.branch === wt.branch)));
     } catch (e) {

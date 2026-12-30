@@ -398,10 +398,11 @@ async function fixOne(
     // Gate 2: the finding must be gone and no new finding introduced
     const { findings: after, failed } = await rescanFiles(cwd, cfg, ctx.workDir, [...new Set([f.file!, ...files])]);
     // Fail closed: if the scanner that produced this finding could not run, nothing is verified.
-    // A built-in rule ("levi.*") is verifiable as long as the builtin pack ran.
+    // A rule is verifiable as long as its own pack ran ("levi.*" is the builtin one).
     const producerFailed = failed.find((x) => {
       if (x.tool === "gitleaks" || f.tool === "gitleaks") return x.tool === f.tool;
-      if (f.ruleId.startsWith("levi.") && x.configs && !x.configs.includes("builtin")) return false;
+      const pack = f.rulePack ?? (f.ruleId.startsWith("levi.") ? "builtin" : undefined);
+      if (pack && x.configs && !x.configs.includes(pack)) return false;
       return true;
     });
     if (producerFailed) {

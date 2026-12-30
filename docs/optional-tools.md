@@ -67,9 +67,13 @@ scanners:
 - `github` reports a default branch that needs no approving review or no passing check, outside collaborators who can push, more than five admins, deploy keys that can push, and a workflow token that can write or approve. It only reads, on github.com. Rules are readable for everyone; the rest mostly needs admin rights. What cannot be read is listed, not reported as fine. Reports give numbers, not account names.
 - `releases` compares the versions of your own packages with the tags on `origin`. It reports a version without a tag, and an npm version without provenance when earlier ones had it. It skips packages marked private, packages whose registry page names another repository, and projects that do not tag most releases. A reported version can be harmless, for example when the tagging step failed: check who published it.
 
+## The Opengrep skill
+
+levi ships a copy of [opengrep/skills](https://github.com/opengrep/skills) (MIT) in `skills/`. Its agents can list and read it as guidance on searching code and writing rules; levi runs nothing in it. `LEVI_SKILLS=off` hides it.
+
 ## Trail of Bits skills
 
-`levi setup --trailofbits-skills` downloads [trailofbits/skills](https://github.com/trailofbits/skills/tree/main/plugins) (CC BY-SA 4.0) at a pinned commit into `~/.local/share/levi/skills/`. levi's agents (chat, threat model, verify, fix, review, plan, upgrade) can then list and read them. They are read as guidance only, and levi runs none of their scripts. To stop using them, delete that directory or set `LEVI_SKILLS=off`. This does not install them into Claude Code itself.
+`levi setup --trailofbits-skills` downloads [trailofbits/skills](https://github.com/trailofbits/skills/tree/main/plugins) (CC BY-SA 4.0) at a pinned commit into `~/.local/share/levi/skills/`. levi's agents (chat, threat model, verify, fix, review, plan, upgrade) can then list and read them. They are read as guidance only, and levi runs none of their scripts. To stop using them, delete that directory, or set `LEVI_SKILLS=off`, which also hides the Opengrep skill. This does not install them into Claude Code itself.
 
 ## Security knowledge from Tariff
 

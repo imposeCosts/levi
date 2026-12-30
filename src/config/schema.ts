@@ -155,8 +155,11 @@ export const Config = z.object({
   scanners: z
     .object({
       sast: z.enum(["auto", "opengrep", "semgrep", "off"]).default("auto"),
-      /** Rule packs/paths for opengrep/semgrep; "builtin" is levi's own pack. Pin them so scan and re-scan agree. */
-      rules: z.array(z.string()).default(["builtin", "p/default"]),
+      /**
+       * Rule packs/paths for opengrep/semgrep, the preferred first; "builtin" is levi's own pack.
+       * opengrep-rules and semgrep-rules count once `levi setup` has downloaded them.
+       */
+      rules: z.array(z.string()).default(["builtin", "p/default", "opengrep-rules", "semgrep-rules"]),
       secrets: z.boolean().default(true),
       sca: z.boolean().default(true),
       trivy: z.boolean().default(true),
@@ -564,6 +567,8 @@ export const Finding = z.object({
   fingerprint: z.string(),
   tool: z.string(),
   ruleId: z.string(),
+  /** Which entry of scanners.rules the rule came from (code scanners only). */
+  rulePack: z.string().optional(),
   category: z.string(),
   title: z.string(),
   message: z.string().default(""),

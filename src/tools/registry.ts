@@ -13,7 +13,7 @@ import { type Language, LANGUAGES, searchStructure } from "../index/structure.js
 import { cveMcpEnabled, cveMcpSettings } from "../knowledge/cve-mcp.js";
 import { tariffEnabled } from "../knowledge/tariff.js";
 import { rescanFiles } from "../scanners/run.js";
-import { listSkills, readSkill, skillsInstalled } from "../skills/trailofbits.js";
+import { listSkills, readSkill, skillsInstalled } from "../skills/skills.js";
 import { isTestPath } from "../testgen/paths.js";
 import { runTests } from "../testgen/run.js";
 import { run } from "../util/exec.js";
@@ -57,7 +57,7 @@ export interface ToolDef<S extends z.ZodObject = z.ZodObject> {
   roles: Role[];
   /** Claude Code / Codex have their own tool for this; don't expose it twice over MCP. */
   builtinEquivalent?: boolean;
-  /** Offered only when configured (knowledge/tariff.ts, knowledge/cve-mcp.ts) or installed (skills/trailofbits.ts). */
+  /** Offered only when configured (knowledge/tariff.ts, knowledge/cve-mcp.ts) or there (skills/skills.ts). */
   needs?: "tariff" | "cve-mcp" | "skills" | "codegraph" | "joern";
   /** One of cve-mcp-server's other tools: offered only when knowledge.cveMcp.extraTools names it. */
   extra?: CveMcpExtraTool;
@@ -417,13 +417,13 @@ function CODE_TOOLS(): ToolDef[] {
   ];
 }
 
-// Trail of Bits skills, when installed with `levi setup --trailofbits-skills`.
+// The Opengrep skill levi ships, and Trail of Bits' when installed with `levi setup --trailofbits-skills`.
 function SKILL_TOOLS(): ToolDef[] {
   const roles: Role[] = ["threat-model", "verify", "fix", "review", "plan", "upgrade", "chat"];
   return [
     def({
       name: "list_skills",
-      description: "List the installed Trail of Bits security skills (name and when to use each).",
+      description: "List the installed security skills (name and when to use each).",
       roles,
       needs: "skills",
       schema: z.object({}),

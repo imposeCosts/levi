@@ -1,0 +1,334 @@
+# levi's own rules, written from the OWASP Cheat Sheets that each one names. What they cover, and what
+# not: docs/rule-coverage.md. Examples, vulnerable and safe: test/fixtures/rules/.
+rules:
+  - id: levi.js.cors-any-origin
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Any website can read this server's answers with the visitor's cookies, and so act as the visitor.
+      List the origins that may, or leave cookies out. See
+      https://cheatsheetseries.owasp.org/cheatsheets/CORS_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-942: Permissive Cross-domain Security Policy with Untrusted Domains"]
+      owasp: ["A02:2025 - Security Misconfiguration"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/CORS_Security_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: '{ origin: true, credentials: true }'
+      - pattern: '{ origin: "=~/^[*]$/", credentials: true }'
+      - pattern: '{ origin: ($O, $CB) => $CB(null, true), credentials: true }'
+      - pattern: '{ origin: ($O, $CB) => { $CB(null, true); }, credentials: true }'
+      - pattern: '{ origin: ($O, $CB) => { return $CB(null, true); }, credentials: true }'
+      - pattern: '{ origin: function (...) { $CB(null, true); }, credentials: true }'
+      - pattern: '{ origin: ($O) => $O, credentials: true }'
+      - pattern: '{ origin: ($O, $C) => $O, credentials: true }'
+
+  - id: levi.js.cors-origin-copied
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      The server allows whichever website asks, with the visitor's cookies: it copies the Origin header
+      into its answer. Compare the origin with a list first. See
+      https://cheatsheetseries.owasp.org/cheatsheets/CORS_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-942: Permissive Cross-domain Security Policy with Untrusted Domains"]
+      owasp: ["A02:2025 - Security Misconfiguration"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/CORS_Security_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: '$REQ.headers.origin'
+              - pattern: '$REQ.headers["origin"]'
+              - pattern: '$REQ.headers.get("=~/^origin$/i")'
+              - pattern: '$REQ.get("=~/^origin$/i")'
+              - pattern: '$REQ.header("=~/^origin$/i")'
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(_?req|request|ctx|(ctx|context)\.request|(c|ctx|context)\.req)$
+    pattern-sinks:
+      - patterns:
+          # Only files with this in them: reading all others as code takes long.
+          - pattern-regex: '(?is)\A.*access-control-allow-origin.*\Z'
+          - pattern-either:
+              - pattern: '$RES.$SET("=~/^access-control-allow-origin$/i", $X)'
+          - pattern-either:
+              - pattern-inside: '(...) => { ... $RES.$S2("=~/^access-control-allow-credentials$/i", $T); ... }'
+              - pattern-inside: 'function (...) { ... $RES.$S2("=~/^access-control-allow-credentials$/i", $T); ... }'
+              - pattern-inside: 'function $F(...) { ... $RES.$S2("=~/^access-control-allow-credentials$/i", $T); ... }'
+              - pattern-inside: 'async (...) => { ... $RES.$S2("=~/^access-control-allow-credentials$/i", $T); ... }'
+              - pattern-inside: 'async function $F(...) { ... $RES.$S2("=~/^access-control-allow-credentials$/i", $T); ... }'
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - by-side-effect: true
+        patterns:
+          - pattern: '$LIST.includes($X)'
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: '$LIST.has($X)'
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: '$LIST.indexOf($X)'
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: '$RE.test($X)'
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: '$LIST.some(($Y) => <... $X ...>)'
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: $CHECK($X, ...)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^(is|check|validate|verify|allow).*(origin|allowed|trusted).*$
+          - focus-metavariable: $X
+
+  - id: levi.python.cors-any-origin
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Any website can read this server's answers with the visitor's cookies, and so act as the visitor.
+      List the origins that may, or leave cookies out. See
+      https://cheatsheetseries.owasp.org/cheatsheets/CORS_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-942: Permissive Cross-domain Security Policy with Untrusted Domains"]
+      owasp: ["A02:2025 - Security Misconfiguration"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/CORS_Security_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: '$F(..., allow_origins=[..., "*", ...], ..., allow_credentials=True, ...)'
+      - pattern: '$F(..., allow_origin_regex="=~/^[\^]?(https[?]?:[/][/])?[.][*+][$]?$/", ..., allow_credentials=True, ...)'
+      - pattern: 'flask_cors.CORS(..., origins="*", ..., supports_credentials=True, ...)'
+      - pattern: 'flask_cors.CORS(..., origins=[..., "*", ...], ..., supports_credentials=True, ...)'
+      - pattern: 'flask_cors.cross_origin(..., origins="*", ..., supports_credentials=True, ...)'
+      - patterns:
+          - pattern: flask_cors.CORS(..., supports_credentials=True, ...)
+          - pattern-not: flask_cors.CORS(..., origins=$O, ...)
+          - pattern-not: flask_cors.CORS(..., resources=$R, ...)
+          - pattern-not: flask_cors.CORS(..., **$K)
+      - patterns:
+          - pattern-either:
+              - pattern: CORS_ALLOW_ALL_ORIGINS = True
+              - pattern: CORS_ORIGIN_ALLOW_ALL = True
+          - pattern-either:
+              - pattern-inside: |
+                  CORS_ALLOW_CREDENTIALS = True
+                  ...
+              - pattern-inside: |
+                  ...
+                  CORS_ALLOW_CREDENTIALS = True
+
+  - id: levi.js.login-cookie-flags
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      This cookie looks like it keeps someone logged in, but scripts in the page can read it, or it is
+      also sent without HTTPS. Set it on the server, with httpOnly: true and secure: true. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-1004: Sensitive Cookie Without 'HttpOnly' Flag"]
+      owasp: ["A02:2025 - Security Misconfiguration"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html"]
+    patterns:
+      # Only files with this in them: reading all others as code takes long.
+      - pattern-regex: '(?is)\A.*cookie.*\Z'
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: '$RES.cookie($NAME, $V)'
+                  - pattern: '$RES.cookie($NAME, $V, { ... })'
+              - pattern-not: '$RES.cookie($NAME, "", ...)'
+              - pattern-not: '$RES.cookie($NAME, $V, { httpOnly: $H, secure: $S })'
+              - pattern-not: '$RES.cookie($NAME, $V, { ...$O })'
+          - patterns:
+              - pattern-either:
+                  - pattern: '$RES.cookie($NAME, $V, { httpOnly: false })'
+                  - pattern: '$RES.cookie($NAME, $V, { secure: false })'
+              - pattern-not: '$RES.cookie($NAME, "", ...)'
+          - patterns:
+              - pattern-either:
+                  - pattern: '$RES.setCookie($NAME, $V)'
+                  - pattern: '$RES.setCookie($NAME, $V, { ... })'
+              - pattern-not: '$RES.setCookie($NAME, "", ...)'
+              - pattern-not: '$RES.setCookie($NAME, $V, { httpOnly: $H, secure: $S })'
+              - pattern-not: '$RES.setCookie($NAME, $V, { ...$O })'
+          - patterns:
+              - pattern-either:
+                  - pattern: '$RES.setCookie($NAME, $V, { httpOnly: false })'
+                  - pattern: '$RES.setCookie($NAME, $V, { secure: false })'
+              - pattern-not: '$RES.setCookie($NAME, "", ...)'
+          - patterns:
+              - pattern-either:
+                  - pattern: 'setCookie($CTX, $NAME, $V)'
+                  - pattern: 'setCookie($CTX, $NAME, $V, { ... })'
+              - pattern-not: 'setCookie($CTX, $NAME, "", ...)'
+              - pattern-not: 'setCookie($CTX, $NAME, $V, { httpOnly: $H, secure: $S })'
+              - pattern-not: 'setCookie($CTX, $NAME, $V, { ...$O })'
+          - patterns:
+              - pattern-either:
+                  - pattern: 'setCookie($CTX, $NAME, $V, { httpOnly: false })'
+                  - pattern: 'setCookie($CTX, $NAME, $V, { secure: false })'
+              - pattern-not: 'setCookie($CTX, $NAME, "", ...)'
+          - patterns:
+              - pattern-either:
+                  - pattern: '$C.set($NAME, $V)'
+                  - pattern: '$C.set($NAME, $V, { ... })'
+              - metavariable-regex:
+                  metavariable: $C
+                  regex: '(?i)^(.*\.)?[^.(]*cookie[^.]*$'
+              # Koa sets httpOnly by itself, and secure when the connection is.
+              - pattern-not: '$C.set($NAME, "", ...)'
+              - metavariable-regex:
+                  metavariable: $C
+                  regex: ^(?!(ctx|context)\.cookies$).*$
+              - pattern-not: '$C.set($NAME, $V, { httpOnly: $H, secure: $S })'
+              - pattern-not: '$C.set($NAME, $V, { ...$O })'
+          - patterns:
+              - pattern-either:
+                  - pattern: '$C.set($NAME, $V, { httpOnly: false })'
+                  - pattern: '$C.set($NAME, $V, { secure: false })'
+              - metavariable-regex:
+                  metavariable: $C
+                  regex: '(?i)^(.*\.)?[^.(]*cookie[^.]*$'
+              - pattern-not: '$C.set($NAME, "", ...)'
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: '(?i)^(?!.*(csrf|xsrf|device|push))[^(]*(session|token|jwt|auth|\bsid\b)[^(]*$'
+
+  - id: levi.python.login-cookie-flags
+    languages: [python]
+    severity: WARNING
+    message: >-
+      This cookie looks like it keeps someone logged in, but scripts in the page can read it, or it is
+      also sent without HTTPS. Set httponly=True and secure=True. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-1004: Sensitive Cookie Without 'HttpOnly' Flag"]
+      owasp: ["A02:2025 - Security Misconfiguration"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: '$RES.set_cookie($NAME, ...)'
+          - pattern: '$RES.set_cookie(..., key=$NAME, ...)'
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: '(?i)^(?!.*(csrf|xsrf|device|push))[^(]*(session|token|jwt|auth|\bsid\b)[^(]*$'
+      - pattern-not: '$RES.set_cookie($NAME, "", ...)'
+      - pattern-not: $RES.set_cookie(..., **$K)
+      - pattern-either:
+          - patterns:
+              - pattern: $RES.set_cookie(...)
+              - pattern-not: $RES.set_cookie(..., httponly=$H, ..., secure=$S, ...)
+          - pattern: $RES.set_cookie(..., httponly=False, ...)
+          - pattern: $RES.set_cookie(..., secure=False, ...)
+
+  - id: levi.js.tls-check-off
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      The certificate of the other side is not checked, so anyone on the network can pretend to be it, and
+      read or change what is sent. Leave the check on; for a certificate of your own, give its CA. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      owasp: ["A04:2025 - Cryptographic Failures"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: '{ rejectUnauthorized: false }'
+      - pattern: '{ strictSSL: false }'
+      - pattern: 'process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0"'
+      - pattern: 'process.env["NODE_TLS_REJECT_UNAUTHORIZED"] = "0"'
+      - pattern: 'process.env.NODE_TLS_REJECT_UNAUTHORIZED = 0'
+      - pattern: '{ checkServerIdentity: () => undefined }'
+      - pattern: '{ checkServerIdentity: () => {} }'
+      - pattern: '{ checkServerIdentity: () => null }'
+
+  - id: levi.python.tls-check-off
+    languages: [python]
+    severity: WARNING
+    message: >-
+      The certificate of the other side is not checked, so anyone on the network can pretend to be it, and
+      read or change what is sent. Leave the check on; for a certificate of your own, give its CA. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      owasp: ["A04:2025 - Cryptographic Failures"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: 'requests.$M(..., verify=False, ...)'
+      - pattern: 'httpx.$M(..., verify=False, ...)'
+      - pattern: 'aiohttp.TCPConnector(..., ssl=False, ...)'
+      - pattern: 'aiohttp.TCPConnector(..., verify_ssl=False, ...)'
+      - pattern: 'ssl._create_unverified_context(...)'
+      - pattern: '$CTX.verify_mode = ssl.CERT_NONE'
+      - pattern: 'urllib3.$M(..., cert_reqs="CERT_NONE", ...)'
+      - pattern: 'urllib3.$M(..., cert_reqs=ssl.CERT_NONE, ...)'
+      - patterns:
+          - pattern-either:
+              - pattern: $S.verify = False
+              - pattern: $S.$M(..., verify=False, ...)
+              - pattern: $S.$M(..., ssl=False, ...)
+          - metavariable-regex:
+              metavariable: $S
+              regex: '(?i)^(.*\.)?_?(session|client|http)$'
+
+  - id: levi.js.old-tls-version
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      TLS before version 1.2 has known weaknesses. Leave the version out, or set at least 1.2. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-326: Inadequate Encryption Strength"]
+      owasp: ["A04:2025 - Cryptographic Failures"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: '{ minVersion: "=~/^(SSLv3|TLSv1|TLSv1[.]1)$/" }'
+      - pattern: '{ maxVersion: "=~/^(SSLv3|TLSv1|TLSv1[.]1)$/" }'
+      - pattern: '{ secureProtocol: "=~/^(SSLv2|SSLv3|TLSv1|TLSv1_1)_(client_|server_)?method$/" }'
+      - pattern: 'tls.DEFAULT_MIN_VERSION = "=~/^(TLSv1|TLSv1[.]1)$/"'
+
+  - id: levi.python.old-tls-version
+    languages: [python]
+    severity: WARNING
+    message: >-
+      TLS before version 1.2 has known weaknesses. Leave the version out, or set at least 1.2. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-326: Inadequate Encryption Strength"]
+      owasp: ["A04:2025 - Cryptographic Failures"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: '$C.minimum_version = ssl.TLSVersion.$V'
+          - pattern: '$C.maximum_version = ssl.TLSVersion.$V'
+          - pattern: 'ssl.SSLContext(ssl.$V, ...)'
+          - pattern: 'ssl.wrap_socket(..., ssl_version=ssl.$V, ...)'
+      - metavariable-regex:
+          metavariable: $V
+          regex: '^(PROTOCOL_)?(SSLv2|SSLv3|TLSv1|TLSv1_1)$'

@@ -12,6 +12,7 @@
   "files": [
     "dist",
     "rules",
+    "skills",
     "data",
     "VERSION",
     "CHANGES.md"

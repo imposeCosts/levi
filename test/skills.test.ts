@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { installSkills, listSkills, readSkill, skillsHome, TOB_COMMIT } from "../src/skills/trailofbits.js";
+import { listSkills, readSkill } from "../src/skills/skills.js";
+import { installSkills, skillsHome, TOB_COMMIT } from "../src/skills/trailofbits.js";
 import { toolsFor } from "../src/tools/registry.js";
 
 describe("skills", () => {
@@ -23,12 +24,18 @@ describe("skills", () => {
     process.env.XDG_DATA_HOME = path.join(tmp, "data");
     delete process.env.LEVI_SKILLS;
     try {
+      // The skill levi ships is always there; the switch hides it, too.
+      expect(listSkills().map((s) => s.name)).toEqual(["opengrep:opengrep"]);
+      expect(readSkill("opengrep:opengrep")).toContain("# Opengrep Static Analysis");
+      expect(readSkill("opengrep:opengrep", "LICENSE")).toContain("MIT License");
+      process.env.LEVI_SKILLS = "off";
       expect(toolsFor("chat").map((t) => t.name)).not.toContain("read_skill");
+      delete process.env.LEVI_SKILLS;
       await installSkills(repo, commit);
       // Only the pinned commit's directory counts.
-      expect(listSkills()).toEqual([]);
+      expect(listSkills()).toHaveLength(1);
       execFileSync("mv", [path.join(skillsHome(), commit), path.join(skillsHome(), TOB_COMMIT)]);
-      expect(listSkills().map((s) => [s.name, s.description])).toEqual([["demo:audit", "Audit things"]]);
+      expect(listSkills().map((s) => [s.name, s.description])[0]).toEqual(["demo:audit", "Audit things"]);
       expect(readSkill("demo:audit")).toContain("body");
       expect(() => readSkill("demo:audit", "../../../../../../etc/hostname")).toThrow();
       expect(toolsFor("chat").map((t) => t.name)).toContain("read_skill");

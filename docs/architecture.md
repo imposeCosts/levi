@@ -90,7 +90,9 @@ levi is a deterministic pipeline that calls an LLM only at specific steps. Scann
 | `src/report/plain.ts` | results in plain words, for `levi go` |
 | `src/report/` | Markdown for the threat model and for run / ledger reports |
 | `src/util/` | hardened `run()` (no shell, stripped env, timeouts), path confinement, untrusted-content wrapping, logging, the event log (`events.ts`) and its terminal view (`event-print.ts`) |
-| `rules/` | the built-in opengrep/semgrep rule pack |
+| `src/scanners/rules.ts` | where the rules come from: the built-in pack, copies of registry packs, and packs the user downloaded |
+| `rules/` | the built-in opengrep/semgrep rules; examples for them are in `test/fixtures/rules/` |
+| `skills/` | the Opengrep skill for agents, a copy of opengrep/skills |
 | `evals/` | the eval suite: real CVEs per language, fixed by levi and graded against the upstream fix ([EVALS.md](../EVALS.md)) |
 
 ## Agent roles and tools

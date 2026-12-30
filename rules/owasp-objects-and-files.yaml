@@ -1,0 +1,580 @@
+# levi's own rules, written from the OWASP Cheat Sheets that each one names. What they cover, and what
+# not: docs/rule-coverage.md. Examples, vulnerable and safe: test/fixtures/rules/.
+rules:
+  - id: levi.js.unsafe-deserialization
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      This library runs functions that are in the data, so whoever sends the data can run code on the
+      server. Use JSON.parse(). See
+      https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      owasp: ["A08:2025 - Software or Data Integrity Failures"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"]
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  import $S from "node-serialize";
+                  ...
+              - pattern-inside: |
+                  import * as $S from "node-serialize";
+                  ...
+              - pattern-inside: |
+                  const $S = require("node-serialize");
+                  ...
+              - pattern-inside: |
+                  var $S = require("node-serialize");
+                  ...
+          - pattern: $S.unserialize($X, ...)
+          - pattern-not: $S.unserialize("...", ...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  import $S from "serialize-to-js";
+                  ...
+              - pattern-inside: |
+                  import * as $S from "serialize-to-js";
+                  ...
+              - pattern-inside: |
+                  const $S = require("serialize-to-js");
+                  ...
+              - pattern-inside: |
+                  var $S = require("serialize-to-js");
+                  ...
+          - pattern: $S.deserialize($X, ...)
+          - pattern-not: $S.deserialize("...", ...)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  import $S from "funcster";
+                  ...
+              - pattern-inside: |
+                  import * as $S from "funcster";
+                  ...
+              - pattern-inside: |
+                  const $S = require("funcster");
+                  ...
+              - pattern-inside: |
+                  var $S = require("funcster");
+                  ...
+          - pattern: $S.deepDeserialize($X, ...)
+          - pattern-not: $S.deepDeserialize("...", ...)
+      - pattern: '$Y.load($X, { schema: $Z.DEFAULT_FULL_SCHEMA }, ...)'
+
+  - id: levi.python.unsafe-loader
+    languages: [python]
+    severity: WARNING
+    message: >-
+      Loading data this way can run code that is in it. Use json, yaml.safe_load() or, for arrays,
+      numpy.load() without allow_pickle, unless nobody else can change the data. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      owasp: ["A08:2025 - Software or Data Integrity Failures"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Deserialization_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: 'dill.load(...)'
+      - pattern: 'dill.loads(...)'
+      - pattern: 'cloudpickle.load(...)'
+      - pattern: 'cloudpickle.loads(...)'
+      - pattern: 'jsonpickle.decode(...)'
+      - pattern: 'marshal.loads(...)'
+      - pattern: 'yaml.unsafe_load(...)'
+      - pattern: 'yaml.unsafe_load_all(...)'
+      - pattern: 'yaml.load_all($X, Loader=yaml.Loader)'
+      - pattern: 'yaml.load_all($X, Loader=yaml.UnsafeLoader)'
+      - pattern: 'pickle.Unpickler(...).load()'
+      - pattern: 'numpy.load(..., allow_pickle=True, ...)'
+
+  - id: levi.js.xxe
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      The XML parser loads what the document points to, so a document can read files on the server or call
+      internal addresses. Leave entities and DTDs off. See
+      https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-611: Improper Restriction of XML External Entity Reference"]
+      owasp: ["A02:2025 - Security Misconfiguration"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: '$L.$P($X, { noent: true }, ...)'
+          - pattern: '$L.$P($X, { replaceEntities: true }, ...)'
+      - metavariable-regex:
+          metavariable: $P
+          regex: '(?i)^(parse|fromstring).*$'
+      - pattern-not: '$L.$P("...", ...)'
+
+  - id: levi.python.xxe
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The XML parser loads what the document points to, so a document can read files on the server or call
+      internal addresses. Leave entities and DTDs off. See
+      https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-611: Improper Restriction of XML External Entity Reference"]
+      owasp: ["A02:2025 - Security Misconfiguration"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/XML_External_Entity_Prevention_Cheat_Sheet.html"]
+    pattern-either:
+      - pattern: 'lxml.etree.$P(..., resolve_entities=True, ...)'
+      - pattern: 'lxml.etree.$P(..., no_network=False, ...)'
+      - pattern: 'lxml.etree.$P(..., load_dtd=True, ...)'
+      - pattern: '$P.setFeature(xml.sax.handler.feature_external_ges, True)'
+      - pattern: '$P.setFeature(xml.sax.handler.feature_external_pes, True)'
+
+  - id: levi.js.prototype-pollution
+    mode: taint
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      The request chooses which property is written. With "__proto__" it can change every object in the
+      program. Check the name against a list, or use a Map. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Prototype_Pollution_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-1321: Improperly Controlled Modification of Object Prototype Attributes ('Prototype Pollution')"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Prototype_Pollution_Prevention_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: '$REQ.query'
+              - pattern: '$REQ.body'
+              - pattern: '$REQ.params'
+              - pattern: '$REQ.json()'
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(_?req|request|ctx|(ctx|context)\.request|(c|ctx|context)\.req)$
+    pattern-sinks:
+      - patterns:
+          - pattern: $O[$X][$K] = $V
+          - pattern-not: '$O[$X]["..."] = $V'
+          # Has no prototype.
+          - pattern-not-inside: |
+              const $O = Object.create(null);
+              ...
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: '$L.set($O, $X, $V)'
+          - metavariable-regex:
+              metavariable: $L
+              regex: '^(_|lodash|objectPath|dotProp|dot)$'
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - by-side-effect: true
+        patterns:
+          - pattern: '$LIST.includes($X)'
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: '$LIST.has($X)'
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: 'Object.hasOwn($O, $X)'
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: '$O.hasOwnProperty($X)'
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: '$X === "__proto__"'
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: '$X == "__proto__"'
+          - focus-metavariable: $X
+
+  - id: levi.js.mass-assignment
+    mode: taint
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      The whole request body is saved, so a visitor can also set fields that you did not mean to offer,
+      such as role or userId. Name the fields that may be set, or check the body against a schema. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes"]
+      owasp: ["A08:2025 - Software or Data Integrity Failures"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: '$REQ.body'
+              - pattern: '$REQ.json()'
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(_?req|request|ctx|(ctx|context)\.request|(c|ctx|context)\.req)$
+      - patterns:
+          - pattern-inside: |
+              ({ body }, $RES, ...) => { ... }
+          - pattern: body
+      - patterns:
+          - pattern-inside: |
+              ({ body }: Request, $RES: $T, ...) => { ... }
+          - pattern: body
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '$DB.$M.$OP({ data: $X }, ...)'
+              - pattern: '$DB.$M.$OP({ data: { ...$X } }, ...)'
+          - metavariable-regex:
+              metavariable: $OP
+              regex: '^(create|createMany|update|updateMany|upsert)$'
+          - metavariable-pattern:
+              metavariable: $X
+              patterns:
+                - pattern-not: '{ ... }'
+                - pattern-not: '[...]'
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: '$M.create($X, ...)'
+              - pattern: '$M.create({ ...$X }, ...)'
+              - pattern: '$M.insertMany($X, ...)'
+              - pattern: '$M.bulkCreate($X, ...)'
+              - pattern: '$M.findByIdAndUpdate($ID, $X, ...)'
+              - pattern: '$M.findOneAndUpdate($Q, $X, ...)'
+              - pattern: '$M.updateOne($Q, $X, ...)'
+              - pattern: '$M.findByIdAndUpdate($ID, { $set: $X }, ...)'
+              - pattern: '$M.findOneAndUpdate($Q, { $set: $X }, ...)'
+              - pattern: '$M.updateOne($Q, { $set: $X }, ...)'
+              - pattern: '$M.findByIdAndUpdate($ID, { ...$X }, ...)'
+              - pattern: '$M.updateOne($Q, { $set: { ...$X } }, ...)'
+          - metavariable-regex:
+              metavariable: $M
+              regex: '^([A-Z]\w*|.*[mM]odels?\.\w+|db\.\w+)$'
+          - metavariable-pattern:
+              metavariable: $X
+              patterns:
+                - pattern-not: '{ ... }'
+                - pattern-not: '[...]'
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: '$DB.insert($T).values($X)'
+              - pattern: '$DB.insert($T).values({ ...$X })'
+              - pattern: '$DB.update($T).set($X)'
+              - pattern: '$DB.update($T).set({ ...$X })'
+              - pattern: '$DB.from($T).insert($X, ...)'
+              - pattern: '$DB.from($T).insert({ ...$X }, ...)'
+              - pattern: '$DB.from($T).update($X, ...)'
+              - pattern: '$DB.from($T).upsert($X, ...)'
+          - metavariable-pattern:
+              metavariable: $X
+              patterns:
+                - pattern-not: '{ ... }'
+                - pattern-not: '[...]'
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  const $U = new $M($X);
+                  ...
+                  $U.save(...);
+              - pattern-inside: |
+                  const $U = new $M($X);
+                  ...
+                  await $U.save(...);
+          - pattern: new $M($X)
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: Object.assign($O, $X)
+          - pattern-not: 'Object.assign({ ... }, $X)'
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      # One field, not all of them.
+      - patterns:
+          - pattern: $B.$F
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?!(body|json|request|req)$)\w+$
+      - pattern: '$B[...]'
+      - patterns:
+          - pattern: $SCHEMA.$PARSE(...)
+          - metavariable-regex:
+              metavariable: $PARSE
+              regex: ^(parse|parseAsync|safeParse|validate|validateSync|validateAsync|cast|pick)$
+      - pattern: pick(...)
+      - pattern: matchedData(...)
+      - by-side-effect: true
+        patterns:
+          - pattern: '$SCHEMA.parse($X)'
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: '$SCHEMA.validate($X, ...)'
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: '$V.validate($X, ...)'
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: 'validate($X, ...)'
+          - focus-metavariable: $X
+
+  - id: levi.python.mass-assignment
+    mode: taint
+    languages: [python]
+    severity: WARNING
+    message: >-
+      All fields of the request are saved, so a visitor can also set ones that you did not mean to offer,
+      such as is_admin. Name the fields that may be set, or check the data against a schema. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-915: Improperly Controlled Modification of Dynamically-Determined Object Attributes"]
+      owasp: ["A08:2025 - Software or Data Integrity Failures"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: '$REQ.json'
+              - pattern: '$REQ.get_json(...)'
+              - pattern: '$REQ.data'
+              - pattern: '$REQ.form'
+              - pattern: '$REQ.POST'
+              - pattern: '$REQ.json()'
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(self\.)?(flask\.)?(request|req)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '$M.objects.create(**$X)'
+              - pattern: '$M.objects.filter(...).update(**$X)'
+              - pattern: '$M.objects.update_or_create(..., defaults=$X, ...)'
+              - pattern: '$Q.filter_by(...).update($X)'
+              - pattern: '$Q.filter(...).update($X)'
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  $U = $M(**$X)
+                  ...
+                  $S.add($U)
+              - pattern-inside: |
+                  $U = $M(**$X)
+                  ...
+                  $U.save(...)
+          - pattern: $M(**$X)
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: setattr($O, $X, $V)
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: '{$K: $D[$K] for $K in $L}'
+      - pattern: '{$K: $D.get($K) for $K in $L}'
+      - pattern: '{$K: $V for $K, $V in $D.items() if $K in $L}'
+      - pattern: '{$K: $D[$K] for $K in $L if $K in $D}'
+      - pattern: '{..., "$K": $V, ...}'
+      # One field, not all of them.
+      - pattern: $D["..."]
+      - pattern: $D.get("...", ...)
+      - pattern: $SCHEMA.load(...)
+      - pattern: $SCHEMA.model_validate(...)
+      - pattern: $M(...).model_dump(...)
+      - by-side-effect: true
+        patterns:
+          - pattern: '$X in $LIST'
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: '$X not in $LIST'
+          - focus-metavariable: $X
+
+  - id: levi.js.upload-file-name
+    mode: taint
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      The file is stored under the name that the visitor gave it, so it can replace another file, or be a
+      web page that runs scripts on your site. Make up a name, and take only an extension that you allow.
+      See https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-434: Unrestricted Upload of File with Dangerous Type"]
+      owasp: ["A06:2025 - Insecure Design"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources:
+      - pattern: $F.originalname
+      - patterns:
+          - pattern: $REQ.files.$FIELD.name
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(req|request)$
+      - patterns:
+          - pattern-inside: |
+              const $F = $FORM.get(...);
+              ...
+          - pattern: $F.name
+          - metavariable-regex:
+              metavariable: $FORM
+              regex: (?i)^.*form.*$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '$CB(null, $X)'
+          - pattern-either:
+              - pattern-inside: '{ filename: (...) => { ... } }'
+              - pattern-inside: '{ filename: function (...) { ... } }'
+              - pattern-inside: '{ filename: (...) => $CB(null, $X) }'
+              - pattern-inside: '{ filename(...) { ... } }'
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: 'path.join(..., $X, ...)'
+              - pattern: 'path.resolve(..., $X, ...)'
+              - pattern: '$FS.writeFile($X, ...)'
+              - pattern: '$FS.writeFileSync($X, ...)'
+              - pattern: '$FS.createWriteStream($X, ...)'
+              - pattern: 'writeFile($X, ...)'
+              - pattern: '$REQ.files.$FIELD.mv($X, ...)'
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - patterns:
+          - pattern-either:
+              - pattern: $CLEAN(...)
+              - pattern: $O.$CLEAN(...)
+          - metavariable-regex:
+              metavariable: $CLEAN
+              regex: (?i)^.*(sanitiz|sanitis|slug|safe|clean).*$
+      - pattern: path.extname(...)
+      - pattern: extname(...)
+      - pattern: $X.split(".").pop()
+      - pattern: $X.replace(...)
+      - pattern: $X.endsWith(...)
+
+  - id: levi.js.upload-no-size-limit
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      There is no limit on the size of uploaded files, so one visitor can fill the memory or the disk. Set
+      limits: { fileSize: ... }. See
+      https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-770: Allocation of Resources Without Limits or Throttling"]
+      owasp: ["A06:2025 - Insecure Design"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html"]
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: 'multer()'
+              - pattern: 'multer({ ... })'
+          - pattern-not: 'multer({ limits: $L })'
+          - pattern-not: 'multer({ ...$O })'
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  import $S from "express-fileupload";
+                  ...
+              - pattern-inside: |
+                  import * as $S from "express-fileupload";
+                  ...
+              - pattern-inside: |
+                  const $S = require("express-fileupload");
+                  ...
+              - pattern-inside: |
+                  var $S = require("express-fileupload");
+                  ...
+          - pattern-either:
+              - pattern: '$S()'
+              - pattern: '$S({ ... })'
+          - pattern-not: '$S({ limits: $L })'
+          - pattern-not: '$S({ ...$O })'
+
+  - id: levi.python.upload-file-name
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The file is stored under the name that the visitor gave it. With ../ in it, it can replace any file
+      that the app can write. Make up a name, or use werkzeug's secure_filename(). See
+      https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory"]
+      owasp: ["A01:2025 - Broken Access Control"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources:
+      - patterns:
+          - pattern: $F.filename
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^(.*\.files\b.*|\w*(file|upload|image|img|photo|avatar|attachment|document|picture))$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: 'open($X, ...)'
+              - pattern: 'aiofiles.open($X, ...)'
+              - pattern: 'os.path.join(..., $X, ...)'
+              - pattern: 'shutil.move($A, $X)'
+              - pattern: 'shutil.copy($A, $X)'
+              - pattern: 'pathlib.Path($X)'
+              - pattern: '$FILE.save($X, ...)'
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: $DIR / $X
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - patterns:
+          - pattern-either:
+              - pattern: $CLEAN(...)
+              - pattern: $O.$CLEAN(...)
+          - metavariable-regex:
+              metavariable: $CLEAN
+              regex: (?i)^.*(sanitiz|sanitis|slug|safe|clean).*$
+      - pattern: werkzeug.utils.secure_filename(...)
+      - pattern: secure_filename(...)
+      - pattern: os.path.basename(...)
+      - pattern: os.path.splitext(...)
+      - pattern: pathlib.Path(...).name
+      - pattern: pathlib.Path(...).suffix
+      - pattern: $X.rsplit(...)
+      - pattern: re.sub(...)
+      - pattern: uuid.uuid5(...)
