@@ -1,7 +1,7 @@
 import type { Finding, LedgerEntry, PriorReport, ProjectFacts, ThreatModel } from "../config/schema.js";
 import { factsDigest } from "../reports/ingest.js";
 import { asvsLabel, top10Label } from "../owasp/mapping.js";
-import { UNTRUSTED_RULES, wrapUntrusted } from "../util/untrusted.js";
+import { clip, UNTRUSTED_RULES, wrapUntrusted } from "../util/untrusted.js";
 
 export const BASE = `You are part of levi, a security tool that a developer runs on their own repository. Work only inside the project directory you were given. You cannot run shell commands or reach the network except through the tools you were given.
 
@@ -213,6 +213,16 @@ export function huntPrompt(files: Array<{ file: string; lines: number }>, leads:
     `Leads from the scanners in these files:\n${leads.length ? wrapUntrusted(JSON.stringify(leads.slice(0, 40).map(short), null, 1), "scanner findings") : "(none: no scanner rule matched, or no scanner ran)"}`,
     old.length ? `Known already, or judged not to be a problem. Do not report these again:\n${wrapUntrusted(JSON.stringify(old.map((f) => ({ ...short(f), status: f.status })), null, 1), "earlier findings")}` : "",
   ].filter(Boolean).join("\n\n");
+}
+
+/** Asks for an answer again that was not valid JSON. */
+export function huntRepairPrompt(files: Array<{ file: string }>, broken: string): string {
+  return [
+    "An earlier answer to this task was not valid JSON. Usually a line of code was copied into a string without escaping its quotes. Do not review the code again: write the same answer as valid JSON.",
+    `The batch:\n${wrapUntrusted(files.map((f) => f.file).join("\n"), "file names")}`,
+    `The earlier answer:\n${wrapUntrusted(clip(broken, 60_000), "earlier answer")}`,
+    'Keep the "read" list and EVERY finding, with the same file, line and meaning. Look up a quoted line in the file if you are not sure of it. Inside a string, write " as \\" and \\ as \\\\. Return ONLY the JSON object in a ```json block.',
+  ].join("\n\n");
 }
 
 // ---------------------------------------------------------------------------

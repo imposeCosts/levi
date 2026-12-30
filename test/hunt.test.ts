@@ -116,6 +116,60 @@ describe("what was read", () => {
     expect(out.err()).toContain("not read: src/api.js");
   });
 
+  describe("when the answer is not valid JSON", () => {
+    // The quote of this finding is copied without escaping, as models do with PHP.
+    const BAD = '{"file": "src/a.php", "line": 2, "quote": "$id = $_GET["id"];", "cwe": "CWE-89", "severity": "high", "title": "SQL injection"}';
+    const lostOne = { file: "src/a.php", line: 2, quote: '$id = $_GET["id"];', cwe: "CWE-89", severity: "high", title: "SQL injection" };
+    const kept = { file: "src/a.php", line: 9, quote: "echo $_GET['n'];", cwe: "CWE-79", severity: "high", title: "Script injection" };
+    const broken = (...findings: string[]) => `\`\`\`json\n{"read": ["src/a.php"], "findings": [${findings.join(", ")}]}\n\`\`\``;
+    const run = async (first: string, second: string | Error) => {
+      let n = 0;
+      const a = agents({ "claude-code": by({ hunt: () => {
+        if (n++ === 0) return first;
+        if (second instanceof Error) throw second;
+        return second;
+      } }) });
+      await scan();
+      return a["claude-code"].calls.filter((c) => c.role === "hunt");
+    };
+    const titles = () => st.ledger().findings.map((f) => f.title).sort();
+
+    beforeEach(() => {
+      rmSync(path.join(root, "src/api.js"));
+      write(root, { "src/a.php": `<?php\n$id = $_GET["id"];\n\n\n\n\n\n\necho $_GET['n'];\n` });
+    });
+
+    it("keeps what is valid and gets the rest with one more question", async () => {
+      const calls = await run(broken(BAD, JSON.stringify(kept)), answer([lostOne, kept], ["src/a.php"]));
+      expect(calls).toHaveLength(2);
+      expect(calls[1]!.prompt).toContain(BAD);
+      expect(titles()).toEqual(["SQL injection", "Script injection"].sort());
+      expect(Object.keys(readRecord(root))).toEqual(["src/a.php"]);
+      expect(out.err()).toContain("not valid JSON; kept 1 finding(s)");
+    });
+
+    it("also asks when no finding could be kept", async () => {
+      expect(await run(broken(BAD), answer([lostOne], ["src/a.php"]))).toHaveLength(2);
+      expect(titles()).toEqual(["SQL injection"]);
+    });
+
+    it.each([
+      ["is broken too", broken(BAD), "not valid JSON either"],
+      ["is no JSON", "sorry", "no JSON object with findings"],
+      ["leaves the finding out", answer([kept], ["src/a.php"]), "leaves out findings"],
+      ["does not come", new Error("quota\nused up"), "quota used up"],
+    ])("reads the file again next time when the correction %s", async (_n, second, why) => {
+      await run(broken(BAD, JSON.stringify(kept)), second);
+      expect(titles()).toEqual(["Script injection"]);
+      expect(readRecord(root)).toEqual({});
+      expect(out.err()).toContain(why);
+      const a = agents({ "claude-code": by({ hunt: answer([lostOne], ["src/a.php"]) }) });
+      await scan();
+      expect(roles(a)).toContain("hunt");
+      expect(titles()).toContain("SQL injection");
+    });
+  });
+
   it("is limited per scan, and the rest is named", async () => {
     write(root, Object.fromEntries(Array.from({ length: 20 }, (_, i) => [`src/f${i}.js`, `export const a${i} = 1;\n`])));
     levi(root, { triage: { hunt: { maxBatches: 1 } } });
