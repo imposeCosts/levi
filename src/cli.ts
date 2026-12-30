@@ -83,6 +83,15 @@ program
         if (WRITES_FINDINGS.has(name) && action.parent === program) await (await import("./config/findings-store.js")).settleFindings(st, canAsk() && !action.opts().json);
       }
     }
+    if (REMINDS.has(name) && action.parent === program && !action.opts().json && !action.opts().since) {
+      try {
+        await (await import("./setup/reminder.js")).remindToUpdate(async () => (await import("./commands/setup.js")).setup(root(), { update: true, yes: true }), { ask: !action.opts().yes });
+      } catch (e) {
+        // Ctrl-C at the question ends levi, as at every other question.
+        if ((e as Error).name === "ExitPromptError") throw e;
+        log.debug(`no reminder to update: ${(e as Error).message}`);
+      }
+    }
     finishTariffCheck = startTariffCheck(name, VERSION);
   });
 
@@ -113,6 +122,9 @@ const TRUST_CHECKED = new Set([
   "incident",
   "add",
 ]);
+
+/** Before these levi offers to update old scanners and rules. */
+const REMINDS = new Set(["scan", "secure", "go", "deps"]);
 
 const WRITES_FINDINGS = new Set(["init", "scan", "secure", "go", "fix", "deps", "upgrade"]);
 
@@ -156,8 +168,10 @@ program
 
 program
   .command("setup")
-  .description("install the scanners (opengrep, gitleaks, osv-scanner, trivy, zizmor) and, on Linux, the code index (codegraph) from GitHub releases: cooldown-aged, checksum-verified")
-  .argument("[tools...]", "only these tools; joern (1.8 GB, needs Java 21) is installed only when named, and then switched on")
+  .description(
+    "install the scanners (opengrep, gitleaks, osv-scanner, trivy, zizmor, yara-x with its rules) and, on Linux, the code index (codegraph) from GitHub releases: cooldown-aged, checksum-verified",
+  )
+  .argument("[tools...]", "only these tools; joern (1.8 GB, needs Java 21) and guarddog (120 MB, needs uv) are installed only when named")
   .option("--dry-run", "show what would be installed")
   .option("-y, --yes", "install without asking")
   .option("--force", "reinstall tools that are already on PATH")
@@ -165,6 +179,14 @@ program
   .option("--require-signatures", "fail unless a cosign signature can be verified")
   .option("--trailofbits-skills", "instead of scanners, install Trail of Bits' security skills for levi's agents (optional)")
   .action((tools: string[], o) => main(async () => (await import("./commands/setup.js")).setup(root(), { ...o, ...unasked(), tools })));
+
+program
+  .command("update")
+  .description("bring the scanners, malware rules and GuardDog that are installed up to date, with the same cooldown and checks as `levi setup`; levi offers this itself every 7 days")
+  .option("--dry-run", "show what would be updated")
+  .option("-y, --yes", "update without asking")
+  .option("--min-age <days>", "release cooldown in days (default: dep-policy cooldownDays, else 7)", (v) => Number(v))
+  .action((o) => main(async () => (await import("./commands/setup.js")).setup(root(), { ...o, ...unasked(), update: true })));
 
 program
   .command("init")

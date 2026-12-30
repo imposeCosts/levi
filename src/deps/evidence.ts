@@ -4,7 +4,10 @@ import { contentsCheck, type ContentsResult, hasContents } from "./contents.js";
 import type { PackageRef } from "./ecosystems.js";
 import { healthLookup, type HealthResult } from "./health.js";
 import { canVerify, verifyPackage, type VerifyResult } from "./verify.js";
-import { guardDogCovers, guardDogScan, type GuardDogResult } from "./guarddog.js";
+import { guardDogCheck, guardDogCovers, type GuardDogResult } from "./guarddog.js";
+import { yaraCovers, yaraMissing, yaraScan, type YaraResult } from "./yara.js";
+import { which } from "../util/exec.js";
+import { pkgKey } from "./ecosystems.js";
 import { depsDevLookup, type DepsDevResult, ghsaMalware, type GhsaResult, osvLookup, type OsvResult, registryLookup, type RegistryResult, socketLookup, type SocketResult } from "./sources.js";
 
 export interface Candidate extends PackageRef {
@@ -40,6 +43,8 @@ export interface Evidence {
   contents?: ContentsResult;
   /** GuardDog (when the policy turns it on). */
   guarddog?: GuardDogResult;
+  /** YARA on the files of the package. */
+  yara?: YaraResult;
   /** Tariff (when configured): vulnerabilities in this version with CISA KEV, EPSS and malicious-package reports. */
   tariff?: TariffPackageResult;
 }
@@ -73,11 +78,14 @@ export function collectEvidence(p: PackageRef & { from?: string }, _policy?: Dep
  * Slower checks that download the package itself. Worth it only for an update the first round
  * would let through (allow or review); a held or blocked one stays that way.
  */
-export async function collectDeepEvidence(p: PackageRef & { from?: string }, policy: DepPolicy): Promise<Pick<Evidence, "contents" | "guarddog" | "verification">> {
-  const [contents, guarddog, verification] = await Promise.all([
+export async function collectDeepEvidence(p: PackageRef & { from?: string }, policy: DepPolicy): Promise<Pick<Evidence, "contents" | "guarddog" | "verification" | "yara">> {
+  const useYara = yaraCovers(p) && !policy.trusted.includes(pkgKey(p)) && (policy.yara === "on" || (policy.yara === "auto" && !(await yaraMissing())));
+  const useDog = guardDogCovers(p) && (policy.guarddog === true || (policy.guarddog === "auto" && !policy.trusted.includes(pkgKey(p)) && !!(await which("guarddog"))));
+  const [contents, guarddog, verification, yara] = await Promise.all([
     hasContents(p) ? contentsCheck(p) : undefined,
-    policy.guarddog && guardDogCovers(p) ? guardDogScan(p) : undefined,
+    useDog ? guardDogCheck(p) : undefined,
     canVerify(p) ? verifyPackage(p) : undefined,
+    useYara ? yaraScan(p) : undefined,
   ]);
-  return { ...(contents ? { contents } : {}), ...(guarddog ? { guarddog } : {}), ...(verification ? { verification } : {}) };
+  return { ...(contents ? { contents } : {}), ...(guarddog ? { guarddog } : {}), ...(verification ? { verification } : {}), ...(yara ? { yara } : {}) };
 }

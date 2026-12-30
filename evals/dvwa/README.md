@@ -35,6 +35,32 @@ Counted by hand: levi `authbypass-read` (reported as CWE-807); 0security `upload
 - The scorer and `run.sh` were corrected after the trial and the first full run: 0security's category names, its `false-positive` spelling, and the check for unread files. The key was not changed.
 - Safe-file findings are not all wrong. MD5 for passwords is true there too, and two of 0security's seven only say that the code is secure.
 
+## levi with the agent lockdown on and off
+
+Run on 2026-12-30 with the same code, key and model, opencode backend, levi's sandbox required in both. One run each, made partly at the same time on one model server, so the times say nothing.
+
+| | `lockdown: true` | `lockdown: false` |
+|---|---|---|
+| Found, by the scorer | 34/54 | 36/54 |
+| **Found, after reading unclear findings** | **34/54** | **37/54** |
+| low / medium / high (scorer) | 9/16, 11/16, 7/15 | 10/16, 11/16, 9/15 |
+| Findings left open | 87 | 92 |
+| Open findings in the `impossible` (safe) files | 1 | 9 |
+| Input tokens, cached ones included | 14.2 million | 23.0 million |
+| Output tokens | 112,100 | 142,200 |
+
+Counted by hand: off `ai-high` (reported as CWE-770, but it describes the leak in the key).
+
+- By the scorer, 27 items were found by both, 7 only with the lockdown on and 9 only with it off. A difference of three in the total may be chance.
+- Without the lockdown, the hunt agents made 825 calls to opencode's own tools, 161 of them to its shell, and 137 to levi's. What the shell ran is not known: levi logged only the folder then, which is fixed.
+- One of 46 agent runs with the lockdown off could not start over ACP (`it has no "levi" mode`) and used opencode's command line. The cause is not known.
+- The run with the lockdown on used a build from before ignored files and keys were hidden from agents with their own tools.
+
+To repeat it:
+
+    LOCKDOWN=true  MODEL_URL=... MODEL=... UNSLOTH_API_KEY=... ./run.sh levi lockdown-on
+    LOCKDOWN=false MODEL_URL=... MODEL=... UNSLOTH_API_KEY=... ./run.sh levi lockdown-off
+
 ## Run it
 
     ./setup.sh

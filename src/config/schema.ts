@@ -298,6 +298,13 @@ export const Config = z.object({
       maxSeconds: z.number().int().positive().default(120),
     })
     .prefault({}),
+  /** Read only from ~/.config/levi/config.yaml. */
+  updates: z
+    .object({
+      /** Offer to update scanners and rules when that was this many days ago. 0: never. */
+      remindDays: z.number().int().min(0).default(7),
+    })
+    .prefault({}),
 });
 export type Config = z.infer<typeof Config>;
 
@@ -315,8 +322,13 @@ export const DepPolicy = z.object({
   requireProvenance: z.array(EcosystemId).default([]),
   /** Hold every update when Socket cannot be reached or no key is set. */
   requireSocket: z.boolean().default(false),
-  /** Optional: scan package code with Datadog GuardDog (must be installed). Hits, and failed scans, go to review. */
-  guarddog: z.boolean().default(false),
+  /** Scan package code with Datadog GuardDog. Hits go to review. auto: when it is installed; true: failed scans go to review too. */
+  guarddog: z.union([z.boolean(), z.literal("auto")]).default("auto"),
+  /**
+   * Scan package files with YARA. auto: when `levi setup` has installed it; on: also review what could
+   * not be scanned; off: never. A match is held for a person; `trusted` packages are not scanned.
+   */
+  yara: z.enum(["auto", "on", "off"]).default("auto"),
   /** Optional: run npm, pnpm, yarn, bun, uv and poetry through Aikido Safe Chain (must be installed) when applying updates. */
   safeChain: z.boolean().default(false),
   /** Is the package looked after? Notes beside the verdict; with `review: true` they send an update to review. */

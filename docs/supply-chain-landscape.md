@@ -19,7 +19,7 @@ levi's strength is the **update gate**: several evidence sources, a 7-day cooldo
 |---|---|---|
 | [Socket Firewall Free](https://docs.socket.dev/docs/socket-firewall-free) | Wraps npm, yarn, pnpm, pip, uv, cargo and blocks known malware at install. Unscanned versions are not blocked. | No install-time control for your own installs; levi suggests one |
 | [Aikido Safe Chain](https://github.com/AikidoSec/safe-chain) | Free wrapper for npm and Python installers, with a 48-hour minimum package age by default | Optional: levi applies updates through it (`safeChain: true`) |
-| [Datadog GuardDog](https://github.com/DataDog/guarddog) | Static and metadata heuristics on package code; also Go, Rust, Ruby, Actions and VS Code extensions. Findings are indicators, not proof. | Optional evidence source in the gate (`guarddog: true`) |
+| [Datadog GuardDog](https://github.com/DataDog/guarddog) | Static and metadata heuristics on package code; also Go, Rust, Ruby, Actions and VS Code extensions. Findings are indicators, not proof. | Evidence source in the gate when installed (`levi setup guarddog`) |
 | [Dependabot](https://docs.github.com/en/code-security/reference/supply-chain-security/dependabot-options-reference) | Update PRs; 3-day default cooldown for version updates; alerts [assignable to AI agents](https://github.blog/changelog/2026-04-07-dependabot-alerts-are-now-assignable-to-ai-agents-for-remediation/) and [malware alerts](https://github.blog/changelog/2026-07-28-dependabot-alerts-on-malicious-packages-across-more-ecosystems/) | levi's gate is stricter; Dependabot runs unattended |
 | [Renovate](https://docs.renovatebot.com/key-concepts/minimum-release-age/) | Update PRs with configurable minimum release age | Same |
 | [Endor Labs](https://www.endorlabs.com/learn/ai-vulnerability-remediation) | Call-graph reachability plus remediation agents (vendor claim) | levi shows whether vulnerable Go code is called and whether your code imports a vulnerable npm package. For other languages an agent traces the path; that is no call graph |
@@ -39,7 +39,7 @@ levi's strength is the **update gate**: several evidence sources, a 7-day cooldo
 | Installing | Scripts disabled for levi's own updates, optionally through Safe Chain (`src/deps/apply.ts`); settings checked (`src/detect/package-managers.ts`); lockfiles, frozen installs, hashes and package indexes checked (`src/detect/install-checks.ts`) | Partial |
 | Updating | Gate, cooldown, transitive diff (`src/deps/gate.ts`, `src/commands/deps.ts`). `uv lock` can still build sdists. | Has |
 | Reviewing others' changes | `levi deps diff <base>` (`src/commands/deps-diff.ts`) | Has |
-| Package contents | An agent reads new and unclear npm, PyPI and Cargo packages (`src/deps/malware.ts`); `package_diff`; startup and build code compared (`src/deps/contents.ts`); optional GuardDog. Native code is not read. | Has |
+| Package contents | An agent reads new and unclear npm, PyPI and Cargo packages (`src/deps/malware.ts`); `package_diff`; startup and build code compared (`src/deps/contents.ts`); optional GuardDog. Native code is only compared with YARA rules for known malware (`src/deps/yara.ts`). | Has |
 | Building in CI | Line-based rules plus zizmor (`src/detect/cicd.ts`), `actions.lock` recognised (`src/detect/actions-lock.ts`); image digests checked; an agent reviews the pipelines (`levi ci review`); runtime monitoring only through Harden-Runner, optional | Partial |
 | Publishing | With gh-secure 2.x: immutable releases and publishing jobs without provenance (`src/scanners/gh-secure.ts`). Stored registry tokens (`src/detect/publish-checks.ts`); versions without a tag (`src/scanners/releases.ts`, optional). | Partial |
 | Inventory | CycloneDX SBOM through trivy (`levi context --sbom`); compared and searched (`levi deps sbom`, `levi deps search`); signed with an SSH key (`levi deps sbom-sign`) | Has |
@@ -61,7 +61,8 @@ All five are now in levi. What each does, and what it still misses:
 
 - **Against live registries:** `levi deps diff` in a scratch repository, and content comparison for real PyPI and Cargo packages. With `--no-agent`, routine updates such as `requests` 2.32.3 to 2.32.4 were held because `setup.py` changed, so expect some holds that need a person.
 - **On real repositories, read-only:** the package-manager and agent-tooling checks.
-- **With stand-ins only:** GuardDog, Safe Chain and gh-secure. Their integrations follow the projects' documentation and source, but none of the real tools has been run with levi.
+- **With the real program:** GuardDog 3.2.0 on npm and PyPI packages, and YARA-X.
+- **With stand-ins only:** Safe Chain and gh-secure. Their integrations follow the projects' documentation and source, but none of the real tools has been run with levi.
 - **From documentation only:** `actions.lock`, which was not tried on a repository that uses it.
 
 ## Measured against four guides

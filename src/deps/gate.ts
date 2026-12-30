@@ -4,6 +4,7 @@ import type { Candidate, Evidence } from "./evidence.js";
 import { guardDogSignal } from "./guarddog.js";
 import { lookalike } from "./names.js";
 import { healthNotes, licenseVerdict } from "./health.js";
+import { yaraSignal } from "./yara.js";
 import { NOT_PUBLIC } from "./sources.js";
 import { repoOf, sameRepo } from "./verify.js";
 
@@ -93,6 +94,7 @@ export function evaluate(c: Candidate, ev: Evidence, policy: DepPolicy, now = ne
   // 4. Risk signals (skipped for trusted packages; malware checks above still ran)
   const notes: string[] = [];
   let forged = false;
+  let malware = false;
   if (!trusted) {
     const like = c.from ? null : lookalike(c.ecosystem, c.name);
     if (like) signals.push(`its name looks like the much more popular ${like}: check that it is the one you mean`);
@@ -137,13 +139,20 @@ export function evaluate(c: Candidate, ev: Evidence, policy: DepPolicy, now = ne
     }
     if (ev.contents?.ok) signals.push(...ev.contents.changes.slice(0, 10).map((x) => `package ${x}`));
     const dog = ev.guarddog ? guardDogSignal(ev.guarddog) : null;
-    if (dog) signals.push(dog);
+    if (dog) (ev.guarddog?.ok === false && policy.guarddog === "auto" ? notes : signals).push(dog);
+    const yara = ev.yara && yaraSignal(ev.yara);
+    if (yara) {
+      // No agent can read a compiled file, so none may clear it.
+      malware = true;
+      signals.push(yara);
+    } else if (ev.yara?.ok === false) (policy.yara === "on" ? signals : notes).push(`YARA did not scan it: ${ev.yara.error}`);
+    else if (ev.yara?.ok && ev.yara.compiled) notes.push(`YARA: no known malware in ${ev.yara.files} files, ${ev.yara.compiled} of them not text`);
   }
 
   const extra = notes.length ? { notes } : {};
   // "publish date unknown" / "OSV unavailable" / "contents not compared" alone are not enough to review.
   const strong = signals.filter((s) => !/^publish date unknown$|^OSV unavailable|^package contents not compared/.test(s));
-  if (strong.length) return { verdict: "review", reasons, signals, ...extra, needsHuman: forged, ageDays };
+  if (strong.length) return { verdict: "review", reasons, signals, ...extra, needsHuman: forged || malware, ageDays };
   if (ageDays === undefined) return { verdict: "review", reasons, signals, ...extra, needsHuman: false };
   return { verdict: "allow", reasons: [`passed all checks (${answered}/${sources.length} sources answered)`], signals, ...extra, needsHuman: false, ageDays };
 }

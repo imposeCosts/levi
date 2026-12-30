@@ -2,8 +2,11 @@ import { confirm } from "@inquirer/prompts";
 import { ProjectState } from "../config/state.js";
 import { loadUserConfigRaw, saveUserSettings, userConfigFile } from "../config/user.js";
 import { installSkills, skillsHome, TOB_COMMIT, TOB_COMMIT_DATE, TOB_REPO } from "../skills/trailofbits.js";
-import { currentPlatform, fetchReleases, hashSource, installPick, type Pick, pickRelease, TOOLS, toolsHome, zipBlocked } from "../setup/tools.js";
-import { which } from "../util/exec.js";
+import { currentPlatform, fetchReleases, hashSource, installPick, isCurrent, ownVersion, type Pick, pickRelease, TOOLS, toolsHome, zipBlocked } from "../setup/tools.js";
+import { type GuardDogPlan, guardDogCurrent, installGuardDog, planGuardDog } from "../setup/guarddog.js";
+import { markUpdated } from "../setup/reminder.js";
+import { pullRules, ruleRepos } from "../setup/rule-repos.js";
+import { versionOf, which } from "../util/exec.js";
 import { bold, dim, log } from "../util/log.js";
 import { canAsk } from "../util/ask.js";
 
@@ -15,6 +18,8 @@ export interface SetupOptions {
   minAge?: number;
   requireSignatures?: boolean;
   trailofbitsSkills?: boolean;
+  /** `levi update`: newer versions of what is here, and nothing that is not. */
+  update?: boolean;
 }
 
 async function setupSkills(opts: SetupOptions): Promise<number> {
@@ -51,24 +56,45 @@ export async function setup(root: string, opts: SetupOptions): Promise<number> {
   const state = new ProjectState(root);
   const minAge = opts.minAge ?? (state.exists() ? state.depPolicy().cooldownDays : 7);
   const wanted = opts.tools?.length ? opts.tools : TOOLS.filter((t) => !t.optional && (!t.only || t.only === platform.os)).map((t) => t.name);
-  const unknown = wanted.filter((w) => !TOOLS.some((t) => t.name === w));
-  if (unknown.length) throw new Error(`unknown tool(s): ${unknown.join(", ")} (known: ${TOOLS.map((t) => t.name).join(", ")})`);
+  const unknown = wanted.filter((w) => w !== "guarddog" && !TOOLS.some((t) => t.name === w));
+  if (unknown.length) throw new Error(`unknown tool(s): ${unknown.join(", ")} (known: ${[...TOOLS.map((t) => t.name), "guarddog"].join(", ")})`);
 
-  log.step(`checking ${wanted.join(", ")} for ${platform.os}/${platform.arch} — releases at least ${minAge} days old`);
+  log.step(
+    opts.update ? `looking for newer scanners and rules, at least ${minAge} days old` : `checking ${wanted.join(", ")} for ${platform.os}/${platform.arch} — releases at least ${minAge} days old`,
+  );
   const picks: Pick[] = [];
   let failures = 0;
-  for (const tool of TOOLS.filter((t) => wanted.includes(t.name))) {
-    const onPath = await which(tool.bin);
-    if (onPath && !opts.force) {
+  const missing: string[] = [];
+  for (const tool of TOOLS.filter((t) => (opts.update ? !t.only || t.only === platform.os : wanted.includes(t.name)))) {
+    const onPath = tool.kind === "data" ? null : await which(tool.bin);
+    const own = await ownVersion(tool);
+    if (opts.update && !onPath && !own) {
+      if (!tool.optional) missing.push(tool.name);
+      continue;
+    }
+    if (onPath && !opts.force && !opts.update) {
       if (tool.name === "joern") useJoern(!!opts.dryRun);
       log.info(`  ${dim("·")} ${tool.name.padEnd(12)} already installed (${onPath}); --force to replace`);
       continue;
     }
     try {
-      const p = pickRelease(tool, await fetchReleases(tool.repo), platform, minAge);
+      const releases = await fetchReleases(tool.repo);
+      const p = pickRelease(tool, releases, platform, minAge);
       if ("error" in p) {
         log.warn(`  ${tool.name}: ${p.error}`);
         failures++;
+        continue;
+      }
+      if (opts.update && !own) {
+        const v = `${await versionOf(tool.bin, tool.name === "gitleaks" ? ["version"] : undefined)}`;
+        const current = v.includes(p.release.tag_name.replace(/^v/, ""));
+        log.info(
+          `  ${dim("·")} ${tool.name.padEnd(12)} ${current ? `up to date (${p.release.tag_name})` : `not installed by levi (${onPath}): update it the way you installed it, to ${p.release.tag_name}`}`,
+        );
+        continue;
+      }
+      if ((tool.kind === "data" || opts.update) && !opts.force && own && isCurrent(own, p, releases)) {
+        log.info(`  ${dim("·")} ${tool.name.padEnd(12)} up to date (${own})`);
         continue;
       }
       const why = tool.kind === "zip" ? await zipBlocked(tool, p.asset) : null;
@@ -92,15 +118,43 @@ export async function setup(root: string, opts: SetupOptions): Promise<number> {
     }
   }
 
-  if (picks.length === 0) {
-    log.ok(failures ? "nothing installable" : "everything is already installed");
-    return failures ? 1 : 0;
+  let dog: GuardDogPlan | null = null;
+  if (opts.update ? await which("guarddog") : wanted.includes("guarddog")) {
+    try {
+      const p = await planGuardDog(minAge);
+      if ("error" in p) throw new Error(p.error);
+      if (guardDogCurrent(p) && !opts.force) log.info(`  ${dim("·")} ${"guarddog".padEnd(12)} up to date (${p.have})`);
+      else {
+        dog = p;
+        log.info(`  ${bold("+")} ${"guarddog".padEnd(12)} ${p.want}  with uv, about 120 MB  ${dim("[ready-made builds past the cooldown only]")}`);
+      }
+    } catch (e) {
+      log.warn(`  guarddog: ${(e as Error).message}`);
+      failures++;
+    }
   }
-  log.info(dim(`\n  binaries go to ${toolsHome()}/<tool>/<version>/, linked from ~/.local/bin`));
+  const repos = opts.update ? await ruleRepos() : [];
+  for (const d of repos) log.info(`  ${bold("+")} rules in ${d}  ${dim("[git pull --ff-only]")}`);
+  if (missing.length) log.info(dim(`  not installed: ${missing.join(", ")} (levi setup installs them)`));
+
+  const total = picks.length + (dog ? 1 : 0) + repos.length;
+  const finish = () => {
+    if (!failures && !opts.dryRun && (opts.update || !opts.tools?.length)) markUpdated();
+    if (opts.update) {
+      log.info(dim("  always current, nothing to update: osv.dev, CISA KEV, trivy's checks, Semgrep's online rules (semgrep only)"));
+      log.info(dim("  the packages of a project are its own: levi deps --outdated"));
+    }
+    return failures ? 1 : 0;
+  };
+  if (total === 0) {
+    log.ok(failures ? "nothing installable" : opts.update ? "everything levi installed is up to date" : "everything is already installed");
+    return finish();
+  }
+  if (picks.length) log.info(dim(`\n  binaries go to ${toolsHome()}/<tool>/<version>/, linked from ~/.local/bin`));
   if (opts.dryRun) return 0;
   if (!opts.yes) {
     if (!canAsk()) throw new Error("not a terminal: pass --yes to install, or --dry-run to only show the plan");
-    if (!(await confirm({ message: `Install ${picks.length} tool(s)?`, default: true }))) return 1;
+    if (!(await confirm({ message: opts.update ? `Update ${total}?` : `Install ${total} tool(s)?`, default: true }))) return 1;
   }
 
   for (const p of picks) {
@@ -115,6 +169,23 @@ export async function setup(root: string, opts: SetupOptions): Promise<number> {
       failures++;
     }
   }
+  if (dog) {
+    try {
+      await installGuardDog(dog);
+      log.ok(`guarddog ${dog.want}`);
+    } catch (e) {
+      log.error((e as Error).message);
+      failures++;
+    }
+  }
+  for (const d of repos) {
+    try {
+      log.ok(`rules in ${d}: ${(await pullRules(d)) ? "updated" : "up to date"}`);
+    } catch (e) {
+      log.error((e as Error).message);
+      failures++;
+    }
+  }
   log.info(dim("\nRun `levi doctor` to check everything."));
-  return failures ? 1 : 0;
+  return finish();
 }

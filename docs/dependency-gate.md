@@ -14,7 +14,8 @@ Each candidate version is checked against every source in parallel:
 - **Upkeep**: newest release, number of people who can publish, licence.
 - **The name** (new npm, PyPI and Cargo packages): one that is a slip away from a much more popular package, such as `expres`, goes to review. The list of popular names comes with levi.
 - **An agent reads the files** (npm, PyPI and Cargo), see below.
-- **GuardDog** (optional, see below).
+- **YARA** (npm, PyPI and Cargo, when installed): known malware in the package's files, see below.
+- **GuardDog** (when installed, see below).
 
 The rules are evaluated in order, and the LLM cannot override them:
 
@@ -22,10 +23,10 @@ The rules are evaluated in order, and the LLM cannot override them:
 |---|---|
 | **block** | deny list; OSV `MAL-` / GitHub malware / Socket malware or critical supply-chain alert; version missing from the registry; npm's signature does not match |
 | **hold** | no source answered (fail closed); Socket required but unavailable; version younger than `cooldownDays`, unless it fixes a severe vulnerability; a licence the policy does not allow |
-| **review** | new install scripts, publisher or maintainer change, missing provenance, provenance that the current version has and the new one lacks, an attestation that does not verify or names another repository, startup or build code changed inside the package, GuardDog hits, a package that is not on the public registry, low Scorecard, Socket review alerts, unknown publish date, severe fix inside the cooldown |
+| **review** | new install scripts, publisher or maintainer change, missing provenance, provenance that the current version has and the new one lacks, an attestation that does not verify or names another repository, startup or build code changed inside the package, a YARA match, GuardDog hits, a package that is not on the public registry, low Scorecard, Socket review alerts, unknown publish date, severe fix inside the cooldown |
 | **allow** | none of the above |
 
-Only **review** goes to the deps agent, which reads the evidence (and the package diff) and answers allow, hold or block. A case flagged `needsHuman`, such as a severe fix inside the cooldown or an attestation that does not verify, always ends as **hold**. After an update is applied, the lockfile is diffed, and every added or changed transitive package goes through the same gate. If any of them is not allowed, the update is reverted. If the updated lockfile cannot be parsed, the update is held: its transitive changes cannot be checked.
+Only **review** goes to the deps agent, which reads the evidence (and the package diff) and answers allow, hold or block. A case flagged `needsHuman`, such as a severe fix inside the cooldown, an attestation that does not verify or a YARA match, always ends as **hold**. After an update is applied, the lockfile is diffed, and every added or changed transitive package goes through the same gate. If any of them is not allowed, the update is reverted. If the updated lockfile cannot be parsed, the update is held: its transitive changes cannot be checked.
 
 ## Add a package: `levi deps install`
 
@@ -53,6 +54,25 @@ readPackages: new   # .levi/dep-policy.yaml. new: packages you add yourself, and
 - Answers are kept in `~/.cache/levi` by content, so the same package is read once.
 - Native code and very large packages are not read in full; levi names what was left out. An agent can be fooled, so the cooldown and the other sources stay.
 - It costs money: two small packages came to $0.33 with Claude Code, both agents together. `--no-agent` skips it.
+
+## YARA: known malware in the files
+
+An agent cannot read compiled files. [YARA-X](https://github.com/VirusTotal/yara-x) can compare them with patterns of known malware, so levi scans every file of a package with the core rules of [YARA Forge](https://github.com/YARAHQ/yara-forge), chosen for few false alarms.
+
+```bash
+levi setup yara-x yara-rules   # run it again now and then: the rules are new every week
+```
+
+```yaml
+yara: auto   # .levi/dep-policy.yaml. auto: when installed; on: what could not be scanned goes to review; off: never
+```
+
+- A match always ends as **hold**: no agent may clear it. If it is a false alarm, list the package under `trusted`, which also switches off its other risk signals.
+- "No known malware" is a note, not an all-clear. Most of the rules are for Windows malware; few are for Linux or macOS, and new malware has no rule yet.
+- The scan runs in the sandbox without network where there is one. Nothing in the package is run and nothing is uploaded.
+- Not scanned: packages over 40 MB, archives inside a package, what a package downloads later, wheels for other systems than the one levi picks, and other ecosystems.
+- In a trial on 2026-12-30, 74 popular npm and PyPI packages with 571 files that are not text gave no false alarm. It was not tried on real malware, only on a file made of one rule's patterns.
+- The rules come from many authors under their own licences, named in the file. levi downloads them to your machine and does not ship them.
 
 ## Gate a branch or pull request: `levi deps diff`
 
@@ -145,12 +165,15 @@ Both take `--repo <dir…>` and `--json`. They send package names and versions t
 
 ## Optional: GuardDog and Safe Chain
 
-Both are off by default, and levi does not install them. Turn them on in `.levi/dep-policy.yaml`:
+GuardDog is used when it is installed (`levi setup guarddog`). Safe Chain is off by default, and levi does not install it. In `.levi/dep-policy.yaml`:
 
 ```yaml
-guarddog: true    # Datadog GuardDog: uv tool install guarddog
+guarddog: auto    # auto: when installed; true: failed scans go to review too; false: never
 safeChain: true   # Aikido Safe Chain: https://github.com/AikidoSec/safe-chain
 ```
 
-- [GuardDog](https://github.com/DataDog/guarddog) scans the code and metadata of npm, PyPI, Go, Cargo and RubyGems packages. A risk score above 3 out of 10, or a scan that failed, goes to review; it never blocks.
+- [GuardDog](https://github.com/DataDog/guarddog) scans the code and metadata of npm, PyPI, Go, Cargo and RubyGems packages. It looks for what malicious packages do, such as reading keys, sending data out or hiding code. A risk score above 5 out of 10 goes to review; it never blocks.
+  - For npm, PyPI and Cargo it scans the file levi downloaded, in GuardDog's own sandbox. For Go and RubyGems it downloads the package itself, which failed on our test machine (GuardDog 3.2.0, kernel 7.2).
+  - For an update only risks count that the version in use does not have, or a higher score.
+  - Expect false alarms for new packages: on 2026-12-30, 9 of 67 popular packages scored above 5, among them `setuptools`, `pyyaml` and `esbuild`. An imitation of a package that steals keys scored 8.
 - [Safe Chain](https://github.com/AikidoSec/safe-chain) checks downloads for malware while levi applies updates with npm, pnpm, yarn, bun, uv or poetry. If it is turned on but missing, the update is held. So is a `uv` update that has to build a source package, and every Poetry update, because those run in a sandbox without Safe Chain. To protect your own installs, set it up in your shell as its README describes.

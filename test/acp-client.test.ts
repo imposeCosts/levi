@@ -1,3 +1,4 @@
+import { Turn } from "../src/agents/acp/events.js";
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -173,4 +174,14 @@ describe.skipIf(!works)("in the sandbox (real bubblewrap)", () => {
       box.close();
     }
   });
+});
+
+it("logs the command an agent runs, not only where", () => {
+  const n = events("agent.tool_use").length;
+  const turn = new Turn({ log: true });
+  turn.update({ sessionUpdate: "tool_call", toolCallId: "c", title: "shell", rawInput: { cwd: "/p" } });
+  expect(events("agent.tool_use")).toHaveLength(n);
+  turn.update({ sessionUpdate: "tool_call_update", toolCallId: "c", rawInput: { command: "ls" } });
+  turn.update({ sessionUpdate: "tool_call_update", toolCallId: "c", status: "completed" });
+  expect(events("agent.tool_use").slice(n)).toMatchObject([{ tool: "shell", input: { cwd: "/p", command: "ls" } }]);
 });

@@ -1,3 +1,8 @@
+import path from "node:path";
+import { yaraRules } from "../setup/tools.js";
+import { daysSinceUpdate, lastUpdateText, remindDays } from "../setup/reminder.js";
+import { REGISTRY_RULES } from "../config/user.js";
+import { sastBinary } from "../scanners/run.js";
 import { BackendName } from "../config/schema.js";
 import { readOutcomes, scores } from "../agents/outcomes.js";
 import { ROLE_TIER, routingTable } from "../agents/router.js";
@@ -30,7 +35,8 @@ const TOOLS: Array<{ cmd: string; role: string; args?: string[]; required?: bool
   { cmd: "zizmor", role: "GitHub Actions security", args: ["--version"], hint: "levi setup zizmor" },
   { cmd: "codegraph", role: "code index for agents (codeIndex.codegraph)", args: ["--version"], hint: "levi setup codegraph" },
   { cmd: "joern", role: "data flow for agents (codeIndex.joern, off by default)", unversioned: true, hint: "optional: levi setup joern (1.8 GB, needs Java 21)" },
-  { cmd: "guarddog", role: "malicious-package heuristics (dep-policy guarddog)", args: ["--version"], hint: "optional: uv tool install guarddog" },
+  { cmd: "yr", role: "known malware in packages (dep-policy yara)", args: ["--version"], hint: "levi setup yara-x yara-rules" },
+  { cmd: "guarddog", role: "malicious-package heuristics (dep-policy guarddog)", args: ["--version"], hint: "levi setup guarddog" },
   { cmd: "safe-chain", role: "install firewall (dep-policy safeChain)", args: ["--version"], hint: "optional: https://github.com/AikidoSec/safe-chain" },
   { cmd: "cryptogrep", role: "cryptography inventory", unversioned: true, hint: "optional: uv tool install git+https://github.com/trailofbits/cryptogrep" },
   { cmd: "cosign", role: "verify opengrep release signatures", args: ["version"], hint: "optional: https://docs.sigstore.dev/cosign/system_config/installation/" },
@@ -78,6 +84,30 @@ export async function doctor(root: string, opts: { json?: boolean; packageSettin
   for (const t of TOOLS) {
     const v = t.unversioned ? ((await which(t.cmd)) ? "installed" : null) : await versionOf(t.cmd, t.args);
     checks.push({ name: t.cmd, role: t.role, ok: v ? true : t.required ? false : "warn", detail: v ?? `missing — ${t.hint}` });
+  }
+  if (await which("yr")) {
+    const rules = yaraRules();
+    checks.push({ name: "yara rules", role: "what yr looks for", ok: rules ? true : "warn", detail: rules ? path.basename(path.dirname(rules)) : "missing — levi setup yara-rules" });
+  }
+  {
+    const days = daysSinceUpdate();
+    const every = remindDays();
+    checks.push({
+      name: "last update",
+      role: "of scanners and rules, with levi",
+      ok: days !== null && days <= (every || 30) ? true : "warn",
+      detail: `${lastUpdateText(days)}${days !== null && days <= (every || 30) ? "" : " — levi update"}`,
+    });
+  }
+  if ((await sastBinary(cfg)) === "opengrep") {
+    const others = cfg.scanners.rules.filter((r) => r !== "builtin" && !REGISTRY_RULES.test(r));
+    if (!others.length)
+      checks.push({
+        name: "opengrep rules",
+        role: "what opengrep looks for",
+        ok: "warn",
+        detail: "only levi's own few: opengrep cannot load Semgrep's online rules. For more, install semgrep and set scanners.sast: semgrep, or add rule folders to scanners.rules",
+      });
   }
   const semgrepPath = await which("semgrep");
   if (semgrepPath?.startsWith("/snap/")) {

@@ -56,6 +56,7 @@ levi is a deterministic pipeline that calls an LLM only at specific steps. Scann
 | `src/detect/app-checks.ts` | common mistakes in web apps: open Supabase and Firebase rules, keys in the browser, routes without a login check |
 | `src/detect/model-files.ts` | AI model files that can run code when loaded |
 | `src/detect/approvals.ts` | approved skills, MCP servers and hooks |
+| `src/deps/yara.ts` | known malware in the files of a package, with YARA-X |
 | `src/deps/malware.ts`, `src/deps/names.ts`, `src/util/flat-view.ts` | an agent reads a package; names that look like a popular one; the renamed copy the agent sees |
 | `src/deps/osv.ts`, `src/triage/reachability.ts` | OSV advisories for `incident` and `watch`; does your code reach a vulnerability? |
 | `src/detect/publish-checks.ts`, `src/detect/advice.ts` | registry tokens stored in CI; tools to use for what levi does not do |

@@ -96,7 +96,7 @@ More: [legacy projects](legacy.md).
 |---|---|
 | `levi go` | [README](../README.md#the-easy-way-levi-go) |
 | `levi secure` | [One command: `levi secure`](secure.md) |
-| `levi setup` | [README](../README.md#2-scanners-levi-setup) |
+| `levi setup`, `levi update` | [README](../README.md#2-scanners-levi-setup) |
 | `levi findings` | [README](../README.md#what-lives-in-levi) |
 | `levi editor`, `levi next`, `levi hook` | [In your editor and before every commit](coding-agents.md) |
 | `levi ci init` | [GitHub Actions](github-actions.md) |

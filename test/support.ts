@@ -21,12 +21,14 @@ import type * as Exec from "../src/util/exec.js";
 type Reply = string | Partial<Exec.RunResult>;
 /** Scripted programs by name. git, tar, sh and node are real; anything else is "not installed". */
 export const programs = new Map<string, (args: string[], opts: Exec.RunOptions) => Reply | Promise<Reply>>();
+/** Where a scripted program is, when that is not /usr/bin. */
+export const places = new Map<string, string>();
 export const ran: Array<{ cmd: string; args: string[]; opts: Exec.RunOptions }> = [];
 const REAL = new Set(["git", "tar", "sh", "node"]);
 
 /** Use as: vi.mock("../src/util/exec.js", async (orig) => (await import("./support.js")).fakeExec(await orig())) */
 export function fakeExec(real: typeof Exec): typeof Exec {
-  const which: typeof Exec.which = async (cmd) => (programs.has(cmd) ? `/usr/bin/${cmd}` : REAL.has(cmd) ? real.which(cmd) : null);
+  const which: typeof Exec.which = async (cmd) => places.get(cmd) ?? (programs.has(cmd) ? `/usr/bin/${cmd}` : REAL.has(cmd) ? real.which(cmd) : null);
   const run: typeof Exec.run = async (cmd, args, opts = {}) => {
     ran.push({ cmd, args, opts });
     const program = programs.get(cmd);

@@ -355,6 +355,8 @@ describe("levi setup", () => {
     expect(await run({ yes: false })).toBe(1);
     await expect(run({ tools: ["nmap"] })).rejects.toThrow("unknown tool(s): nmap");
     for (const t of TOOLS) programs.set(t.bin, () => "");
+    write(toolsHome(), { "yara-rules/v1.0/yara-rules-core.yar": "rule x {}" });
+    serve([release([asset("yara-forge-rules-core.zip", raw)])]);
     expect(await setup(levi(repo()).root, {})).toBe(0);
     expect(io.err()).toContain("everything is already installed");
   });

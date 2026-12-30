@@ -75,14 +75,18 @@ levi's own dependencies are under the same supply-chain rules it applies to your
 levi setup --dry-run                # what would be installed, from which release, verified how
 levi setup                          # install whatever is missing (asks first; -y to skip)
 levi setup opengrep zizmor --force  # (re)install specific tools
+levi setup guarddog                 # heuristics for malicious packages (120 MB, needs uv)
+levi update                         # newer versions of what levi installed, and newer malware rules
 ```
 
-`levi setup` installs **opengrep, gitleaks, osv-scanner, trivy, zizmor** and, on Linux, **codegraph** from their GitHub releases, with the same rules as the dependency gate:
+`levi setup` installs **opengrep, gitleaks, osv-scanner, trivy, zizmor, yara-x** with **yara-rules** and, on Linux, **codegraph** from their GitHub releases, with the same rules as the dependency gate:
 
 - **Cooldown**: it uses the newest stable release published at least 7 days ago (`cooldownDays` from `.levi/dep-policy.yaml`, or `--min-age <days>`). Drafts and pre-releases are skipped. A newer release that is still too young is shown as skipped.
 - **Verified**: the download's SHA-256 must match GitHub's per-asset digest, or the release's checksums file. A release with neither is refused. When a release ships a cosign signature (opengrep does) and `cosign` is installed, the signature is checked against the project's release workflow identity. `--require-signatures` makes that mandatory.
 - **No scripts**: no `curl | bash`. Binaries go to `~/.local/share/levi/tools/<tool>/<version>/` and are linked from `~/.local/bin`. A file there that levi did not create is left alone. Release lookups use `gh` when it is logged in (higher rate limit), otherwise the public API.
-- Linux and macOS, x86_64 and arm64. Tools already on `PATH` are left alone unless you pass `--force`.
+- **Kept up to date**: old rules find less and say nothing. So before `scan`, `secure`, `go` and `deps`, levi asks whether to update when the last `levi update` was 7 days ago. Set `updates: { remindDays: 30 }` in `~/.config/levi/config.yaml` for another interval, or 0 for never. It does not ask in CI, and what you installed in another way it only names.
+- **opengrep has few rules of its own here**: it cannot load Semgrep's online rules, so without more it runs only levi's built-in ones. Install semgrep and set `scanners.sast: semgrep` for those, or name rule folders in `scanners.rules` in your own config; `levi update` pulls them when they are git checkouts.
+- Linux and macOS, x86_64 and arm64. Tools already on `PATH` are left alone unless you pass `--force`; the YARA rules, new every week, are brought up to date each time.
 
 | tool | used for | needed |
 |---|---|---|
@@ -92,6 +96,7 @@ levi setup opengrep zizmor --force  # (re)install specific tools
 | osv-scanner | vulnerable dependencies | recommended |
 | trivy | IaC misconfiguration (and SCA without osv-scanner) | optional |
 | zizmor | GitHub Actions security (replaces levi's built-in workflow rules when present) | optional |
+| yara-x (`yr`) and yara-rules | known malware in the files of packages | recommended |
 | codegraph | the code index for agents (Linux) | recommended |
 | joern | data flow for agents (Linux) | optional |
 | cosign | verifying opengrep's release signatures during `setup` | optional |

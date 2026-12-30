@@ -1,9 +1,25 @@
 import { createHash } from "node:crypto";
-import { chmodSync, createWriteStream, lstatSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  createWriteStream,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statfsSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { readZip } from "../deps/archive.js";
 import { run, which } from "../util/exec.js";
 
 /**
@@ -32,8 +48,8 @@ export interface ToolSpec {
   role: string;
   /** Does this release asset hold the binary for the platform? */
   asset: (name: string, p: Platform) => boolean;
-  /** raw = the asset is the binary; tar.gz = extract `bin` from it; bundle, zip = a program that needs all files of its archive. */
-  kind: "raw" | "tar.gz" | "bundle" | "zip";
+  /** raw = the asset is the binary; tar.gz = extract `bin` from it; bundle, zip = a program that needs all files of its archive; data = the file `bin` from a zip, not a program. */
+  kind: "raw" | "tar.gz" | "bundle" | "zip" | "data";
   /** Installed only when it is named: big, and off by default in levi. */
   optional?: boolean;
   /** Other programs in the archive to link (kind zip). */
@@ -100,6 +116,22 @@ export const TOOLS: ToolSpec[] = [
     asset: (n, p) => p.os === "linux" && n === `codegraph-linux-${p.arch}.tar.gz`,
   },
   {
+    name: "yara-x",
+    bin: "yr",
+    repo: "VirusTotal/yara-x",
+    role: "known malware in packages",
+    kind: "tar.gz",
+    asset: (n, p) => new RegExp(`^yara-x-v[\\d.]+-${p.arch === "x64" ? "x86_64" : "aarch64"}-${p.os === "darwin" ? "apple-darwin" : "unknown-linux-gnu"}\\.tar\\.gz$`).test(n),
+  },
+  {
+    name: "yara-rules",
+    bin: "yara-rules-core.yar",
+    repo: "YARAHQ/yara-forge",
+    role: "rules for yara-x, new every week",
+    kind: "data",
+    asset: (n) => n === "yara-forge-rules-core.zip",
+  },
+  {
     name: "joern",
     bin: "joern",
     also: ["joern-parse"],
@@ -148,6 +180,24 @@ export interface Pick {
   ageDays: number;
   /** Newer stable releases skipped because of the cooldown. */
   skippedNewer: string[];
+}
+
+/** The version of a tool that levi installed, or null: not here, or installed in another way. */
+export async function ownVersion(tool: ToolSpec): Promise<string | null> {
+  if (tool.kind === "data") return dataVersions(tool)[0] ?? null;
+  const at = await which(tool.bin);
+  try {
+    const rel = path.relative(realpathSync(path.join(toolsHome(), tool.name)), realpathSync(at ?? ""));
+    return rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep)[0]! : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `have` is as new as the release picked: with a longer cooldown than last time it can be newer. */
+export function isCurrent(have: string, p: Pick, releases: Release[]): boolean {
+  const mine = releases.find((r) => r.tag_name === have)?.published_at;
+  return have === p.release.tag_name || (!!mine && Date.parse(mine) >= Date.parse(p.release.published_at!));
 }
 
 /** Newest stable release at least `minAgeDays` old that has a binary for the platform. */
@@ -243,6 +293,24 @@ export interface InstallResult {
 
 export function toolsHome(): string {
   return path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "levi", "tools");
+}
+/** Versions of a tool of kind "data" that are here, newest first. */
+export function dataVersions(tool: ToolSpec): string[] {
+  try {
+    const home = path.join(toolsHome(), tool.name);
+    return readdirSync(home)
+      .filter((v) => existsSync(path.join(home, v, tool.bin)))
+      .sort()
+      .reverse();
+  } catch {
+    return [];
+  }
+}
+/** The installed YARA rules. */
+export function yaraRules(): string | null {
+  const tool = TOOLS.find((t) => t.name === "yara-rules")!;
+  const v = dataVersions(tool)[0];
+  return v ? path.join(toolsHome(), tool.name, v, tool.bin) : null;
 }
 export function binDir(): string {
   return path.join(os.homedir(), ".local", "bin");
@@ -427,6 +495,23 @@ export async function installPick(pick: Pick, opts: { requireSignature: boolean 
       rmSync(dir, { recursive: true, force: true });
       throw new Error(`${tool.name}: the build attestation does not hold; nothing installed\n${v.stderr.slice(-400)}`);
     }
+  }
+
+  if (tool.kind === "data") {
+    const home = path.dirname(dir);
+    let body: Buffer | undefined;
+    try {
+      body = [...readZip(data)].find(([n]) => path.posix.basename(n) === tool.bin)?.[1];
+    } finally {
+      if (!body?.length) rmSync(dir, { recursive: true, force: true });
+    }
+    if (!body?.length) throw new Error(`${tool.name}: ${tool.bin} not found in ${asset.name}; nothing installed`);
+    const file = path.join(dir, tool.bin);
+    writeFileSync(file, body);
+    rmSync(dl, { force: true });
+    // Older versions that levi put here are of no more use.
+    for (const v of dataVersions(tool)) if (v !== release.tag_name) rmSync(path.join(home, v), { recursive: true, force: true });
+    return { tool: tool.name, version: release.tag_name, path: file, sha256: actual, verifiedBy, warnings };
   }
 
   let binPath = path.join(dir, tool.bin);

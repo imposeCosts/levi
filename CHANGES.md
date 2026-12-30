@@ -2,6 +2,19 @@
 
 Newest first. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may change behaviour, and such changes are listed under "Changed".
 
+## Unreleased
+
+### Added
+
+- **`levi update`** brings the scanners, YARA rules and GuardDog that levi installed up to date, with the cooldown and checks of `levi setup`, and pulls git checkouts with rules that your own `scanners.rules` names. Before `scan`, `secure`, `go` and `deps` levi offers this when the last update was 7 days ago (`updates.remindDays` in your own config; 0 switches it off). Without a terminal it says so in one line.
+- `levi setup guarddog` installs GuardDog with uv: versions past the cooldown, ready-made builds only.
+- `levi doctor` shows when levi last updated, and that opengrep has only levi's own few rules when no others are set.
+- **YARA scan of package files.** Before a new or updated npm, PyPI or Cargo package is let through, its files are checked against the [YARA Forge](https://github.com/YARAHQ/yara-forge) core rules for known malware, compiled files too, which no agent can read. A match is held for a person. `levi setup` installs `yara-x` and `yara-rules`; `yara: on`, `auto` (default: when installed) or `off` in `.levi/dep-policy.yaml`. See [the dependency gate](docs/dependency-gate.md#yara-known-malware-in-the-files).
+
+### Changed
+
+- **GuardDog runs when it is installed** (`guarddog: auto`, the new default; `true` also reviews what it could not scan, `false` switches it off). For npm, PyPI and Cargo it now scans the file that levi downloaded and checked: its own download fails on some systems. Only scores above 5 count, not above 3, and for an update only what the version in use did not already have.
+
 ## 0.4.0 (2026-12-30)
 
 ### Added
@@ -21,6 +34,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 ### Fixed
 
 - opencode sometimes got its task before levi's tools were there, and answered without having read anything. levi now waits for them.
+- The log of a run showed only the folder of a command that opencode ran, not the command.
 
 ## 0.3.0 (2026-12-28)
 

@@ -1,4 +1,6 @@
-import { gzipSync } from "node:zlib";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DepPolicy } from "../src/config/schema.js";
 import { readTarGz, readZip } from "../src/deps/archive.js";
@@ -6,7 +8,7 @@ import { contentsCheck, contentsDiff, packageContents, riskyChanges } from "../s
 import { fromPurl } from "../src/deps/ecosystems.js";
 import { collectDeepEvidence, collectEvidence, type Evidence } from "../src/deps/evidence.js";
 import { evaluate } from "../src/deps/gate.js";
-import { guardDogScan, guardDogSignal, parseGuardDog } from "../src/deps/guarddog.js";
+import { guardDogCheck, guardDogScan, guardDogSignal, parseGuardDog } from "../src/deps/guarddog.js";
 import { lockDiff, LOCKFILES, readLockfiles } from "../src/deps/lockfile.js";
 import { compareLocks, lockedPackages, lockKind } from "../src/deps/lock-sources.js";
 import { directDependencies, registryOutdated, registryVersions } from "../src/deps/outdated.js";
@@ -176,7 +178,7 @@ describe("package contents", () => {
     expect([...(await packageContents(p)).keys()]).toEqual(["sdist/setup.py", "sdist/evil.pth", "wheel/p/__init__.py", "wheel/dist-info/METADATA"]);
     expect(await collectDeepEvidence(p, DepPolicy.parse({ guarddog: true }))).toEqual({
       contents: { ok: true, changes: ["contains sdist/evil.pth: .pth file (Python runs its import lines at every start)"] },
-      guarddog: { ok: false, error: "guarddog is not installed (uv tool install guarddog)" },
+      guarddog: { ok: false, error: "guarddog is not installed (levi setup guarddog)" },
       verification: { ok: true, attestation: "unchecked", detail: "PyPI gave no readable attestation (HTTP 200)" },
     });
   });
@@ -294,7 +296,31 @@ describe("GuardDog", () => {
     await guardDogScan(p);
     expect(ran.filter((r) => r.cmd === "guarddog").map((r) => r.args.slice(0, 5))).toEqual([["go", "scan", "example.com/m", "--version", "v1.0.0"]]);
     programs.set("guarddog", () => ({ exitCode: 2, stderr: "boom" }));
-    expect(await guardDogScan(npm)).toEqual({ ok: false, error: "exit 2: boom" });
+    expect(await guardDogScan({ ...p, name: "example.com/n" })).toEqual({ ok: false, error: "exit 2: boom" });
+  });
+
+  it("scans the file levi checked, and reports only what the version in use did not have", async () => {
+    const file = (v: string) => tarGz({ [`dogs-${v}/src/lib.rs`]: v });
+    const reply = (b: Buffer) => () => new Response(new Uint8Array(b));
+    stubFetch(
+      ["1.0.0", "1.1.0", "1.2.0"].flatMap((v): Array<[RegExp, unknown]> => [
+        [new RegExp(`static.*${v}`), reply(file(v))],
+        [new RegExp(`api.*${v}`), { version: { checksum: sha(file(v)) } }],
+      ]),
+    );
+    const risk = (name: string, v: string) => ({ name, severity: "high", file_path: null, threat_location: `dogs-${v}/src/lib.rs:2` });
+    programs.set("guarddog", (args, o) => {
+      const text = gunzipSync(readFileSync(args[2]!)).toString("latin1");
+      const v = /dogs-(\d\.\d\.\d)/.exec(text)![1]!;
+      expect(o.env?.TMPDIR).toBe(path.join(path.dirname(args[2]!), "tmp"));
+      return JSON.stringify({ risk_score: { score: v === "1.1.0" ? 6 : 8, label: "x" }, risks: [risk("exec", v), ...(v === "1.2.0" ? [risk("exfil", v)] : [])] });
+    });
+    const at = (version: string, from?: string) => guardDogCheck({ ecosystem: "cargo", name: "dogs", version, ...(from ? { from } : {}) });
+    expect(guardDogSignal(await at("1.2.0"))).toBe("GuardDog risk 8/10: high exec in src/lib.rs; high exfil in src/lib.rs");
+    expect(guardDogSignal(await at("1.2.0", "1.0.0"))).toBe("GuardDog risk 8/10, new since 1.0.0: high exfil in src/lib.rs");
+    expect(guardDogSignal(await at("1.1.0", "1.0.0"))).toBeNull();
+    expect(guardDogSignal(await at("1.0.0", "1.1.0"))).toBe("GuardDog risk went from 6 to 8 out of 10");
+    expect(ran.filter((r) => r.cmd === "guarddog").every((r) => r.args[0] === "crates")).toBe(true);
   });
 });
 

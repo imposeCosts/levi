@@ -174,7 +174,7 @@ describe("gate signals", () => {
     expect(go({ contents: { ok: false, error: "HTTP 500" } })).toMatchObject({ verdict: "allow", signals: [expect.stringContaining("not compared")] });
     expect(go({ guarddog: { ok: true, score: 9, risks: ["high exfiltration"] } }).verdict).toBe("review");
     expect(go({ guarddog: { ok: true, score: 2, risks: ["low"] } }).verdict).toBe("allow");
-    expect(go({ guarddog: { ok: false, error: "not installed" } }).verdict).toBe("review");
+    expect(go({ guarddog: { ok: false, error: "not installed" } })).toMatchObject({ verdict: "allow", notes: ["GuardDog could not check it: not installed"] });
   });
 
   it("says when a package is not on the public registry", () => {

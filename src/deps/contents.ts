@@ -66,40 +66,64 @@ export function packageContents(p: PackageRef): Promise<Contents> {
   return hit;
 }
 
+/** A published file as it came from the registry, checked against its hash. */
+export interface Archive {
+  kind: "npm" | "crate" | "sdist" | "wheel";
+  data: Buffer;
+}
+const archives = new Map<string, Promise<Archive[]>>();
+
+export function packageArchives(p: PackageRef): Promise<Archive[]> {
+  const key = `${p.ecosystem}:${p.name}@${p.version}`;
+  let hit = archives.get(key);
+  if (!hit) {
+    hit = fetchArchives(p);
+    if (archives.size >= 4) archives.delete(archives.keys().next().value!);
+    archives.set(key, hit);
+    hit.catch(() => archives.delete(key));
+  }
+  return hit;
+}
+
 async function load(p: PackageRef): Promise<Contents> {
   const out: Contents = new Map();
   const stripTop = (n: string) => n.slice(n.indexOf("/") + 1);
+  for (const { kind, data } of await packageArchives(p)) {
+    if (kind === "wheel") for (const [n, b] of readZip(data)) out.set(`wheel/${n.replace(/^[^/]+\.(dist-info|data)\//, "$1/")}`, b);
+    else for (const [n, b] of readTarGz(data)) out.set(kind === "sdist" ? `sdist/${stripTop(n)}` : stripTop(n), b);
+  }
+  if (out.size === 0 && p.ecosystem !== "cargo") throw new Error(p.ecosystem === "npm" ? "the archive is empty" : "no source archive or wheel to read");
+  return out;
+}
+
+async function fetchArchives(p: PackageRef): Promise<Archive[]> {
   if (p.ecosystem === "cargo") {
     if (!/^[\w-]+$/.test(p.name) || !/^[\w.+-]+$/.test(p.version)) throw new Error("unexpected crate name or version");
     const meta = await fetchJson<{ version?: { checksum?: string } }>(`https://crates.io/api/v1/crates/${p.name}/${encodeURIComponent(p.version)}`);
     const data = await download(`https://static.crates.io/crates/${p.name}/${p.name}-${encodeURIComponent(p.version)}.crate`, "static.crates.io", meta.data?.version?.checksum ?? "");
-    for (const [n, b] of readTarGz(data)) out.set(stripTop(n), b);
-    return out;
+    return [{ kind: "crate", data }];
   }
   if (p.ecosystem === "npm") {
     const name = p.name.startsWith("@") ? `@${encodeURIComponent(p.name.slice(1))}` : encodeURIComponent(p.name);
     const meta = await fetchJson<{ dist?: { tarball?: string; integrity?: string } }>(`https://registry.npmjs.org/${name}/${encodeURIComponent(p.version)}`);
     const sha512 = /(?:^|\s)sha512-([A-Za-z0-9+/=]+)/.exec(meta.data?.dist?.integrity ?? "")?.[1] ?? "";
     const data = await download(meta.data?.dist?.tarball ?? "https://missing.invalid", "registry.npmjs.org", Buffer.from(sha512, "base64").toString("hex"), "sha512");
-    for (const [n, b] of readTarGz(data)) out.set(stripTop(n), b);
-    if (out.size === 0) throw new Error("the archive is empty");
-    return out;
+    return [{ kind: "npm", data }];
   }
   if (p.ecosystem !== "pypi") throw new Error(`package contents are not available for ${p.ecosystem}`);
   const meta = await fetchJson<{ urls?: PypiFile[] }>(`https://pypi.org/pypi/${encodeURIComponent(p.name)}/${encodeURIComponent(p.version)}/json`);
   const urls = meta.data?.urls ?? [];
   const sdist = urls.find((f) => f.packagetype === "sdist" && /\.(tar\.gz|tgz)$/.test(f.filename ?? ""));
   const wheel = pickWheel(urls);
+  const out: Archive[] = [];
   for (const [kind, f] of [
     ["sdist", sdist],
     ["wheel", wheel],
   ] as const) {
     if (!f?.url) continue;
-    const data = await download(f.url, "files.pythonhosted.org", f.digests?.sha256 ?? "");
-    if (kind === "sdist") for (const [n, b] of readTarGz(data)) out.set(`sdist/${stripTop(n)}`, b);
-    else for (const [n, b] of readZip(data)) out.set(`wheel/${n.replace(/^[^/]+\.(dist-info|data)\//, "$1/")}`, b);
+    out.push({ kind, data: await download(f.url, "files.pythonhosted.org", f.digests?.sha256 ?? "") });
   }
-  if (out.size === 0) throw new Error("no source archive or wheel to read");
+  if (!out.length) throw new Error("no source archive or wheel to read");
   return out;
 }
 

@@ -14,7 +14,9 @@ export interface TurnUsage {
   costUsd?: number;
 }
 
-const hasInput = (v: unknown) => !!v && typeof v === "object" && Object.keys(v).length > 0;
+const hasInput = (v: unknown): v is object => !!v && typeof v === "object" && Object.keys(v).length > 0;
+/** opencode first says only where a command runs, and what it is in the next update. */
+const whole = (v: unknown) => hasInput(v) && Object.keys(v).some((k) => k !== "cwd" && k !== "workdir");
 
 /** ACP `session/update` notifications → levi's `agent.*` events, and the agent's answer. */
 export class Turn {
@@ -76,10 +78,10 @@ export class Turn {
     }
     const t = known ?? { name: "tool", logged: false };
     if (u.title) t.name = u.title;
-    if (hasInput(u.rawInput)) t.input = u.rawInput;
+    if (hasInput(u.rawInput)) t.input = { ...(t.input as object | undefined), ...u.rawInput };
     this.tools.set(u.toolCallId, t);
     // The input often follows in a later update.
-    if (t.input !== undefined || u.status === "completed" || u.status === "failed") this.logTool(t);
+    if (whole(t.input) || u.status === "completed" || u.status === "failed") this.logTool(t);
   }
 
   private logTool(t: { name: string; input?: unknown; logged: boolean }): void {
