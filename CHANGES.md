@@ -6,7 +6,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ### Added
 
-- `levi scan --passes 2` (or `triage.hunt.passes`): agents read your code a second time for what the first pass missed, and levi merges the results.
+- `levi scan` has a second agent read each file again for what the first one missed, and merges the results. On by default: reading your code takes about twice as long and costs twice as much as before. `--passes 1` or `triage.hunt.passes: 1` reads once.
 
 ### Changed
 

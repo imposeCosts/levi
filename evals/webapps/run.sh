@@ -1,6 +1,6 @@
 #!/bin/bash
 # run.sh <app> <setup> <round>: levi reads one application of setup.sh. app: retire, books, books-ok.
-#   setup: base = levi before the change ($WEBAPPS/build-base); check = with the missing-protections check;
+#   setup: base = levi before the change ($WEBAPPS/build-base); check = with the missing-protections check, one pass;
 #          check2 = the same with a second pass (both $WEBAPPS/build-new)
 # run.sh all [rounds]: every application and setup, mixed, so that a slow hour hits all setups alike. Finished runs are kept.
 # Needs MODEL_URL, MODEL and UNSLOTH_API_KEY, like ../dvwa/run.sh. No Tariff, so that the prompt is the only difference.
@@ -14,7 +14,7 @@ if [ "${1:-}" = all ]; then
 fi
 app=${1:?app}; setup=${2:?setup}; n=${3:?round}; id=$app.$setup.$n; port=${PORT:-18893}
 : "${MODEL_URL:?}" "${MODEL:?}" "${UNSLOTH_API_KEY:?}"
-build=$w/build-new; more=(); case $setup in base) build=$w/build-base ;; check) ;; check2) more=(--passes 2) ;; *) echo "no setup $setup" >&2; exit 1 ;; esac
+build=$w/build-new; more=(); case $setup in base) build=$w/build-base ;; check) more=(--passes 1) ;; check2) more=(--passes 2) ;; *) echo "no setup $setup" >&2; exit 1 ;; esac
 rm -rf "$w"/{runs,homes,res}/"$id"; mkdir -p "$w"/{runs,homes,res}/"$id"; r=$w/res/$id; repo=$w/runs/$id/app; cp -r "$w/base/$app" "$repo"
 export TMPDIR=$w/tmp NO_COLOR=1 XDG_CONFIG_HOME=$w/homes/$id; unset LEVI_TARIFF_URL; cd "$w" || exit 1
 node "$here/../dvwa/relay.mjs" "$port" >> "$r/requests.log" & relay=$!; trap 'kill $relay' EXIT; sleep 1

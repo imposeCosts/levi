@@ -303,7 +303,7 @@ program
   .option("--no-hunt", "agents verify what the scanners report, but do not read the code for more")
   .addOption(new Option("--read-all", "agents read all of your code again, not only new and changed files, without the limit of triage.hunt.maxBatches").conflicts(["since"]))
   .addOption(
-    new Option("--passes <n>", "how often agents read each file, 1 to 3: a later pass looks for what the earlier ones missed (default: triage.hunt.passes)")
+    new Option("--passes <n>", "how often agents read each file, 1 to 3: a later pass looks for what the earlier ones missed, and costs as much again (default: triage.hunt.passes, which is 2)")
       .argParser((v) => {
         if (!/^[123]$/.test(v)) throw new InvalidArgumentError("give 1, 2 or 3");
         return Number(v);

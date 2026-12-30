@@ -37,7 +37,8 @@ let st: ProjectState;
 let out: ReturnType<typeof capture>;
 const scanners = (findings: object[] = [], skipped: Array<{ scanner: string; reason: string }> = []) =>
   vi.mocked(scanRepo).mockResolvedValue({ findings: findings as never, ran: skipped.length ? [] : ["opengrep"], completeTools: skipped.length ? [] : ["opengrep"], skipped });
-const scan = (o: object = {}) => runScan(root, { minSeverity: "medium", ...o });
+/** One pass, unless a test asks for more: { passes: undefined } takes the default. */
+const scan = (o: object = {}) => runScan(root, { minSeverity: "medium", passes: 1, ...o });
 const roles = (a: ReturnType<typeof agents>) => a["claude-code"].calls.map((c) => c.role);
 
 beforeEach(() => {
@@ -255,14 +256,17 @@ describe("a second pass", () => {
     expect(out.err()).toContain("pass 2 added 1 possible problem(s)");
   });
 
-  it("is off unless asked for, by the option or the config", async () => {
-    const one = passes(answer([]));
-    await scan();
-    expect(hunts(one)).toHaveLength(1);
-    levi(root, { triage: { hunt: { passes: 2 } } });
+  it("is on by default, and the option or the config turns it off", async () => {
     const two = passes(answer([]));
-    await scan({ readAll: true });
+    await scan({ passes: undefined });
     expect(hunts(two)).toHaveLength(2);
+    const option = passes(answer([]));
+    await scan({ readAll: true });
+    expect(hunts(option)).toHaveLength(1);
+    levi(root, { triage: { hunt: { passes: 1 } } });
+    const config = passes(answer([]));
+    await scan({ readAll: true, passes: undefined });
+    expect(hunts(config)).toHaveLength(1);
   });
 
   it("loses nothing when it fails", async () => {
