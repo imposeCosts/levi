@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { StreamableHTTPClientTransport, StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { setTimeout as sleep } from "node:timers/promises";
 import { loadUserConfigRaw } from "../config/user.js";
 import type { PackageRef } from "../deps/ecosystems.js";
 import { toPurl } from "../deps/ecosystems.js";
@@ -27,6 +28,24 @@ const CONNECT_TIMEOUT_MS = 3_000;
 /** After a failure to reach Tariff, nothing waits on it again for this long. */
 const RETRY_AFTER_MS = 60_000;
 const MAX_RESPONSE = 1024 * 1024;
+/** Over its rate limit, or busy, Tariff says when to come back: that is not an outage. */
+const RATE_RETRIES = 3;
+const RATE_WAIT_MS = 5_000;
+const WAITING_MS = RATE_RETRIES * RATE_WAIT_MS;
+
+/** fetch that waits as Retry-After asks, a few times. `attemptMs` limits each try, not the waiting. */
+async function patientFetch(url: string | URL, init: RequestInit = {}, attemptMs?: number): Promise<Response> {
+  for (let retry = 0; ; retry++) {
+    const signals = [init.signal, attemptMs ? AbortSignal.timeout(attemptMs) : null].filter((x) => !!x);
+    const res = await fetch(url, { ...init, ...(signals.length ? { signal: AbortSignal.any(signals) } : {}) });
+    const after = res.headers.get("retry-after");
+    if (!(res.status === 429 || (res.status === 503 && after)) || retry === RATE_RETRIES) return res;
+    await res.body?.cancel();
+    const seconds = after === null ? 1 : Number(after);
+    await sleep(Math.min(RATE_WAIT_MS, Math.max(0, Number.isFinite(seconds) ? seconds * 1000 : 1000)), undefined, init.signal ? { signal: init.signal } : {});
+  }
+}
+const rateLimited = (e: unknown) => e instanceof StreamableHTTPError && e.code === 429;
 
 export interface TariffSettings {
   url: string;
@@ -111,15 +130,20 @@ export function connectTariff(base: string): Promise<Client> {
   if (!client) {
     client = (async () => {
       const c = new Client({ name: "levi", version: VERSION });
-      const t = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), { requestInit: { headers: { "user-agent": UA } } });
+      let connecting = true;
+      const t = new StreamableHTTPClientTransport(new URL(`${base}/mcp`), {
+        requestInit: { headers: { "user-agent": UA } },
+        fetch: (url, init) => patientFetch(url, init, connecting && init?.method === "POST" ? CONNECT_TIMEOUT_MS : undefined),
+      });
       transport = t;
       try {
-        await c.connect(t, { timeout: CONNECT_TIMEOUT_MS });
+        await c.connect(t, { timeout: CONNECT_TIMEOUT_MS + WAITING_MS });
       } catch (e) {
-        markDown((e as Error).message);
+        if (!rateLimited(e)) markDown((e as Error).message);
         await t.close().catch(() => {});
         throw e;
       }
+      connecting = false;
       down = undefined;
       return c;
     })();
@@ -127,6 +151,8 @@ export function connectTariff(base: string): Promise<Client> {
   }
   return client;
 }
+
+const RATE_LIMITED = "Tariff is over its rate limit. It is up: try again in a few seconds.";
 
 /** Call one Tariff MCP tool and return its text. */
 export async function tariffTool(name: string, args: Record<string, unknown>): Promise<{ text: string; isError: boolean }> {
@@ -136,16 +162,18 @@ export async function tariffTool(name: string, args: Record<string, unknown>): P
   try {
     c = await connectTariff(s.url);
   } catch (e) {
+    if (rateLimited(e)) return { text: RATE_LIMITED, isError: true };
     return { text: `Tariff at ${s.url} is not reachable: ${(e as Error).message}`, isError: true };
   }
   try {
-    const r = await c.callTool({ name, arguments: args }, undefined, { timeout: TIMEOUT_MS });
+    const r = await c.callTool({ name, arguments: args }, undefined, { timeout: TIMEOUT_MS + WAITING_MS });
     const text = ((r.content as Array<{ type: string; text?: string }> | undefined) ?? [])
       .filter((x) => x.type === "text" && typeof x.text === "string")
       .map((x) => x.text)
       .join("\n");
     return { text: clip(text || "(empty result)", 24_000), isError: !!r.isError };
   } catch (e) {
+    if (rateLimited(e)) return { text: RATE_LIMITED, isError: true };
     client = undefined; // reconnect next time
     return { text: `Tariff ${name} failed: ${(e as Error).message}`, isError: true };
   }
@@ -158,7 +186,7 @@ export async function tariffTool(name: string, args: Record<string, unknown>): P
 async function getJson<T>(base: string, pathAndQuery: string): Promise<T> {
   const why = tariffDown();
   if (why) throw new Error(`not reachable: ${why}`);
-  const res = await fetch(`${base}${pathAndQuery}`, { headers: { "user-agent": UA, accept: "application/json" }, signal: AbortSignal.timeout(TIMEOUT_MS), redirect: "error" }).catch((e: Error) => {
+  const res = await patientFetch(`${base}${pathAndQuery}`, { headers: { "user-agent": UA, accept: "application/json" }, redirect: "error" }, TIMEOUT_MS).catch((e: Error) => {
     markDown(e.message);
     throw e;
   });

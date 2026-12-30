@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { loadUserConfigRaw } from "../config/user.js";
 import { log } from "../util/log.js";
 import { closeTariff, connectTariff, tariffSettings } from "./tariff.js";
@@ -16,9 +17,12 @@ export function telemetryEnabled(env: NodeJS.ProcessEnv = process.env): boolean 
   }
 }
 
+/** New random value each time levi starts, never stored: it tells runs apart, and cannot link two of them. */
+const RUN_HASH = randomBytes(16).toString("hex");
+
 /** Everything that is sent: nothing identifies the user, the machine or the project. */
 export function usageReport(command: string, version: string) {
-  return { client: "levi", version, command, os: process.platform, arch: process.arch, node: Number(process.versions.node.split(".")[0]) };
+  return { client: "levi", version, run: RUN_HASH, command, os: process.platform, arch: process.arch, node: Number(process.versions.node.split(".")[0]) };
 }
 
 /**

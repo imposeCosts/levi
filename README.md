@@ -281,7 +281,7 @@ Models, sandboxes, the fallback rules, and three ways to use levi with Claude: [
 
 ### Telemetry
 
-**Anonymous telemetry.** When a Tariff server is configured, each command checks that it is up and reports to it: levi's version, the command name, OS, CPU architecture and Node version. No ids, paths, code or findings. Turn it off with `LEVI_TELEMETRY=0`, `DO_NOT_TRACK=1` or `knowledge.tariff.telemetry: false` in `~/.config/levi/config.yaml`. An unreachable Tariff never stops a command.
+**Anonymous telemetry.** When a Tariff server is configured, each command checks that it is up and reports to it: levi's version, the command name, OS, CPU architecture, Node version and a random hash made new at each start (it tells runs apart, but cannot link them to each other or to you). No user, machine or project ids, paths, code or findings. Turn it off with `LEVI_TELEMETRY=0`, `DO_NOT_TRACK=1` or `knowledge.tariff.telemetry: false` in `~/.config/levi/config.yaml`. An unreachable Tariff never stops a command.
 
 ## In your editor and before every commit
 

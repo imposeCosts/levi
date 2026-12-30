@@ -456,10 +456,10 @@ function TARIFF_TOOLS(): ToolDef[] {
     }),
     def({
       name: "tariff_get",
-      description: "Full text of one Tariff document by id (cwe:89, CWE-89, asvs:5.0.0:V1.2.4, owasp-cs:sql-injection-prevention, attack:T1190, nist-800-53:AC-2).",
+      description: "Full text of one Tariff document by id (cwe:89, CWE-89, asvs:5.0.0:V1.2.4, owasp-cs:sql-injection-prevention, attack:T1190, nist-800-53:AC-2). A long document comes as its start and a list of sections: call again with section for the part you need.",
       roles: KNOWLEDGE,
       needs: "tariff",
-      schema: z.object({ id: z.string().min(2).max(120) }),
+      schema: z.object({ id: z.string().min(2).max(120), section: z.string().min(1).max(200).optional().describe("Number or title from the document's section list") }),
       run: async (_ctx, a) => call("get", a),
     }),
     def({

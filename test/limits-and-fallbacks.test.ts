@@ -18,7 +18,7 @@ import { packageContents } from "../src/deps/contents.js";
 import { registryVersions } from "../src/deps/outdated.js";
 import { exposureHints } from "../src/detect/exposure.js";
 import { detectStack } from "../src/detect/stack.js";
-import { closeTariff, resetTariffSettings, tariffSettings, tariffTool } from "../src/knowledge/tariff.js";
+import { closeTariff, resetTariffSettings, tariffDown, tariffSettings, tariffTool } from "../src/knowledge/tariff.js";
 import { startTariffCheck } from "../src/knowledge/telemetry.js";
 import type { Plan } from "../src/plan/plan.js";
 import { runGhSecure } from "../src/scanners/gh-secure.js";
@@ -77,10 +77,12 @@ describe("archive limits", () => {
 });
 
 describe("Tariff over MCP", () => {
-  const server = (reply: (tool: string, args: unknown) => object | number) => {
+  const server = (reply: (tool: string, args: unknown) => object | number, onPost: () => Response | null = () => null) => {
     const tools: Array<[string, unknown]> = [];
     stubFetch([[/\/mcp$/, (_u: string, i?: RequestInit) => {
       if (i?.method !== "POST") return 405;
+      const early = onPost();
+      if (early) return early;
       const m = JSON.parse(String(i.body));
       if (m.id === undefined) return new Response(null, { status: 202 });
       if (m.method === "initialize") return { jsonrpc: "2.0", id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "t", version: "1" } } };
@@ -102,6 +104,25 @@ describe("Tariff over MCP", () => {
     await closeTariff();
   });
 
+  it("waits when it is over the rate limit, and does not call that an outage", async () => {
+    process.env.LEVI_TARIFF_URL = "https://tariff.example";
+    resetTariffSettings();
+    const limit = () => new Response("{}", { status: 429, headers: { "retry-after": "0" } });
+    let refuse = 2;
+    const found = () => ({ content: [{ type: "text", text: "found" }] });
+    server(found, () => (refuse-- > 0 ? limit() : null));
+    expect(await tariffTool("search", { query: "x" })).toEqual({ text: "found", isError: false });
+    for (const connected of [true, false]) {
+      if (!connected) await closeTariff();
+      refuse = Infinity;
+      expect(await tariffTool("search", { query: "x" })).toEqual({ text: expect.stringContaining("over its rate limit"), isError: true });
+      expect(tariffDown()).toBeNull();
+      refuse = 0;
+      expect((await tariffTool("search", { query: "x" })).text).toBe("found");
+    }
+    await closeTariff();
+  });
+
   it("reports usage without anything about the project, unless told not to", async () => {
     process.env.LEVI_TARIFF_URL = "https://tariff.example";
     resetTariffSettings();
@@ -111,7 +132,7 @@ describe("Tariff over MCP", () => {
     write(userConfigDir(), { "config.yaml": "" });
     const tools = server(() => ({ content: [] }));
     await startTariffCheck("scan", "9.9")();
-    expect(tools).toEqual([["report_usage", { client: "levi", version: "9.9", command: "scan", os: process.platform, arch: process.arch, node: expect.any(Number) }]]);
+    expect(tools).toEqual([["report_usage", { client: "levi", version: "9.9", run: expect.stringMatching(/^[0-9a-f]{32}$/), command: "scan", os: process.platform, arch: process.arch, node: expect.any(Number) }]]);
     process.env.DO_NOT_TRACK = "1";
     await startTariffCheck("scan", "9.9")();
     expect(tools).toHaveLength(1);

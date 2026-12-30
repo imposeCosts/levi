@@ -2,6 +2,16 @@
 
 Newest first. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may change behaviour, and such changes are listed under "Changed".
 
+## Unreleased
+
+### Changed
+
+- The anonymous usage report to a configured Tariff now has a random hash, made new each time levi starts and never stored. It tells runs apart, but cannot link them to each other or to you.
+- When Tariff is over its rate limit or busy, levi waits as it asks and tries again, and no longer treats it as down.
+- `tariff_get` can read one section of a long document, such as an OWASP Cheat Sheet.
+- The fix and review agents look up the finding's OWASP Cheat Sheet when a Tariff is configured.
+- Agents look harder at filters that take out characters, and read files with one earlier.
+
 ## 0.3.0 (2026-12-28)
 
 ### Added

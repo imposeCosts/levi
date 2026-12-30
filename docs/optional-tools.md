@@ -76,6 +76,7 @@ scanners:
 [Tariff](https://github.com/imposeCosts/tariff) is imposeCosts' open security knowledge server: OWASP (ASVS 5.0, the Top 10s, Cheat Sheets, WSTG, MASVS), MITRE CWE, CAPEC and ATT&CK, NIST 800-53, CSF and SSDF, policy templates, and continuously updated CVE records, CISA KEV, EPSS and OSV advisories. Point levi at one and:
 
 - agents get `tariff_*` tools, scoped by role like every other tool, to look up and cite standards instead of recalling them: `tariff_search`, `tariff_get`, `tariff_related` (CWE → ASVS requirements, Top 10, Cheat Sheets, CAPEC), `tariff_requirements`, `tariff_vuln` (a CVE with KEV and EPSS, or a package version as a purl) and `tariff_policies` (threat model and plan only). The test writer gets none.
+- the fix and review agents look up the finding's CWE and read the prevention part of its OWASP Cheat Sheet. Long sheets are read by section.
 - the dependency gate adds Tariff as a sixth evidence source: a malicious-package report blocks the update, and a target version hit by a known-exploited CVE goes to review. A Tariff without package data (or with stale data) does not count as an answer.
 
 Run one locally (from `imposeCosts/tariff`):
@@ -94,6 +95,8 @@ knowledge:
 ```
 
 or for one run: `LEVI_TARIFF_URL=http://127.0.0.1:8787 levi secure` (`LEVI_TARIFF_URL=off` turns it off). `levi doctor` shows whether it is reachable and which of its sources are stale.
+
+Over Tariff's rate limit (120 requests a minute by default), levi waits and tries again. For your own server, raise it: `TARIFF_RATE=6000 TARIFF_BURST=1000 node dist/cli.js serve --http 127.0.0.1:8787`.
 
 What leaves your machine: search words, ids (CWE-89, CVE-…) and package names and versions, never code. Only you choose the server: the setting is read from the environment and your user config, never from the repository's `.levi/config.yaml`, because a server picked by a repository's author would learn which packages and weaknesses you look at. Plain `http` is accepted only for localhost. Tariff's answers are third-party text, so they reach the agent inside `<untrusted>` blocks like everything else it reads.
 

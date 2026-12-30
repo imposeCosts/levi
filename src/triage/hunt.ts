@@ -42,6 +42,22 @@ const MAX_PER_BATCH = 10;
 /** How far the line an agent names may be from the line it quotes. */
 const NEAR = 40;
 
+/**
+ * Input "cleaned" by taking out shell or path characters: a deny-list, which usually misses some (CWE-184).
+ * In PHP, JavaScript and Python, and only where the replacement is empty: tidying whitespace or a slug is no filter.
+ */
+export const STRIPS_CHARACTERS = new RegExp(
+  [
+    /str_i?replace\s*\(\s*array_keys\s*\(/,
+    /str_i?replace\s*\(\s*(?:\[|array\s*\()?\s*(?:(?:'[^'\n]{1,12}'|"[^"\n]{1,12}")\s*,\s*){0,20}?['"](?:[;|&`]{1,2}|\.\.[\\/]{0,2})\s?['"][^\n]{0,200}?,\s*(?:''|"")\s*,/,
+    /(?:preg_replace|\bre\.sub)\s*\(\s*r?['"][^\n]{0,80}?(?:\[(?!\^)[^\]\n]{0,60}[;|&`][^\]\n]{0,60}\]|\\\.\\\.)[^\n]{0,80}?['"]\s*,\s*r?(?:''|"")/,
+    /\.replace(?:All)?\s*\(\s*\/[^\n]{0,80}?(?:\[(?!\^)[^\]\n]{0,60}[;|&`][^\]\n]{0,60}\]|\\\.\\\.)[^\n]{0,80}?\/[a-z]*\s*,\s*(?:''|"")/,
+    /\.replace(?:All)?\s*\(\s*['"](?:[;|&`]{1,2}|\.\.[\\/]{0,2})['"]\s*,\s*(?:''|"")/,
+  ]
+    .map((r) => r.source)
+    .join("|"),
+);
+
 /** What makes a file worth reading first: outside input, and places where it can do harm. */
 const SIGNS: Array<[RegExp, number]> = [
   [/\b(req|request|ctx|event)\.(headers?|body|query|params|cookies?|url|files?|args|form|json|GET|POST)\b|\$_(GET|POST|REQUEST|COOKIE|SERVER|FILES)|@(Get|Post|Put|Delete|Patch|Request)Mapping|http\.(Request|HandleFunc)|\bgetParameter\(/, 4],
@@ -54,6 +70,7 @@ const SIGNS: Array<[RegExp, number]> = [
   [/innerHTML|dangerouslySetInnerHTML|v-html|\|\s*safe\b|mark_safe|render_template_string/, 2],
   [/cache-control|\bcache(Key)?\b|proxy|x-forwarded/i, 2],
   [/\b(createHash|createCipher\w*|Math\.random|md5|sha1|crypto)\b/i, 1],
+  [STRIPS_CHARACTERS, 3],
 ];
 
 export interface CodeFile {
