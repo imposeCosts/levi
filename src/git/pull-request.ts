@@ -229,6 +229,8 @@ export async function openDraftPr(cwd: string, p: NewPull): Promise<string> {
   const pr = await run("gh", ["pr", "create", "--draft", "--title", p.title, "--body", body, "--head", p.branch, ...(p.base ? ["--base", p.base] : [])], { ...NET, cwd });
   const open = pr.exitCode !== 0 && /already exists:\s*(https:\/\/\S+)/.exec(pr.stderr)?.[1];
   if (open) return open;
+  // An error message, not SQL.
+  // nosemgrep: tainted-sql-string
   if (pr.exitCode !== 0) throw new Error(`gh pr create failed: ${pr.stderr}`);
   return pr.stdout.trim();
 }

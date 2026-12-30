@@ -293,6 +293,8 @@ export async function zipBlocked(tool: ToolSpec, asset: ReleaseAsset): Promise<s
   if (!(await which("unzip"))) return "it needs unzip: install it first";
   if (tool.java) {
     const v = (await which("java")) ? await run("java", ["-version"], { timeoutMs: 30_000 }) : null;
+    // RegExp.exec, not a command.
+    // nosemgrep: child-process-injection
     const major = Number(/version "(\d+)/.exec(`${v?.stderr}${v?.stdout}`)?.[1] ?? 0);
     if (major < tool.java) return `it needs Java ${tool.java} or newer (${major ? `found ${major}` : "found none"}), e.g. \`sudo apt install openjdk-${tool.java}-jre-headless\``;
   }
