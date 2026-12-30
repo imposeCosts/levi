@@ -21,6 +21,14 @@ describe("scripts in PHP files", () => {
     check("<script><?php if ($a): ?>render(1);<?php endif ?></script>", "render(1);");
   });
 
+  it("are read quickly in a file made to be slow", () => {
+    const n = 200_000;
+    const started = performance.now();
+    for (const part of ["<<<A\n", "<script>", "<script ", "<script>a</script>"]) phpScripts((part.startsWith("<<<") ? "<?php " : "") + part.repeat(n / part.length));
+    for (const part of ["{$", "${"]) phpScripts(`<?php "${part.repeat(n / 2)}"`);
+    expect(performance.now() - started).toBeLessThan(5000); // was over a minute
+  });
+
   it("are found in strings, with their quotes and variables", () => {
     check('<?php\n$html .= "\n<script>\n\trender(\\"a\\", {$x->y[\'z\']}, $n);\n</script>";', 'render( "a ", 0 , 0 );');
     check("<?php echo '<script>render(\\'a\\')</script>';", "render( 'a ')");
@@ -57,6 +65,12 @@ describe("writing them for the scanners", () => {
     expect(existsSync(path.join(dest, "secret.php.0.js"))).toBe(false);
     expect(readFileSync(path.join(dest, ".semgrepignore"), "utf8")).toBe("b/\n");
     expect(writePhpScripts(root, path.join(tmp(), "s"), [], ["z.html", "gone.php"])).toBe(0);
+    // Only the first scripts get a text of their own; the others share one, at their places.
+    const many = Array.from({ length: 30 }, (_, i) => `<p>\n<script>render${i % 10}()</script>`).join("\n");
+    const texts = phpScripts(many);
+    expect(texts).toHaveLength(21);
+    expect(texts[20]!.match(/render\d/g)).toHaveLength(10);
+    for (const m of texts[20]!.matchAll(/render\d/g)) expect(many.slice(m.index, m.index + 7)).toBe(m[0]);
     expect(phpFileOf("a/x.php.1.js")).toBe("a/x.php");
     expect(phpFileOf("src/a.0.js")).toBe("src/a.0.js");
   });

@@ -103,7 +103,7 @@ A rule could find part of these. Say so if you need one.
 | [SSH Security](https://cheatsheetseries.owasp.org/cheatsheets/SSH_Security_Cheat_Sheet.html) | old algorithms in an `sshd_config` in the project. `p/default` covers clients that accept any host key |
 | [Third Party Javascript Management](https://cheatsheetseries.owasp.org/cheatsheets/Third_Party_Javascript_Management_Cheat_Sheet.html) | scripts without `integrity`. `p/default` has a check for HTML files |
 | [Web Cache Security](https://cheatsheetseries.owasp.org/cheatsheets/Web_Cache_Security_Cheat_Sheet.html) | private answers marked as public |
-| [WebSocket Security](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html) | servers that do not check the origin. `p/default` covers `ws://` addresses, and the origin check in Go |
+| [WebSocket Security](https://cheatsheetseries.owasp.org/cheatsheets/WebSocket_Security_Cheat_Sheet.html) | servers that do not check the origin. `p/default` covers addresses without encryption, and the origin check in Go |
 
 ## Not detectable with a rule
 

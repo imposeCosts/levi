@@ -18,14 +18,18 @@ describe.runIf(opengrep)("scripts in PHP files, with opengrep", () => {
       ".gitignore": ".levi/\n",
       ".semgrepignore": ".levi/\nold/\n",
       "old/page.php": "<script>document.write(location.hash)</script>",
+      "docs/page.php": "<script>document.write(location.hash)</script>",
+      "docs/a.js": "document.write(location.hash)",
+      "app/docs/a.js": "document.write(location.hash)",
     });
     const off = { secrets: false, sca: false, trivy: false, ci: false, agentTooling: false, appChecks: false, modelFiles: false, eol: false, kev: false };
     const cfg = Config.parse({ scanners: { ...off, sast: "opengrep", rules: ["builtin"] } });
     const work = levi(root).workDir;
     const full = await scanRepo(root, cfg, work);
     expect(full.skipped).toEqual([]);
-    expect(full.findings).toMatchObject([{ ruleId: "levi.js.dom-xss", file: "page.php", line: 4 }]);
+    expect(full.findings.map((f) => `${f.ruleId} ${f.file}:${f.line}`).sort()).toEqual(["levi.js.dom-xss app/docs/a.js:1", "levi.js.dom-xss page.php:4"]);
+
     const again = await rescanFiles(root, cfg, work, ["page.php"]);
-    expect(again.findings.map((f) => f.fingerprint)).toEqual(full.findings.map((f) => f.fingerprint));
+    expect(again.findings.map((f) => f.fingerprint)).toEqual(full.findings.filter((f) => f.file === "page.php").map((f) => f.fingerprint));
   });
 });

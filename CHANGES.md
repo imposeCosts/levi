@@ -15,6 +15,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 ### Changed
 
 - **`p/default` now also runs with opengrep**, which skipped it before. Expect new findings, and more work for the agents that verify them, on the next scan; `levi scan --baseline` records them as known. levi downloads the pack from semgrep.dev once a week. Without a copy and offline, the scan is reported as partly done and marks no code finding as fixed.
+- **Code scanning skips the top-level `docs/` folder.** Secrets in it are still found. To scan it, set `scanners.exclude` without `"/docs"`.
 - A finding stays open when its rule pack is not installed on the machine that scans.
 - Reports of the same rule from several packs count once, as do pipeline checks that zizmor makes, too. Secrets found by community rules are treated as such: their text is not kept.
 

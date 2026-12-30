@@ -376,6 +376,8 @@ levi ships none of the last three: you download them, at a pinned commit, into `
 
 When several packs report the same thing on a line, the pack named first keeps the finding, so installing another one does not undo your suppressions.
 
+Code scanning skips the `docs/` folder at the top of the project: examples in a manual are not the app. Secrets in it are still found. To scan its code as well, set `scanners.exclude` without `"/docs"` (default: `["node_modules", "vendor", "dist", ".levi", "/docs"]`).
+
 Each pack runs separately, so a pack your scanner version cannot parse is reported as `sast (partly)` and does not silently zero out the others. Pin versioned packs or local paths so scans and rescans agree.
 
 ## Security design

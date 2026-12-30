@@ -185,7 +185,8 @@ export const Config = z.object({
       gitlab: z.boolean().default(false),
       /** Optional: versions of your own packages on npm, PyPI and crates.io that you did not tag. Sends their names to the registry. */
       releases: z.boolean().default(false),
-      exclude: z.array(z.string()).default(["node_modules", "vendor", "dist", ".levi"]),
+      /** What code scanning skips, by name at any depth; with a "/" in front, only at the top. Secrets are looked for there, too. */
+      exclude: z.array(z.string()).default(["node_modules", "vendor", "dist", ".levi", "/docs"]),
       /**
        * Drop findings in files excluded by .gitignore (in a git repo). Agents never see ignored
        * files regardless of this setting; turn it off only to have secrets in local, ignored
