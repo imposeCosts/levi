@@ -37,6 +37,8 @@ def say(msg):
 def run(cmd, log, timeout=None):
     with open(OUT / log, "ab") as f:
         try:
+            # An argument list from this file, without a shell.
+            # nosemgrep: dangerous-subprocess-use-audit
             return subprocess.run(cmd, cwd=ROOT, env=ENV, stdout=f, stderr=f, timeout=timeout).returncode
         except subprocess.TimeoutExpired:
             return -1
@@ -129,6 +131,8 @@ def patcheval():
             cmd += ["--resume", ptr.read_text().strip()]
         t0 = time.time()
         with open(OUT / "patcheval.log", "ab") as f:
+            # An argument list, without a shell.
+            # nosemgrep: dangerous-subprocess-use-audit, dangerous-subprocess-use-tainted-env-args
             p = subprocess.Popen(cmd, cwd=ROOT, env=ENV, stdout=f, stderr=f)
             while p.poll() is None:
                 time.sleep(60)

@@ -94,13 +94,7 @@ async function runSast(root: string, cfg: Config, out: string, targets: string[]
   return { findings, note, failedConfigs };
 }
 
-async function runSastConfig(
-  bin: "opengrep" | "semgrep",
-  rule: string,
-  root: string,
-  cfg: Config,
-  targets: string[],
-): Promise<{ rule: string; findings: Finding[]; error?: string }> {
+async function runSastConfig(bin: "opengrep" | "semgrep", rule: string, root: string, cfg: Config, targets: string[]): Promise<{ rule: string; findings: Finding[]; error?: string }> {
   // SARIF goes to stdout: sandboxed (e.g. snap) scanners may not be allowed to write into .levi/.work.
   const args = ["scan", "--sarif", "--quiet", "--disable-version-check", "--config", rule];
   if (bin === "semgrep") args.push("--metrics=off");
@@ -129,7 +123,6 @@ async function runSastConfig(
 }
 
 const lastLine = (s: string) => s.trim().split("\n").filter(Boolean).slice(-3).join(" ").slice(0, 300);
-
 
 /**
  * A copy of the project without ignored files, for scanners that know nothing of .gitignore
@@ -278,7 +271,12 @@ export function dropIgnored(root: string, cfg: Config, findings: Finding[]): Fin
   return findings.filter((f) => !f.file || !ignored.has(f.file));
 }
 
-export async function scanRepo(root: string, cfg: Config, workDir: string, opts: { history?: boolean; images?: string[]; /** Read what is approved from here: a change must not approve itself. */ approvalsFrom?: string } = {}): Promise<ScanOutcome> {
+export async function scanRepo(
+  root: string,
+  cfg: Config,
+  workDir: string,
+  opts: { history?: boolean; images?: string[]; /** Read what is approved from here: a change must not approve itself. */ approvalsFrom?: string } = {},
+): Promise<ScanOutcome> {
   const out = tmpDir(workDir);
   const ran: string[] = [];
   const completeTools: string[] = [];
@@ -358,7 +356,12 @@ export async function rescanFiles(root: string, cfg: Config, workDir: string, fi
     if (sast.note) failed.push({ tool: bin ?? "sast", reason: sast.note, configs: sast.failedConfigs });
     if (secrets.note) failed.push({ tool: "gitleaks", reason: secrets.note });
     // levi's own checks look at whole files, so a patch to one of their findings is confirmed here too.
-    const own = [...(cfg.scanners.ci ? analyzeCi(root).findings : []), ...(cfg.scanners.agentTooling ? agentToolingFindings(root) : []), ...(cfg.scanners.modelFiles ? scanModelFiles(root) : []), ...(cfg.scanners.appChecks ? scanAppChecks(root) : [])].filter((f) => f.file && existing.includes(f.file));
+    const own = [
+      ...(cfg.scanners.ci ? analyzeCi(root).findings : []),
+      ...(cfg.scanners.agentTooling ? agentToolingFindings(root) : []),
+      ...(cfg.scanners.modelFiles ? scanModelFiles(root) : []),
+      ...(cfg.scanners.appChecks ? scanAppChecks(root) : []),
+    ].filter((f) => f.file && existing.includes(f.file));
     return { findings: dropIgnored(root, cfg, dedupe([...sast.findings, ...secrets.findings, ...own])), failed };
   } finally {
     rmSync(out, { recursive: true, force: true });

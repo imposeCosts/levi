@@ -5,8 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { copyVisibleTree, ignoredPaths } from "../src/util/gitignore.js";
 
-const git = (cwd: string, ...args: string[]) =>
-  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "protocol.file.allow=always", ...args], { cwd, stdio: "pipe" });
+const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "protocol.file.allow=always", ...args], { cwd, stdio: "pipe" });
 
 describe("ignoredPaths", () => {
   it("handles submodules and symlinked directories", () => {

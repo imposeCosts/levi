@@ -95,11 +95,13 @@ describe("levi undo", () => {
 
 describe("levi hook", () => {
   const hook = () => path.join(root, ".git/hooks/pre-commit");
-  const leaks = (found: boolean, old = false) => (a: string[]) => {
-    if (old && a[0] === "git") return { exitCode: 1, stderr: 'Error: unknown command "git" for "gitleaks"' };
-    writeFileSync(a[a.indexOf("--report-path") + 1]!, sarif(found ? [{ ruleId: "aws", file: "k.js", line: 3, text: "AKIA-SECRET" }] : []));
-    return "";
-  };
+  const leaks =
+    (found: boolean, old = false) =>
+    (a: string[]) => {
+      if (old && a[0] === "git") return { exitCode: 1, stderr: 'Error: unknown command "git" for "gitleaks"' };
+      writeFileSync(a[a.indexOf("--report-path") + 1]!, sarif(found ? [{ ruleId: "aws", file: "k.js", line: 3, text: "AKIA-SECRET" }] : []));
+      return "";
+    };
 
   it("installs and removes its own hook only", async () => {
     const cli = path.join(tmp("it's "), "cli.js");

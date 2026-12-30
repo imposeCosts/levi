@@ -52,12 +52,7 @@ const ALWAYS: RegExp[] = [
 ];
 
 /** Changed only when the finding is in that very file (e.g. a Dockerfile or Terraform finding). */
-const OWN_FILE_ONLY: RegExp[] = [
-  /(^|\/)(Dockerfile|Containerfile)[^/]*$/,
-  /(^|\/)(docker-)?compose[^/]*\.ya?ml$/,
-  /\.(tf|tfvars|hcl)$/,
-  /(^|\/)(k8s|kubernetes|helm|charts|manifests)\//,
-];
+const OWN_FILE_ONLY: RegExp[] = [/(^|\/)(Dockerfile|Containerfile)[^/]*$/, /(^|\/)(docker-)?compose[^/]*\.ya?ml$/, /\.(tf|tfvars|hcl)$/, /(^|\/)(k8s|kubernetes|helm|charts|manifests)\//];
 
 /** A finding in such a file is never a fix agent's work: every change to it would be refused. */
 export const neverFixed = (file: string): boolean => ALWAYS.some((re) => re.test(file.replace(/\\/g, "/").replace(/^\.\//, "")));

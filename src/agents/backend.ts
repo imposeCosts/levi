@@ -64,14 +64,13 @@ function instrument(b: Backend): Backend {
       // Every role's instructions end with the run context (date, location, stack, budget, tool notes).
       const t = { ...task, system: withRunContext(task, b.name) };
       const target = agentTarget(b.name, t.ctx.cfg);
-      return asAgent(() => withAgent(
-        { role: t.role, backend: b.name, label: t.label, ...target, root: t.ctx.root, system: t.system, prompt: t.prompt },
-        async (usage) => {
+      return asAgent(() =>
+        withAgent({ role: t.role, backend: b.name, label: t.label, ...target, root: t.ctx.root, system: t.system, prompt: t.prompt }, async (usage) => {
           const t0 = Date.now();
           const out = await b.run(t);
           return { ...out, model: target.model, usage: { ...usage }, ms: Date.now() - t0 };
-        },
-      ));
+        }),
+      );
     },
   };
 }

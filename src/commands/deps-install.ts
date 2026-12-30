@@ -84,7 +84,8 @@ export async function depsInstall(root: string, words: string[], o: InstallOptio
   };
   const refused = () => {
     log.warn("nothing was installed or changed");
-    if (!decisions.some((d) => d.final === "block") && !agent) log.info("Unclear cases are held when no agent reviews them: run it with an agent, or list packages you have checked yourself under `trusted` in .levi/dep-policy.yaml.");
+    if (!decisions.some((d) => d.final === "block") && !agent)
+      log.info("Unclear cases are held when no agent reviews them: run it with an agent, or list packages you have checked yourself under `trusted` in .levi/dep-policy.yaml.");
     return done(false);
   };
   if (verdictCode(decisions)) return refused();
@@ -140,7 +141,12 @@ export async function depsInstall(root: string, words: string[], o: InstallOptio
       back();
       log.error(
         r.applied
-          ? `${m} installed something else than what was checked (${slipped.slice(0, 5).map((p) => `${p.name}@${p.version}`).join(", ") || "its lockfile cannot be read"}): the manifest and lockfile were put back, reinstall from them`
+          ? `${m} installed something else than what was checked (${
+              slipped
+                .slice(0, 5)
+                .map((p) => `${p.name}@${p.version}`)
+                .join(", ") || "its lockfile cannot be read"
+            }): the manifest and lockfile were put back, reinstall from them`
           : `${r.detail}\nThe manifest and lockfile were put back; some packages may already be in place.`,
       );
       return done(false, 1);

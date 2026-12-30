@@ -25,7 +25,11 @@ export function renderMarkdown(text: string, o: { width: number; color: boolean 
     table = [];
     const widths = head.map((h, c) => Math.max(visibleLength(h), ...rows.map((r) => visibleLength(r[c] ?? ""))));
     if (widths.reduce((a, b) => a + b + 2, 0) <= o.width) {
-      const row = (r: string[]) => widths.map((w, c) => pad(r[c] ?? "", w)).join("  ").trimEnd();
+      const row = (r: string[]) =>
+        widths
+          .map((w, c) => pad(r[c] ?? "", w))
+          .join("  ")
+          .trimEnd();
       out.push(style(1, 22, row(head)), style(2, 22, widths.map((w) => "─".repeat(w)).join("  ")), ...rows.map(row));
     } else {
       // Too wide for columns: one block of "header: value" lines per row.
@@ -35,7 +39,14 @@ export function renderMarkdown(text: string, o: { width: number; color: boolean 
   for (const line of text.split("\n")) {
     if (!fenced && /^\s*\|.*\|\s*$/.test(line)) {
       // The |---|---| line only separates the header.
-      if (!/^[\s|:-]+$/.test(line)) table.push(line.trim().slice(1, -1).split("|").map((c) => c.trim()));
+      if (!/^[\s|:-]+$/.test(line))
+        table.push(
+          line
+            .trim()
+            .slice(1, -1)
+            .split("|")
+            .map((c) => c.trim()),
+        );
       continue;
     }
     flushTable();

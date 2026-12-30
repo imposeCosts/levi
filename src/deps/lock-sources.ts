@@ -42,13 +42,15 @@ function pnpm(text: string): Entry[] {
     const r = v?.resolution ?? {};
     const spec = k.slice(at + 1);
     const plain = /^\d/.test(spec);
-    return [{
-      name: k.slice(0, at),
-      version: plain ? spec : (v?.version ?? spec),
-      source: join(r.tarball, r.repo, r.commit, r.integrity),
-      elsewhere: r.repo || r.type === "git" ? "git" : (elsewhere(r.tarball) ?? (plain ? undefined : elsewhere(spec))),
-      local: !!r.directory || /^(file|link):/.test(spec),
-    }];
+    return [
+      {
+        name: k.slice(0, at),
+        version: plain ? spec : (v?.version ?? spec),
+        source: join(r.tarball, r.repo, r.commit, r.integrity),
+        elsewhere: r.repo || r.type === "git" ? "git" : (elsewhere(r.tarball) ?? (plain ? undefined : elsewhere(spec))),
+        local: !!r.directory || /^(file|link):/.test(spec),
+      },
+    ];
   });
 }
 
@@ -81,27 +83,41 @@ function yarn(text: string): Entry[] {
 
 function toml(kind: "cargo" | "uv" | "poetry") {
   return (text: string): Entry[] =>
-    text.split(/^\[\[package\]\]\s*$/m).slice(1).flatMap((block) => {
-      const name = /^name\s*=\s*"([^"]+)"/m.exec(block)?.[1];
-      const version = /^version\s*=\s*"([^"]+)"/m.exec(block)?.[1];
-      if (!name || !version) return [];
-      const files = [...block.matchAll(/(?:hash|checksum)\s*=\s*"([^"]+)"/g)].map((m) => m[1]!).sort((a, b) => (a < b ? -1 : 1)).join(",");
-      if (kind === "cargo") {
-        const src = /^source\s*=\s*"([^"]+)"/m.exec(block)?.[1];
-        const official = !!src && /^(registry\+https:\/\/github\.com\/rust-lang\/crates\.io-index|sparse\+https:\/\/index\.crates\.io\/)/.test(src);
-        return [{ name, version, source: join(src, files), local: !src, elsewhere: !src || official ? undefined : src.startsWith("git+") ? "git" : "another registry" }];
-      }
-      if (kind === "uv") {
-        const src = /^source\s*=\s*\{([^}]*)\}/m.exec(block)?.[1] ?? "";
-        const m = /(registry|git|url|path|directory|editable|virtual)\s*=\s*"([^"]*)"/.exec(src);
-        const local = !!m && ["path", "directory", "editable", "virtual"].includes(m[1]!);
-        // Hashes are left out: uv adds entries for new wheels of a version already locked.
-        return [{ name, version, source: join(m?.[0]), local, elsewhere: local || !m ? undefined : m[1] === "git" ? "git" : elsewhere(m[2]) }];
-      }
-      const src = /^\[package\.source\]\s*$([\s\S]*)/m.exec(block)?.[1];
-      const type = src && /^type\s*=\s*"([^"]+)"/m.exec(src)?.[1];
-      return [{ name, version, source: join(type, src && /^url\s*=\s*"([^"]+)"/m.exec(src)?.[1]), local: type === "directory" || type === "file", elsewhere: type === "git" ? "git" : type ? "another source" : undefined }];
-    });
+    text
+      .split(/^\[\[package\]\]\s*$/m)
+      .slice(1)
+      .flatMap((block) => {
+        const name = /^name\s*=\s*"([^"]+)"/m.exec(block)?.[1];
+        const version = /^version\s*=\s*"([^"]+)"/m.exec(block)?.[1];
+        if (!name || !version) return [];
+        const files = [...block.matchAll(/(?:hash|checksum)\s*=\s*"([^"]+)"/g)]
+          .map((m) => m[1]!)
+          .sort((a, b) => (a < b ? -1 : 1))
+          .join(",");
+        if (kind === "cargo") {
+          const src = /^source\s*=\s*"([^"]+)"/m.exec(block)?.[1];
+          const official = !!src && /^(registry\+https:\/\/github\.com\/rust-lang\/crates\.io-index|sparse\+https:\/\/index\.crates\.io\/)/.test(src);
+          return [{ name, version, source: join(src, files), local: !src, elsewhere: !src || official ? undefined : src.startsWith("git+") ? "git" : "another registry" }];
+        }
+        if (kind === "uv") {
+          const src = /^source\s*=\s*\{([^}]*)\}/m.exec(block)?.[1] ?? "";
+          const m = /(registry|git|url|path|directory|editable|virtual)\s*=\s*"([^"]*)"/.exec(src);
+          const local = !!m && ["path", "directory", "editable", "virtual"].includes(m[1]!);
+          // Hashes are left out: uv adds entries for new wheels of a version already locked.
+          return [{ name, version, source: join(m?.[0]), local, elsewhere: local || !m ? undefined : m[1] === "git" ? "git" : elsewhere(m[2]) }];
+        }
+        const src = /^\[package\.source\]\s*$([\s\S]*)/m.exec(block)?.[1];
+        const type = src && /^type\s*=\s*"([^"]+)"/m.exec(src)?.[1];
+        return [
+          {
+            name,
+            version,
+            source: join(type, src && /^url\s*=\s*"([^"]+)"/m.exec(src)?.[1]),
+            local: type === "directory" || type === "file",
+            elsewhere: type === "git" ? "git" : type ? "another source" : undefined,
+          },
+        ];
+      });
 }
 
 /** Pins in requirements*.txt. Anything not pinned with == has no version to check. */
@@ -132,7 +148,11 @@ const REQUIREMENTS = /^requirements[\w.-]*\.txt$/;
 const UNREADABLE = new Set(["bun.lockb"]);
 
 /** The name a parser is registered under: "pylock.dev.toml" and "buildscript-gradle.lockfile" are variants. */
-const lockName = (file: string) => path.posix.basename(file).replace(/^pylock\.[^.]+\.toml$/, "pylock.toml").replace(/^[\w-]+-gradle\.lockfile$/, "gradle.lockfile");
+const lockName = (file: string) =>
+  path.posix
+    .basename(file)
+    .replace(/^pylock\.[^.]+\.toml$/, "pylock.toml")
+    .replace(/^[\w-]+-gradle\.lockfile$/, "gradle.lockfile");
 
 /** "listed": levi can read it, but has no sources to gate that ecosystem's packages. */
 export const lockKind = (file: string): "read" | "listed" | "unreadable" | null => {

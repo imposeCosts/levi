@@ -17,9 +17,7 @@ const MODEL_KEY = {
 /** Asks for the preferred agent and its models, and saves them to the user config. */
 export async function setupAgent(cfg: Config, preferred?: BackendName): Promise<void> {
   log.info(bold("\nAgent and model (saved for you, not committed to the repo):\n"));
-  const status = await Promise.all(
-    BackendName.options.map(async (name) => ({ name, why: await (await getBackend(name)).unavailable(cfg) })),
-  );
+  const status = await Promise.all(BackendName.options.map(async (name) => ({ name, why: await (await getBackend(name)).unavailable(cfg) })));
   const usable = status.find((s) => !s.why)?.name;
   const current = cfg.agents.deep?.[0] ?? cfg.backends.order[0];
   const agent = await select<BackendName>({

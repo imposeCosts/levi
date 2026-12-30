@@ -33,7 +33,7 @@ export function fitWidth(s: string, max: number): string {
   if (visibleLength(s) <= max) return s;
   let out = "";
   let n = 0;
-  for (let i = 0; i < s.length; ) {
+  for (let i = 0; i < s.length;) {
     if (s[i] === "\x1b") {
       const m = /^\x1b\[[0-9;]*m/.exec(s.slice(i));
       if (m) {
@@ -90,7 +90,14 @@ export function printLine(s: string): void {
   // printed here can quote the repository.
   if (process.env.GITHUB_ACTIONS === "true") s = s.replace(/^(\s*):(?=:)/gm, "$1:\u200b").replace(/##(?=\[)/g, "#\u200b#");
   const p = prefix.getStore();
-  console.error(p ? s.split("\n").map((l) => (l.trim() ? `${dim(`[${p}]`)} ${l}` : l)).join("\n") : s);
+  console.error(
+    p
+      ? s
+          .split("\n")
+          .map((l) => (l.trim() ? `${dim(`[${p}]`)} ${l}` : l))
+          .join("\n")
+      : s,
+  );
   showStatus();
 }
 

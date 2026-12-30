@@ -33,7 +33,11 @@ function vulnerable(list: Array<{ name: string; from?: string; fixed?: string; s
   programs.set("osv-scanner", (a, o) => {
     if (a[0] === "--version") return "2.0.0";
     const text = readFileSync(path.join(o.cwd!, "package-lock.json"), "utf8");
-    return osvJson(list.filter((p) => text.includes(`node_modules/${p.name}":{"version":"${p.from ?? "1.0.0"}"`)).map((p) => ({ name: p.name, version: p.from ?? "1.0.0", fixed: p.fixed, severity: p.severity, id: p.id })));
+    return osvJson(
+      list
+        .filter((p) => text.includes(`node_modules/${p.name}":{"version":"${p.from ?? "1.0.0"}"`))
+        .map((p) => ({ name: p.name, version: p.from ?? "1.0.0", fixed: p.fixed, severity: p.severity, id: p.id })),
+    );
   });
 }
 /** `npm install x@v` writes the lockfile, plus whatever the new version pulls in. */
@@ -49,7 +53,11 @@ function npm(pulls: Record<string, string> = {}) {
   });
 }
 const branch = () => git(root, "branch", "--list", "levi/deps-*", "--format=%(refname:short)");
-const report = () => readdirSync(state.reportsDir).filter((f) => f.startsWith("deps-")).map((f) => readFileSync(path.join(state.reportsDir, f), "utf8")).join("\n");
+const report = () =>
+  readdirSync(state.reportsDir)
+    .filter((f) => f.startsWith("deps-"))
+    .map((f) => readFileSync(path.join(state.reportsDir, f), "utf8"))
+    .join("\n");
 
 beforeEach(() => {
   vi.unstubAllGlobals();
@@ -131,7 +139,10 @@ describe("levi deps", () => {
     vulnerable([{ name: bad, id: "MAL-2026-9" }]);
     expect(await deps(root, base)).toBe(3);
     expect(io.err()).toContain(`${bad}@1.0.0 is flagged malicious and has no fixed version`);
-    vulnerable([{ name: bad, id: "MAL-2026-9" }, { name, fixed: "1.0.1" }]);
+    vulnerable([
+      { name: bad, id: "MAL-2026-9" },
+      { name, fixed: "1.0.1" },
+    ]);
     expect(await deps(root, { ...base, apply: false })).toBe(3);
     expect(report()).toContain("## Remove by hand");
   });
@@ -162,8 +173,20 @@ describe("unclear cases go to the dependency agent", () => {
     expect(await decide(candidate(s), policy, allow)).toMatchObject({ final: "allow", agent: { verdict: "allow", confidence: 9, suspicious: [] } });
     expect(await decide(candidate(f, { fixesSevere: true }), policy, allow)).toMatchObject({ final: "hold", note: "needs your decision (agent recommends allow)" });
     expect(await decide(candidate(f), policy, allow)).toMatchObject({ final: "hold", gate: { verdict: "hold" } });
-    expect(await decide(candidate(s), policy, asAgent(() => '{"verdict":"maybe"}'))).toMatchObject({ final: "hold", agent: { reasons: [] } });
-    expect(await decide(candidate(s), policy, asAgent(() => "dunno"))).toMatchObject({ final: "hold", note: expect.stringContaining("agent review failed") });
+    expect(
+      await decide(
+        candidate(s),
+        policy,
+        asAgent(() => '{"verdict":"maybe"}'),
+      ),
+    ).toMatchObject({ final: "hold", agent: { reasons: [] } });
+    expect(
+      await decide(
+        candidate(s),
+        policy,
+        asAgent(() => "dunno"),
+      ),
+    ).toMatchObject({ final: "hold", note: expect.stringContaining("agent review failed") });
     expect(await decide(candidate(s), policy, null)).toMatchObject({ final: "hold", note: "needs review, but no agent backend is available" });
   });
 
@@ -224,7 +247,11 @@ describe("finding candidates", () => {
       f({ message: "bad" }),
       finding(),
     ]);
-    expect(got.map((c) => [c.name, c.dir, c.version, c.fixesSevere])).toEqual([["x", ".", "1.2.0", true], ["x", "api", "1.0.1", true], ["y", ".", "1.0.1", true]]);
+    expect(got.map((c) => [c.name, c.dir, c.version, c.fixesSevere])).toEqual([
+      ["x", ".", "1.2.0", true],
+      ["x", "api", "1.0.1", true],
+      ["y", ".", "1.0.1", true],
+    ]);
   });
 
   it("asks each ecosystem for outdated packages", async () => {
@@ -279,7 +306,11 @@ describe("applying one update", () => {
 
   it("never runs Poetry outside a sandbox", async () => {
     programs.set("poetry", () => "");
-    for (const safeChain of [false, true]) expect(await go(dir({ "poetry.lock": "", "pyproject.toml": "" }), { ecosystem: "pypi" }, { safeChain })).toMatchObject({ applied: false, detail: expect.stringContaining("Poetry may build source packages") });
+    for (const safeChain of [false, true])
+      expect(await go(dir({ "poetry.lock": "", "pyproject.toml": "" }), { ecosystem: "pypi" }, { safeChain })).toMatchObject({
+        applied: false,
+        detail: expect.stringContaining("Poetry may build source packages"),
+      });
     expect(ran.filter((r) => r.cmd === "poetry" || r.args.includes("poetry"))).toEqual([]);
   });
 
@@ -288,7 +319,10 @@ describe("applying one update", () => {
     // left over from another package manager
     const both = { "package.json": "{}", "package-lock.json": '{"packages":{"node_modules/x":{"version":"1.0.0"}}}', "pnpm-lock.yaml": "packages:\n  x@3.0.0: {}\n" };
     expect((await go(dir(both), { from: "1.0.0" })).detail).toContain("delete package-lock.json");
-    programs.set("uv", () => ({ exitCode: 1, stderr: `  × No solution found when resolving:\n  ╰─▶ Because s>=1 depends on x>=1,<2 and\n      x==2.0.0, we can conclude that s>=1 cannot be used.\n${"      s==1.1\n".repeat(200)}` }));
+    programs.set("uv", () => ({
+      exitCode: 1,
+      stderr: `  × No solution found when resolving:\n  ╰─▶ Because s>=1 depends on x>=1,<2 and\n      x==2.0.0, we can conclude that s>=1 cannot be used.\n${"      s==1.1\n".repeat(200)}`,
+    }));
     expect((await go(dir({ "uv.lock": "" }), { ecosystem: "pypi" })).detail).toBe("uv lock --upgrade-package x==2.0.0 --no-build failed: no version fits: s>=1 depends on x>=1,<2 and x==2.0.0");
     expect((await go(dir({}), { ecosystem: "maven" })).detail).toContain("no pom.xml");
     expect((await go(dir({}), { ecosystem: "nuget" })).detail).toContain("no .csproj");

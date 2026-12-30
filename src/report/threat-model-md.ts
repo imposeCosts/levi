@@ -7,7 +7,13 @@ const LIKELIHOOD = ["almost_certain", "likely", "possible", "rare", "very_rare"]
 const cell = (s: string | string[]) => (Array.isArray(s) ? s.join(", ") : s).replace(/\|/g, "\\|").replace(/\n/g, " ") || "—";
 
 export const exposureLabel = (e: ProjectFacts["exposure"]) =>
-  ({ internet: "public-facing (internet)", internal: "internal only (company network or behind a VPN)", "local-cli": "local tool", library: "library", unknown: "not known yet: public or internal? Threats are rated as if it were public" })[e];
+  ({
+    internet: "public-facing (internet)",
+    internal: "internal only (company network or behind a VPN)",
+    "local-cli": "local tool",
+    library: "library",
+    unknown: "not known yet: public or internal? Threats are rated as if it were public",
+  })[e];
 
 /** Human-readable view of threat-model.yaml. Regenerated; edit the YAML. */
 /**
@@ -15,9 +21,7 @@ export const exposureLabel = (e: ProjectFacts["exposure"]) =>
  * shown, because this file is committed and the findings may be kept private.
  */
 export function renderThreatModel(tm: ThreatModel, project?: ProjectFacts, prior?: { reports: PriorReport[]; detailed: boolean }): string {
-  const threats = [...tm.threats].sort(
-    (a, b) => IMPACT.indexOf(a.impact) - IMPACT.indexOf(b.impact) || LIKELIHOOD.indexOf(a.likelihood) - LIKELIHOOD.indexOf(b.likelihood),
-  );
+  const threats = [...tm.threats].sort((a, b) => IMPACT.indexOf(a.impact) - IMPACT.indexOf(b.impact) || LIKELIHOOD.indexOf(a.likelihood) - LIKELIHOOD.indexOf(b.likelihood));
   const out: string[] = [];
   out.push(`# Threat model: ${tm.system}`, "", "> Generated from `.levi/threat-model.yaml` — edit that file, then run `levi init --render`.", "");
   out.push("## 1. System context", "", tm.context, "");
@@ -64,14 +68,23 @@ export function renderThreatModel(tm: ThreatModel, project?: ProjectFacts, prior
   const asvs = new Set(tm.threats.flatMap((t) => t.asvs));
   out.push("", "## 8. OWASP coverage", "");
   out.push(`- **Top 10:2025 categories in play:** ${[...top].sort().map(top10Label).join("; ") || "none tagged"}`);
-  out.push(`- **ASVS 5.0 chapters to verify:** ${[...asvs].sort((a, b) => Number(a.slice(1)) - Number(b.slice(1))).map(asvsLabel).join("; ") || "none tagged"}`);
+  out.push(
+    `- **ASVS 5.0 chapters to verify:** ${
+      [...asvs]
+        .sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))
+        .map(asvsLabel)
+        .join("; ") || "none tagged"
+    }`,
+  );
   const ci = project?.ciSecurity;
   if (ci || prior?.reports.length) {
     out.push("", "## Security testing so far", "");
     if (ci) {
       if (ci.providers.length === 0) out.push("- **CI/CD:** no pipelines found");
       else {
-        const t = Object.entries(ci.tooling).map(([k, v]) => `${k}: ${v.join(", ")}`).join("; ");
+        const t = Object.entries(ci.tooling)
+          .map(([k, v]) => `${k}: ${v.join(", ")}`)
+          .join("; ");
         out.push(`- **CI/CD (${ci.providers.join(", ")}):** ${t || "no security tooling"}`);
         if (ci.gaps.length) out.push(`- **CI/CD gaps:** ${ci.gaps.join(", ")}`);
         if (ci.findings) out.push(`- **Risky pipeline patterns:** ${ci.findings} (run \`levi scan\`; they are tracked as findings)`);
@@ -86,7 +99,7 @@ export function renderThreatModel(tm: ThreatModel, project?: ProjectFacts, prior
       if (prior.detailed) {
         out.push("", "| finding | severity | status | location | title |", "|---|---|---|---|---|");
         for (const r of prior.reports) for (const f of r.findings) out.push(`| ${r.id}/${cell(f.id)} | ${f.severity} | ${f.status} | ${cell(f.location)} | ${cell(f.title)} |`);
-      const facts = prior.reports.flatMap((r) => r.facts.map((f) => `- ${cell(f.text)} (${r.id}, ${f.topic})`));
+        const facts = prior.reports.flatMap((r) => r.facts.map((f) => `- ${cell(f.text)} (${r.id}, ${f.topic})`));
         if (facts.length) out.push("", "What added documents say (not checked against the code):", "", ...facts);
       } else {
         out.push("", "_Details are kept in `.levi/private/prior-reports.yaml` (not committed)._");

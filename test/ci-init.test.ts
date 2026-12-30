@@ -44,7 +44,9 @@ describe("levi ci init", () => {
     const daily = YAML.parse(read(DAILY));
     expect(daily.on).toEqual({ schedule: [{ cron: "41 5 * * *" }], workflow_dispatch: null });
     expect(read(DAILY)).not.toMatch(/secrets\.|: write|setup --yes/);
-    for (const f of [FILE, WEEKLY, DAILY]) for (const j of Object.values<{ steps: Array<{ uses?: string; with?: object }> }>(YAML.parse(read(f)).jobs)) expect(j.steps[0]).toEqual({ uses: `step-security/harden-runner@${SHA}`, with: { "egress-policy": "audit" } });
+    for (const f of [FILE, WEEKLY, DAILY])
+      for (const j of Object.values<{ steps: Array<{ uses?: string; with?: object }> }>(YAML.parse(read(f)).jobs))
+        expect(j.steps[0]).toEqual({ uses: `step-security/harden-runner@${SHA}`, with: { "egress-policy": "audit" } });
     expect(analyzeCi(root).findings.filter((f) => f.file?.startsWith(".github/"))).toEqual([]);
     for (const f of [FILE, WEEKLY, DAILY]) for (const m of read(f).matchAll(/uses: (\S+)/g)) expect(m[1]).toMatch(/@a{40}$/);
     const w = YAML.parse(read(FILE));

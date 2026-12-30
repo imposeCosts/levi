@@ -14,14 +14,18 @@ const found = new Map<string, string | null>();
 export function onPath(name: string): string | null {
   const key = `${name}\0${process.env.PATH ?? ""}`;
   if (!found.has(key)) {
-    const hit = (process.env.PATH ?? "").split(path.delimiter).filter((d) => path.isAbsolute(d)).map((d) => path.join(d, name)).find((f) => {
-      try {
-        accessSync(f, constants.X_OK);
-        return true;
-      } catch {
-        return false;
-      }
-    });
+    const hit = (process.env.PATH ?? "")
+      .split(path.delimiter)
+      .filter((d) => path.isAbsolute(d))
+      .map((d) => path.join(d, name))
+      .find((f) => {
+        try {
+          accessSync(f, constants.X_OK);
+          return true;
+        } catch {
+          return false;
+        }
+      });
     found.set(key, hit ?? null);
   }
   return found.get(key)!;
@@ -37,10 +41,19 @@ export function bundleOf(program: string): string | null {
   return shared.includes(root) || `${home}${path.sep}`.startsWith(`${root}${path.sep}`) ? null : root;
 }
 
-export async function boxed(program: string, args: string[], o: { dir: string; cwd?: string; timeoutMs: number; env?: Record<string, string>; readOnly?: boolean; allowRead?: string[] }): Promise<RunResult> {
+export async function boxed(
+  program: string,
+  args: string[],
+  o: { dir: string; cwd?: string; timeoutMs: number; env?: Record<string, string>; readOnly?: boolean; allowRead?: string[] },
+): Promise<RunResult> {
   const why = await sandboxUnavailable();
   if (why) throw new Error(`it runs only in a sandbox without network, and ${why}`);
   const bundle = bundleOf(program);
-  const box = bwrapArgs(path.basename(program), program, { cwd: o.cwd ?? o.dir, access: o.readOnly ? "read" : "write", scratch: [o.dir] }, { allowRead: [...(bundle && existsSync(bundle) ? [bundle] : []), ...(o.allowRead ?? [])] });
+  const box = bwrapArgs(
+    path.basename(program),
+    program,
+    { cwd: o.cwd ?? o.dir, access: o.readOnly ? "read" : "write", scratch: [o.dir] },
+    { allowRead: [...(bundle && existsSync(bundle) ? [bundle] : []), ...(o.allowRead ?? [])] },
+  );
   return run("bwrap", ["--unshare-net", ...box, ...args], { timeoutMs: o.timeoutMs, env: { DO_NOT_TRACK: "1", ...o.env } });
 }

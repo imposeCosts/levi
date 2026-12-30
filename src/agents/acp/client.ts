@@ -1,5 +1,19 @@
 import { Readable, Writable } from "node:stream";
-import { client, type ClientContext, type InitializeResponse, type McpServer, methods, ndJsonStream, type NewSessionRequest, type NewSessionResponse, type PromptResponse, PROTOCOL_VERSION, RequestError, type RequestPermissionRequest, type RequestPermissionResponse } from "@agentclientprotocol/sdk";
+import {
+  client,
+  type ClientContext,
+  type InitializeResponse,
+  type McpServer,
+  methods,
+  ndJsonStream,
+  type NewSessionRequest,
+  type NewSessionResponse,
+  type PromptResponse,
+  PROTOCOL_VERSION,
+  RequestError,
+  type RequestPermissionRequest,
+  type RequestPermissionResponse,
+} from "@agentclientprotocol/sdk";
 import type { OpenProcess } from "../../util/exec.js";
 import { log } from "../../util/log.js";
 import { VERSION } from "../../util/version.js";
@@ -106,24 +120,36 @@ export async function runAcp(t: AcpTask): Promise<AcpResult> {
     });
   if (t.raw) {
     const { method, on } = t.raw;
-    app.onNotification(method, (p: unknown) => p, ({ params }) => on(params));
+    app.onNotification(
+      method,
+      (p: unknown) => p,
+      ({ params }) => on(params),
+    );
   }
   let isReady = () => {};
   const ready = new Promise<void>((r) => (isReady = r));
   if (t.ready) {
     const { method, when } = t.ready;
-    app.onNotification(method, (p: unknown) => p, ({ params }) => {
-      if (when(params)) isReady();
-    });
+    app.onNotification(
+      method,
+      (p: unknown) => p,
+      ({ params }) => {
+        if (when(params)) isReady();
+      },
+    );
   }
 
   const conn = app.connect(ndJsonStream(Writable.toWeb(t.proc.stdin) as WritableStream<Uint8Array>, Readable.toWeb(t.proc.stdout) as ReadableStream<Uint8Array>));
   const agent = conn.agent;
   try {
-    const { id, resumed } = await within(SETUP_MS, `${t.name} timed out while starting`, setup(agent, t, (s, canDelete) => {
-      session = s;
-      discard = !!t.discard && canDelete;
-    }));
+    const { id, resumed } = await within(
+      SETUP_MS,
+      `${t.name} timed out while starting`,
+      setup(agent, t, (s, canDelete) => {
+        session = s;
+        discard = !!t.discard && canDelete;
+      }),
+    );
     if (t.ready) await within(t.ready.timeoutMs ?? READY_MS, `${t.name} is not available: it did not start levi's tools`, ready);
     listening = true;
     t.onPrompt?.();
@@ -146,7 +172,11 @@ export async function runAcp(t: AcpTask): Promise<AcpResult> {
     if (end && !(e instanceof TimeoutError)) throw new Error(`${t.name} ended early (exit ${end.exitCode}): ${t.proc.stderrTail().trim().slice(-800) || (e as Error).message}`, { cause: e });
     throw e;
   } finally {
-    if (discard) await Promise.race([agent.request(methods.agent.session.delete, { sessionId: session! }).catch((e: unknown) => log.debug(`${t.name}: session not deleted: ${(e as Error).message}`)), later(DISCARD_MS)]);
+    if (discard)
+      await Promise.race([
+        agent.request(methods.agent.session.delete, { sessionId: session! }).catch((e: unknown) => log.debug(`${t.name}: session not deleted: ${(e as Error).message}`)),
+        later(DISCARD_MS),
+      ]);
     conn.close();
     await t.proc.stop();
     if (session) await t.onGone?.(session);
@@ -197,7 +227,11 @@ async function setMode(agent: ClientContext, name: string, sessionId: string, s:
 }
 
 /** undefined when the session cannot be continued (deleted, expired, or the agent cannot do it). */
-async function resume(agent: ClientContext, init: InitializeResponse, req: { cwd: string; mcpServers: McpServer[]; sessionId: string }): Promise<Pick<NewSessionResponse, "modes" | "configOptions"> | undefined> {
+async function resume(
+  agent: ClientContext,
+  init: InitializeResponse,
+  req: { cwd: string; mcpServers: McpServer[]; sessionId: string },
+): Promise<Pick<NewSessionResponse, "modes" | "configOptions"> | undefined> {
   const can = init.agentCapabilities;
   try {
     if (can?.sessionCapabilities?.resume) return await agent.request(methods.agent.session.resume, req);

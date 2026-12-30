@@ -13,7 +13,13 @@ const ECOSYSTEM: Partial<Record<string, string>> = { npm: "npm", pypi: "pypi", g
 export const guardDogCovers = (p: { ecosystem: string }) => p.ecosystem in ECOSYSTEM;
 
 export function parseGuardDog(stdout: string): GuardDogResult {
-  let j: { issues?: number; errors?: Record<string, unknown>; risk_score?: { score?: number; label?: string }; risks?: Array<{ name?: string; severity?: string; file_path?: string; threat_rule?: string }>; results?: Record<string, unknown> };
+  let j: {
+    issues?: number;
+    errors?: Record<string, unknown>;
+    risk_score?: { score?: number; label?: string };
+    risks?: Array<{ name?: string; severity?: string; file_path?: string; threat_rule?: string }>;
+    results?: Record<string, unknown>;
+  };
   try {
     j = JSON.parse(stdout.slice(stdout.indexOf("{")));
   } catch {

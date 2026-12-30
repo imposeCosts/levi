@@ -81,7 +81,19 @@ export async function checkReachability(root: string, state: ProjectState, opts:
   log.step(`tracing whether your code reaches ${todo.length} vulnerable package(s)${groups.size > todo.length ? ` (${groups.size - todo.length} more on the next scan)` : ""}`);
   await mapLimit(todo, 3, async ([name, findings]) => {
     const list = findings.slice(0, 8);
-    const details = await Promise.all(list.map(async (f) => ({ id: f.ruleId, title: f.title, usage: f.usage, details: ADVISORY_ID.test(f.ruleId) ? await advisory(f.ruleId).then((a) => a.details.slice(0, 3000), () => "") : "" })));
+    const details = await Promise.all(
+      list.map(async (f) => ({
+        id: f.ruleId,
+        title: f.title,
+        usage: f.usage,
+        details: ADVISORY_ID.test(f.ruleId)
+          ? await advisory(f.ruleId).then(
+              (a) => a.details.slice(0, 3000),
+              () => "",
+            )
+          : "",
+      })),
+    );
     try {
       const r = await backend.run({
         role: "reachability",

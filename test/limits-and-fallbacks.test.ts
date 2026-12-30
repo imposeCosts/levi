@@ -79,15 +79,21 @@ describe("archive limits", () => {
 describe("Tariff over MCP", () => {
   const server = (reply: (tool: string, args: unknown) => object | number) => {
     const tools: Array<[string, unknown]> = [];
-    stubFetch([[/\/mcp$/, (_u: string, i?: RequestInit) => {
-      if (i?.method !== "POST") return 405;
-      const m = JSON.parse(String(i.body));
-      if (m.id === undefined) return new Response(null, { status: 202 });
-      if (m.method === "initialize") return { jsonrpc: "2.0", id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "t", version: "1" } } };
-      tools.push([m.params.name, m.params.arguments]);
-      const r = reply(m.params.name, m.params.arguments);
-      return typeof r === "number" ? r : { jsonrpc: "2.0", id: m.id, result: r };
-    }]]);
+    stubFetch([
+      [
+        /\/mcp$/,
+        (_u: string, i?: RequestInit) => {
+          if (i?.method !== "POST") return 405;
+          const m = JSON.parse(String(i.body));
+          if (m.id === undefined) return new Response(null, { status: 202 });
+          if (m.method === "initialize")
+            return { jsonrpc: "2.0", id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "t", version: "1" } } };
+          tools.push([m.params.name, m.params.arguments]);
+          const r = reply(m.params.name, m.params.arguments);
+          return typeof r === "number" ? r : { jsonrpc: "2.0", id: m.id, result: r };
+        },
+      ],
+    ]);
     return tools;
   };
 
@@ -95,7 +101,12 @@ describe("Tariff over MCP", () => {
     write(userConfigDir(), { "config.yaml": "knowledge: {tariff: {url: 'https://tariff.example'}}\n" });
     resetTariffSettings();
     expect(tariffSettings()).toEqual({ url: "https://tariff.example", source: "user config" });
-    server(() => ({ content: [{ type: "text", text: "found" }, { type: "image", data: "", mimeType: "x" }] }));
+    server(() => ({
+      content: [
+        { type: "text", text: "found" },
+        { type: "image", data: "", mimeType: "x" },
+      ],
+    }));
     expect(await tariffTool("search", { query: "x" })).toEqual({ text: "found", isError: false });
     server(() => 500);
     expect(await tariffTool("search", {})).toMatchObject({ isError: true, text: expect.stringMatching(/^Tariff search failed: /) });
@@ -142,11 +153,21 @@ describe("dependencies", () => {
     const old = lock({ "node_modules/untested": { version: "1.0.0" } });
     const root = repo({ "package.json": '{"dependencies":{"untested":"1.0.0"}}', "package-lock.json": old, ".gitignore": ".levi/\n" });
     const state = levi(root, {}, { packageManagers: ["npm"] });
-    programs.set("osv-scanner", (a, o) => (a[0] === "--version" ? "2.0.0" : osvJson(readFileSync(path.join(o.cwd!, "package-lock.json"), "utf8") === old ? [{ name: "untested", version: "1.0.0", fixed: "1.0.1" }] : [])));
+    programs.set("osv-scanner", (a, o) =>
+      a[0] === "--version" ? "2.0.0" : osvJson(readFileSync(path.join(o.cwd!, "package-lock.json"), "utf8") === old ? [{ name: "untested", version: "1.0.0", fixed: "1.0.1" }] : []),
+    );
     programs.set("npm", (_a, o) => (writeFileSync(path.join(o.cwd!, "package-lock.json"), lock({ "node_modules/untested": { version: "1.0.1" } })), ""));
     expect(await deps(root, { outdated: false, latest: false, apply: true, test: false })).toBe(0);
     const { readdirSync } = await import("node:fs");
-    expect(readFileSync(path.join(state.reportsDir, readdirSync(state.reportsDir).find((f) => f.startsWith("deps-") && f.endsWith(".md"))!), "utf8")).toContain("run your tests (or CI) on the branch before merging");
+    expect(
+      readFileSync(
+        path.join(
+          state.reportsDir,
+          readdirSync(state.reportsDir).find((f) => f.startsWith("deps-") && f.endsWith(".md"))!,
+        ),
+        "utf8",
+      ),
+    ).toContain("run your tests (or CI) on the branch before merging");
   });
 
   it("keeps few archives in memory and refuses odd names", async () => {
@@ -160,7 +181,12 @@ describe("dependencies", () => {
     const crate = (v: string, text: string) => tarGz({ [`kk-${v}/build.rs`]: text });
     const [a, b] = [crate("1.0.0", "ok"), crate("1.1.0", "steal()")];
     const send = (x: Buffer) => () => new Response(new Uint8Array(x));
-    stubFetch([[/static.*1\.0\.0/, send(a)], [/static.*1\.1\.0/, send(b)], [/api.*1\.0\.0/, { version: { checksum: sha(a) } }], [/api.*1\.1\.0/, { version: { checksum: sha(b) } }]]);
+    stubFetch([
+      [/static.*1\.0\.0/, send(a)],
+      [/static.*1\.1\.0/, send(b)],
+      [/api.*1\.0\.0/, { version: { checksum: sha(a) } }],
+      [/api.*1\.1\.0/, { version: { checksum: sha(b) } }],
+    ]);
     const ctx = { root: tmp(), cfg: Config.parse({}), depPolicy: DepPolicy.parse({}), workDir: tmp() };
     const tool = (n: string) => TOOLS.find((t) => t.name === n)!;
     const r = await callTool(ctx, tool("package_diff"), { ecosystem: "cargo", name: "kk", from: "1.0.0", to: "1.1.0" });
@@ -173,7 +199,13 @@ describe("dependencies", () => {
 });
 
 describe("agents", () => {
-  const task = (root: string, role: "fix" | "verify" = "fix") => ({ role, system: "", prompt: "", stateRoot: root, ctx: { root, cfg: Config.parse({}), depPolicy: DepPolicy.parse({}), workDir: root } });
+  const task = (root: string, role: "fix" | "verify" = "fix") => ({
+    role,
+    system: "",
+    prompt: "",
+    stateRoot: root,
+    ctx: { root, cfg: Config.parse({}), depPolicy: DepPolicy.parse({}), workDir: root },
+  });
 
   it("does not hand over a folder whose state it cannot check", async () => {
     const root = tmp();
@@ -223,7 +255,11 @@ describe("fixing", () => {
   const VULN = 'q("a" + x);\n';
   const start = (config: object = {}) => {
     const root = repo({ "src/a.js": VULN, "src/b.js": VULN, ".gitignore": ".levi/\n" });
-    const state = levi(root, { scanners: { rules: ["builtin"], secrets: false, sca: false, trivy: false, ci: false, agentTooling: false, appChecks: false, modelFiles: false, eol: false }, fix: { review: false, regressionTests: { enabled: false } }, ...config });
+    const state = levi(root, {
+      scanners: { rules: ["builtin"], secrets: false, sca: false, trivy: false, ci: false, agentTooling: false, appChecks: false, modelFiles: false, eol: false },
+      fix: { review: false, regressionTests: { enabled: false } },
+      ...config,
+    });
     return { root, state };
   };
   const two = [finding({ fingerprint: "a1", file: "src/a.js", severity: "medium" }), finding({ fingerprint: "b1", file: "src/b.js", severity: "high" })];
@@ -267,7 +303,11 @@ describe("fixing", () => {
     const { root, state } = start();
     saveFindings(state, [finding({ fingerprint: "a1", file: "src/a.js" }), finding({ fingerprint: "b1", file: "src/b.js" }), finding({ fingerprint: "c1", file: "src/a.js", line: 2 })]);
     programs.set("opengrep", () => sarif([]));
-    const a = agents({ codex: () => { throw new Error("the model returned no JSON"); } });
+    const a = agents({
+      codex: () => {
+        throw new Error("the model returned no JSON");
+      },
+    });
     expect(await fix(root, {})).toBe(1);
     expect(a.codex.calls).toHaveLength(3);
     expect(io.err()).not.toContain("pausing");
@@ -277,9 +317,37 @@ describe("fixing", () => {
     const { root } = start();
     programs.set("opengrep", () => sarif([]));
     const ref = (r: string, f: (typeof two)[number]) => ({ ref: r, kind: "finding", severity: "high", label: r, finding: f });
-    const item = (id: string, refs: string[]) => ({ id, title: id, priority: "now", kind: "code-fix", severity: "high", refs, threats: [], why: "", approach: "", effort: "S", risk: "", manualSteps: [], commands: [] });
-    const plan = { createdAt: "", backend: "t", project: "d", summary: "", items: [item("P1", ["F1", "F2"]), item("P2", ["F1"])], notInPlan: [], openQuestions: [], droppedRefs: [], context: { refs: [ref("F1", two[0]!), ref("F2", two[1]!)], stats: {} } } as unknown as Plan;
-    const a = agents({ codex: () => { throw new Error("You've hit your 5-hour limit · resets 5:40pm"); } });
+    const item = (id: string, refs: string[]) => ({
+      id,
+      title: id,
+      priority: "now",
+      kind: "code-fix",
+      severity: "high",
+      refs,
+      threats: [],
+      why: "",
+      approach: "",
+      effort: "S",
+      risk: "",
+      manualSteps: [],
+      commands: [],
+    });
+    const plan = {
+      createdAt: "",
+      backend: "t",
+      project: "d",
+      summary: "",
+      items: [item("P1", ["F1", "F2"]), item("P2", ["F1"])],
+      notInPlan: [],
+      openQuestions: [],
+      droppedRefs: [],
+      context: { refs: [ref("F1", two[0]!), ref("F2", two[1]!)], stats: {} },
+    } as unknown as Plan;
+    const a = agents({
+      codex: () => {
+        throw new Error("You've hit your 5-hour limit · resets 5:40pm");
+      },
+    });
     expect(await applyPlan(root, plan, "p", { yes: true, rescan: false, context: false })).toBe(1);
     expect(a.codex.calls).toHaveLength(2); // P1 paused the run: P2 never started
     expect(io.err()).toContain("stopping: every agent backend is out of usage");
@@ -287,7 +355,9 @@ describe("fixing", () => {
   });
 
   it("does not need other rule packs to check one of its own rules", async () => {
-    const { root, state } = start({ scanners: { rules: ["builtin", "./extra.yml"], secrets: false, sca: false, trivy: false, ci: false, agentTooling: false, appChecks: false, modelFiles: false, eol: false } });
+    const { root, state } = start({
+      scanners: { rules: ["builtin", "./extra.yml"], secrets: false, sca: false, trivy: false, ci: false, agentTooling: false, appChecks: false, modelFiles: false, eol: false },
+    });
     write(root, { "extra.yml": "rules: []\n" });
     commit(root);
     saveFindings(state, [finding({ fingerprint: "own", ruleId: "levi.js.sqli", file: "src/a.js" })]);
@@ -303,8 +373,33 @@ describe("fixing", () => {
     const eol = finding({ fingerprint: "eol", ruleId: "levi.eol.python", tool: "levi-eol", file: "x", message: "Upgrade to Python 3.13" });
     stubFetch([[/endoflife/, [{ cycle: "3.13", eol: "2099-01-01" }]]]);
     const ref = (r: string, f: typeof eol) => ({ ref: r, kind: "finding", severity: "high", label: r, finding: f });
-    const item = (id: string, refs: string[]) => ({ id, title: id, priority: "now", kind: "code-fix", severity: "high", refs, threats: [], why: "", approach: "", effort: "S", risk: "", manualSteps: [], commands: [] });
-    const plan = (items: object[]) => ({ createdAt: "", backend: "t", project: "d", summary: "", items, notInPlan: [], openQuestions: [], droppedRefs: [], context: { refs: [ref("F1", two[0]!), ref("F2", two[1]!), ref("E1", eol)], stats: {} } }) as unknown as Plan;
+    const item = (id: string, refs: string[]) => ({
+      id,
+      title: id,
+      priority: "now",
+      kind: "code-fix",
+      severity: "high",
+      refs,
+      threats: [],
+      why: "",
+      approach: "",
+      effort: "S",
+      risk: "",
+      manualSteps: [],
+      commands: [],
+    });
+    const plan = (items: object[]) =>
+      ({
+        createdAt: "",
+        backend: "t",
+        project: "d",
+        summary: "",
+        items,
+        notInPlan: [],
+        openQuestions: [],
+        droppedRefs: [],
+        context: { refs: [ref("F1", two[0]!), ref("F2", two[1]!), ref("E1", eol)], stats: {} },
+      }) as unknown as Plan;
     const opts = { yes: true, rescan: true, context: false };
     agents({ codex: () => (writeFileSync(state.p("project.yaml"), "a: ["), "<status>not_fixable</status>") });
     expect(await applyPlan(root, plan([item("P1", ["F1"]), item("P2", ["E1"])]), "p", opts)).toBe(1);
@@ -322,7 +417,9 @@ describe("looking at the project", () => {
   it("says why gh-secure gave nothing", async () => {
     const status = "";
     let view = "";
-    programs.set("gh", (a) => (a[1] === "list" ? "gh secure\tGitHubSecurityLab/gh-secure\tv1" : a[0] === "repo" ? { stdout: view, stderr: "no remotes\n" } : { stdout: status, stderr: "crashed", exitCode: 2 }));
+    programs.set("gh", (a) =>
+      a[1] === "list" ? "gh secure\tGitHubSecurityLab/gh-secure\tv1" : a[0] === "repo" ? { stdout: view, stderr: "no remotes\n" } : { stdout: status, stderr: "crashed", exitCode: 2 },
+    );
     expect((await runGhSecure(tmp())).note).toBe("no GitHub repository found for this project: no remotes");
     view = JSON.stringify({ nameWithOwner: "o/r", url: "https://github.com/o/r", visibility: "PUBLIC", viewerPermission: "ADMIN" });
     expect((await runGhSecure(tmp())).note).toBe("gh-secure gave no status (exit 2): crashed");
@@ -365,7 +462,10 @@ describe("looking at the project", () => {
 
   it("saves nested settings in an empty file", () => {
     write(userConfigDir(), { "config.yaml": "" });
-    saveUserSettings([[["fix", "worktreeDir"], "/x"], [["nope"], undefined]]);
+    saveUserSettings([
+      [["fix", "worktreeDir"], "/x"],
+      [["nope"], undefined],
+    ]);
     expect(readFileSync(path.join(userConfigDir(), "config.yaml"), "utf8")).toContain("worktreeDir: /x");
   });
 });

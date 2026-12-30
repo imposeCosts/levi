@@ -2,15 +2,7 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, wr
 import path from "node:path";
 import YAML from "yaml";
 import type { z } from "zod";
-import {
-  Config,
-  DepPolicy,
-  Ledger,
-  PriorReports,
-  ProjectFacts,
-  Suppressions,
-  ThreatModel,
-} from "./schema.js";
+import { Config, DepPolicy, Ledger, PriorReports, ProjectFacts, Suppressions, ThreatModel } from "./schema.js";
 import { log } from "../util/log.js";
 import { confineWrite, writeFileNoFollow } from "../util/paths.js";
 import { effectiveConfig, pruneDefaults } from "./user.js";

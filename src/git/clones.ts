@@ -56,7 +56,11 @@ export async function freshClone(repo: string, branch: string): Promise<{ root: 
   if (!existsSync(path.join(root, ".git"))) {
     mkdirSync(path.dirname(root), { recursive: true, mode: 0o700 });
     // Your gh login answers for git, whatever git itself is set up with.
-    await git(path.dirname(root), ["-c", `${HELPER}=`, "-c", `${HELPER}=!gh auth git-credential`, "clone", "--quiet", "--no-tags", "--single-branch", "--branch", branch, "--", `https://github.com/${repo}.git`, root], true);
+    await git(
+      path.dirname(root),
+      ["-c", `${HELPER}=`, "-c", `${HELPER}=!gh auth git-credential`, "clone", "--quiet", "--no-tags", "--single-branch", "--branch", branch, "--", `https://github.com/${repo}.git`, root],
+      true,
+    );
     await git(root, ["config", "--add", HELPER, ""]);
     await git(root, ["config", "--add", HELPER, "!gh auth git-credential"]);
   }

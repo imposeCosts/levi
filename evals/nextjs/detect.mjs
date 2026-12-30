@@ -50,7 +50,12 @@ if (tool === "levi") {
 }
 
 const hits = cases.map((c) => {
-  const lines = [c.line, ...readFileSync(path.join(here, "fixes", `${c.cve}.patch`), "utf8").split("\n").flatMap((l) => (/^@@ -(\d+)/.exec(l) ? [Number(/^@@ -(\d+)/.exec(l)[1])] : []))];
+  const lines = [
+    c.line,
+    ...readFileSync(path.join(here, "fixes", `${c.cve}.patch`), "utf8")
+      .split("\n")
+      .flatMap((l) => (/^@@ -(\d+)/.exec(l) ? [Number(/^@@ -(\d+)/.exec(l)[1])] : [])),
+  ];
   const inFile = findings.filter((f) => f.file?.endsWith(`/${c.file}`));
   return { cve: c.cve, near: inFile.filter((f) => f.line && lines.some((l) => Math.abs(l - f.line) <= NEAR)), elsewhereInFile: inFile.length };
 });

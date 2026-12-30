@@ -79,7 +79,12 @@ export function classifyFailure(message: string): FailureKind {
   // limit · resets …", "Server is temporarily limiting requests"), codex ("out of
   // credits", "spend cap", "at capacity"), cursor ("usage limit reached"),
   // opencode (provider.rate-limit / .quota / .free-limit events) and the APIs (429/529).
-  if (/rate.?limit|free.?limit|\b429\b|\b529\b|too many requests|overloaded|at capacity|quota|usage limit|(?:5-hour|session|weekly|opus|sonnet)[\s-]?limit|hit\b.{0,60}\blimit\b|out of (?:credits|usage|tokens)|spend cap|credit balance|billing|insufficient.?funds|exceeded your|temporarily limiting requests/.test(m)) return "rate_limit";
+  if (
+    /rate.?limit|free.?limit|\b429\b|\b529\b|too many requests|overloaded|at capacity|quota|usage limit|(?:5-hour|session|weekly|opus|sonnet)[\s-]?limit|hit\b.{0,60}\blimit\b|out of (?:credits|usage|tokens)|spend cap|credit balance|billing|insufficient.?funds|exceeded your|temporarily limiting requests/.test(
+      m,
+    )
+  )
+    return "rate_limit";
   if (/\b401\b|\b403\b|unauthori[sz]ed|not (?:logged in|authenticated)|unauthenticated|log ?in required|please log ?in|invalid api key|authentication|api key/.test(m)) return "auth";
   if (/enoent|not installed|command not found|econnrefused|enotfound|connection refused|is not available|unavailable|timed? ?out|etimedout|socket hang up/.test(m)) return "unavailable";
   return "other";

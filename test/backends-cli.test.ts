@@ -13,7 +13,12 @@ describe("opencode backend", () => {
     const c = opencodeConfig("verify", "SYSTEM", mcp, 40);
     const perms = c.agents.levi.permissions;
     expect(perms[0]).toEqual({ action: "*", resource: "*", effect: "deny" });
-    expect(perms.slice(1).map((p) => p.action).sort()).toEqual(["levi_list_files", "levi_read_file", "levi_search_code", "levi_search_structure"]);
+    expect(
+      perms
+        .slice(1)
+        .map((p) => p.action)
+        .sort(),
+    ).toEqual(["levi_list_files", "levi_read_file", "levi_search_code", "levi_search_structure"]);
     expect(perms.every((p) => p.action === "*" || p.action.startsWith("levi_"))).toBe(true);
     expect(c.policies.slice(0, 2)).toEqual([
       { action: "mcp.use", resource: "*", effect: "deny" },

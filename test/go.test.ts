@@ -31,7 +31,9 @@ const reply = (t: AgentTask) => {
 function start(config: object = {}, project: object = { exposure: "internet" }) {
   root = repo({ "src/db.js": "BAD\n" });
   levi(root, { scanners: only, fix: { review: false, regressionTests: { enabled: false } }, ...config }, project);
-  programs.set("opengrep", (_a, o) => sarif(existsSync(path.join(o.cwd!, "src/db.js")) && readFileSync(path.join(o.cwd!, "src/db.js"), "utf8").includes("BAD") ? [{ ruleId: "sqli", severity: "8.0", snippet: "BAD" }] : []));
+  programs.set("opengrep", (_a, o) =>
+    sarif(existsSync(path.join(o.cwd!, "src/db.js")) && readFileSync(path.join(o.cwd!, "src/db.js"), "utf8").includes("BAD") ? [{ ruleId: "sqli", severity: "8.0", snippet: "BAD" }] : []),
+  );
   for (const t of ["gitleaks", "osv-scanner"]) programs.set(t, () => "");
 }
 
@@ -81,7 +83,12 @@ describe("levi go", () => {
   it("stops at the limit and continues the next time", async () => {
     start();
     agents({ "claude-code": reply });
-    vi.spyOn(Date, "now").mockImplementation(((t) => () => (t += 40_000))(1_800_000_000_000));
+    vi.spyOn(Date, "now").mockImplementation(
+      (
+        (t) => () =>
+          (t += 40_000)
+      )(1_800_000_000_000),
+    );
     expect(await go(root, { yes: true, maxMinutes: 0.0001 }, false)).toBe(1);
     expect(io.err()).toContain("Run `levi go` again to continue");
     expect(resumableRun(new ProjectState(root))).not.toBeNull();
@@ -124,8 +131,24 @@ describe("levi go", () => {
 });
 
 describe("plain words", () => {
-  const item = (o: Partial<PlanItem>): PlanItem => ({ id: "P1", title: "t", priority: "now", kind: "code-fix", severity: "high", refs: ["A"], threats: [], why: "", approach: "", effort: "S", risk: "", manualSteps: [], commands: [], ...o });
-  const plan = (i: PlanItem, ...refs: Array<Partial<RefTarget>>) => ({ items: [i], context: { refs: refs.map((r) => ({ ref: "A", kind: "finding", severity: "high", label: "l", ...r })) } }) as unknown as Plan;
+  const item = (o: Partial<PlanItem>): PlanItem => ({
+    id: "P1",
+    title: "t",
+    priority: "now",
+    kind: "code-fix",
+    severity: "high",
+    refs: ["A"],
+    threats: [],
+    why: "",
+    approach: "",
+    effort: "S",
+    risk: "",
+    manualSteps: [],
+    commands: [],
+    ...o,
+  });
+  const plan = (i: PlanItem, ...refs: Array<Partial<RefTarget>>) =>
+    ({ items: [i], context: { refs: refs.map((r) => ({ ref: "A", kind: "finding", severity: "high", label: "l", ...r })) } }) as unknown as Plan;
 
   it("a leaked key is fixed by levi and still needs you", () => {
     const p = plan(item({ kind: "secret" }), { finding: finding({ tool: "gitleaks", cwe: ["CWE-798"] }) });

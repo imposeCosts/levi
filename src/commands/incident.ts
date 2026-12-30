@@ -35,26 +35,32 @@ interface Place {
 const MAX_COMMITS = 200;
 
 /** Install commands: whatever starts with a package's code can read what the job was given. */
-const INSTALLS = /\b(?:npm (?:ci|i|install)|pnpm (?:i|install)|yarn(?: install)?|bun install|pip3? install|uv (?:sync|pip)|poetry install|cargo (?:build|test|install)|bundle install|composer install|go (?:build|test)|mvn|gradlew?|dotnet (?:build|restore))\b|actions\/setup-|npx |pnpm |npm run/;
+const INSTALLS =
+  /\b(?:npm (?:ci|i|install)|pnpm (?:i|install)|yarn(?: install)?|bun install|pip3? install|uv (?:sync|pip)|poetry install|cargo (?:build|test|install)|bundle install|composer install|go (?:build|test)|mvn|gradlew?|dotnet (?:build|restore))\b|actions\/setup-|npx |pnpm |npm run/;
 
 /** Names of secrets in workflows that install packages. Names only: values are not in the repository. */
 export function reachableSecrets(root: string): Array<{ file: string; names: string[] }> {
-  return (visibleFiles(root) ?? []).filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f)).flatMap((file) => {
-    if (!lstatSync(path.join(root, file), { throwIfNoEntry: false })?.isFile()) return [];
-    const text = readFileSync(path.join(root, file), "utf8").replace(/^\s*#.*$/gm, "");
-    if (!INSTALLS.test(text)) return [];
-    const names = new Set([...text.matchAll(/\bsecrets\.([A-Za-z_]\w*)|\bsecrets\[\s*['"]([A-Za-z_]\w*)['"]/g)].map((m) => m[1] ?? m[2]!));
-    if (/\bsecrets:\s*inherit\b|toJSON\(\s*secrets\s*\)/i.test(text)) names.add("(all of them)");
-    if (/\bid-token:\s*write/.test(text)) names.add("(a cloud or publishing login, through id-token)");
-    return names.size ? [{ file, names: [...names] }] : [];
-  });
+  return (visibleFiles(root) ?? [])
+    .filter((f) => /^\.github\/workflows\/[^/]+\.ya?ml$/.test(f))
+    .flatMap((file) => {
+      if (!lstatSync(path.join(root, file), { throwIfNoEntry: false })?.isFile()) return [];
+      const text = readFileSync(path.join(root, file), "utf8").replace(/^\s*#.*$/gm, "");
+      if (!INSTALLS.test(text)) return [];
+      const names = new Set([...text.matchAll(/\bsecrets\.([A-Za-z_]\w*)|\bsecrets\[\s*['"]([A-Za-z_]\w*)['"]/g)].map((m) => m[1] ?? m[2]!));
+      if (/\bsecrets:\s*inherit\b|toJSON\(\s*secrets\s*\)/i.test(text)) names.add("(all of them)");
+      if (/\bid-token:\s*write/.test(text)) names.add("(a cloud or publishing login, through id-token)");
+      return names.size ? [{ file, names: [...names] }] : [];
+    });
 }
 
 async function history(root: string, file: string, hit: (p: Listed) => boolean): Promise<{ places: Place[]; cut: boolean }> {
   const git = (args: string[]) => run("git", args, { cwd: root, timeoutMs: 60_000, quiet: true });
   const r = await git(["log", "--first-parent", `--max-count=${MAX_COMMITS + 1}`, "--format=%H %cI", "--", `:(literal)${file}`]);
   if (r.exitCode !== 0) return { places: [], cut: true };
-  const all = r.stdout.split("\n").filter(Boolean).map((l) => ({ commit: l.slice(0, 40), at: l.slice(41) }));
+  const all = r.stdout
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => ({ commit: l.slice(0, 40), at: l.slice(41) }));
   const shallow = existsSync(path.join(root, ".git", "shallow"));
   const cut = shallow || all.length > MAX_COMMITS;
   const open = new Map<string, Place>();
@@ -110,7 +116,15 @@ export async function incident(root: string, what: string, o: IncidentOptions = 
     gaps.push(...inv.gaps.map((g) => `${tag}${g.file}: ${g.why}`));
     // A lockfile that was deleted since may still have named it.
     const gone = await run("git", ["log", "--first-parent", "--max-count=500", "--diff-filter=D", "--name-only", "--format=", "--relative", "-z"], { cwd: r, timeoutMs: 60_000, quiet: true });
-    const files = new Set([...inv.sources.map((s) => s.file), ...(gone.exitCode === 0 ? gone.stdout.split("\0").map((f) => f.trim()).filter((f) => f && lockKind(f) === "read") : [])]);
+    const files = new Set([
+      ...inv.sources.map((s) => s.file),
+      ...(gone.exitCode === 0
+        ? gone.stdout
+            .split("\0")
+            .map((f) => f.trim())
+            .filter((f) => f && lockKind(f) === "read")
+        : []),
+    ]);
     for (const file of files) {
       const here = inv.sources.find((s) => s.file === file)?.packages ?? [];
       for (const p of here) if (judge(p) === null) gaps.push(`${tag}${file}: ${p.name}@${p.version} is there, but its version cannot be compared`);
@@ -120,7 +134,8 @@ export async function incident(root: string, what: string, o: IncidentOptions = 
       const current = (p: Place) => hits.some((x) => x.type === p.type && x.name === p.package && x.version === p.version);
       places.push(...h.places.map((p) => ({ ...p, now: current(p) })));
       // Not committed yet, or not in git.
-      for (const p of hits) if (!h.places.some((x) => x.now && x.package === p.name && x.version === p.version)) places.push({ repo: r, file, package: p.name, type: p.type, version: p.version, now: true });
+      for (const p of hits)
+        if (!h.places.some((x) => x.now && x.package === p.name && x.version === p.version)) places.push({ repo: r, file, package: p.name, type: p.type, version: p.version, now: true });
     }
   }
   const affected = [...new Set(places.map((p) => p.repo))];
@@ -136,7 +151,9 @@ export async function incident(root: string, what: string, o: IncidentOptions = 
   if (adv) log.info(`${bold(adv.id)}  ${plain(adv.summary, 200)}${malware ? red("  (malware)") : ""}\n`);
   const day = (s: string) => s.slice(0, 10);
   for (const p of places) {
-    const when = !p.since ? "not committed yet" : `${p.cut ? "since before" : "since"} ${day(p.since.at)} (${p.since.commit.slice(0, 10)})${p.until && !p.now ? ` until ${day(p.until.at)} (${p.until.commit.slice(0, 10)})` : ""}`;
+    const when = !p.since
+      ? "not committed yet"
+      : `${p.cut ? "since before" : "since"} ${day(p.since.at)} (${p.since.commit.slice(0, 10)})${p.until && !p.now ? ` until ${day(p.until.at)} (${p.until.commit.slice(0, 10)})` : ""}`;
     log.info(`${p.now ? red("here now") : "was here"}  ${p.type}:${plain(p.package, 120)}@${plain(p.version, 60)}  ${dim(`${roots.length > 1 ? `${path.basename(p.repo)}/` : ""}${p.file}`)}  ${when}`);
   }
   if (!places.length) log.info(gaps.length || !looked ? "not found in what could be searched" : `${green("not found")}, now or in the history of ${looked} lockfile(s)`);
@@ -147,11 +164,19 @@ export async function incident(root: string, what: string, o: IncidentOptions = 
   const now = places.filter((p) => p.now);
   if (now.length) {
     const back = [...new Set(now.flatMap((p) => p.before ?? []))];
-    steps.push(fixed.length ? `Go to a version with the fix: ${fixed.slice(0, 5).join(", ")}. Check it first: levi deps check ${toCheck(now[0]!, fixed[0]!)}` : back.length ? `Go back to ${back.slice(0, 3).join(" or ")}, the version you had before, or remove the package. Check it first: levi deps check ${toCheck(now[0]!, back[0]!)}` : "Remove the package, or pin a version that is not affected.");
+    steps.push(
+      fixed.length
+        ? `Go to a version with the fix: ${fixed.slice(0, 5).join(", ")}. Check it first: levi deps check ${toCheck(now[0]!, fixed[0]!)}`
+        : back.length
+          ? `Go back to ${back.slice(0, 3).join(" or ")}, the version you had before, or remove the package. Check it first: levi deps check ${toCheck(now[0]!, back[0]!)}`
+          : "Remove the package, or pin a version that is not affected.",
+    );
   }
   if (malware !== false) {
     steps.push("Take every computer and runner that installed it since then as read by the attacker. Disconnect it before you clean up: some malware reacts when a key stops working.");
-    for (const s of secrets) for (const w of s.workflows) steps.push(`Replace these CI secrets, which ${roots.length > 1 ? `${path.basename(s.repo)}/` : ""}${w.file} gives to a job that installs packages: ${w.names.join(", ")}`);
+    for (const s of secrets)
+      for (const w of s.workflows)
+        steps.push(`Replace these CI secrets, which ${roots.length > 1 ? `${path.basename(s.repo)}/` : ""}${w.file} gives to a job that installs packages: ${w.names.join(", ")}`);
     steps.push("On computers where somebody installed it, replace the logins kept there: npm and PyPI tokens, git and SSH keys, cloud logins, keys in .env files.");
     steps.push("Delete node_modules, virtual environments, package caches and build outputs from that time, and build again.");
     steps.push("Look for versions of your own packages that you did not publish, and for new workflows, deploy keys and tokens in your repositories.");

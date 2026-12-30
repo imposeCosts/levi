@@ -82,13 +82,22 @@ export async function init(root: string, opts: InitOptions): Promise<void> {
   try {
     const prev = state.project();
     // Keep what the owner confirmed before; refresh what detection owns.
-    project = { ...detected, exposure: prev.exposure, exposureEvidence: prev.exposureEvidence, dataSensitivity: prev.dataSensitivity, authModel: prev.authModel, deployTarget: prev.deployTarget, asvsLevel: prev.asvsLevel, profileBy: prev.profileBy, description: prev.description || detected.description, testCommand: prev.testCommand ?? detected.testCommand };
+    project = {
+      ...detected,
+      exposure: prev.exposure,
+      exposureEvidence: prev.exposureEvidence,
+      dataSensitivity: prev.dataSensitivity,
+      authModel: prev.authModel,
+      deployTarget: prev.deployTarget,
+      asvsLevel: prev.asvsLevel,
+      profileBy: prev.profileBy,
+      description: prev.description || detected.description,
+      testCommand: prev.testCommand ?? detected.testCommand,
+    };
   } catch {
     /* first run */
   }
-  log.ok(
-    `${project.languages.join(", ") || "no known languages"}${project.frameworks.length ? ` · ${project.frameworks.join(", ")}` : ""} · ecosystems: ${project.ecosystems.join(", ") || "none"}`,
-  );
+  log.ok(`${project.languages.join(", ") || "no known languages"}${project.frameworks.length ? ` · ${project.frameworks.join(", ")}` : ""} · ecosystems: ${project.ecosystems.join(", ") || "none"}`);
 
   // 1b. Existing CI/CD: what it already does for security
   const ci = analyzeCi(root);
@@ -158,7 +167,8 @@ export async function init(root: string, opts: InitOptions): Promise<void> {
       tm = draft.tm;
       project = applyProfile(project, draft.profile);
       log.ok(`draft has ${tm.threats.length} threats, ${tm.openQuestions.length} open questions`);
-      if (project.profileBy === "agent") log.info(`  profile from the code: ${project.exposure}, data ${project.dataSensitivity.join("/") || "unspecified"}, ASVS L${project.asvsLevel}${interactive ? " (confirm it below)" : ""}`);
+      if (project.profileBy === "agent")
+        log.info(`  profile from the code: ${project.exposure}, data ${project.dataSensitivity.join("/") || "unspecified"}, ASVS L${project.asvsLevel}${interactive ? " (confirm it below)" : ""}`);
     } catch (e) {
       draftFailed = true;
       log.warn(`could not draft the threat model with an agent: ${(e as Error).message}`);
@@ -204,8 +214,11 @@ export async function init(root: string, opts: InitOptions): Promise<void> {
   } catch (e) {
     log.warn(`security context not written: ${(e as Error).message}`);
   }
-  log.info(`\nNext: ${bold("levi scan")}, then ${bold("levi fix")} and ${bold("levi deps")}. Commit .levi/ to share the settings, profile and threat model; findings and reports ${state.shared ? "are committed with it (`levi findings private` changes that)" : "stay in .levi/private/, out of git"}.`);
-  if (await isPublicRepo(root)) log.warn("this repository is public: read .levi/threat-model.yaml, threat-model.md, SECURITY_CONTEXT.md and suppressions.yaml before you commit them. They name open threats and accepted risks");
+  log.info(
+    `\nNext: ${bold("levi scan")}, then ${bold("levi fix")} and ${bold("levi deps")}. Commit .levi/ to share the settings, profile and threat model; findings and reports ${state.shared ? "are committed with it (`levi findings private` changes that)" : "stay in .levi/private/, out of git"}.`,
+  );
+  if (await isPublicRepo(root))
+    log.warn("this repository is public: read .levi/threat-model.yaml, threat-model.md, SECURITY_CONTEXT.md and suppressions.yaml before you commit them. They name open threats and accepted risks");
 }
 
 /**
@@ -215,7 +228,10 @@ export async function init(root: string, opts: InitOptions): Promise<void> {
 export async function checkGitignore(root: string, ask: boolean): Promise<void> {
   const dirs = unignoredDependencyDirs(root);
   if (dirs.length === 0) return;
-  const shown = `${dirs.slice(0, 5).map((d) => JSON.stringify(`${d}/`)).join(", ")}${dirs.length > 5 ? ` and ${dirs.length - 5} more` : ""}`;
+  const shown = `${dirs
+    .slice(0, 5)
+    .map((d) => JSON.stringify(`${d}/`))
+    .join(", ")}${dirs.length > 5 ? ` and ${dirs.length - 5} more` : ""}`;
   log.warn(`not in .gitignore: ${shown}. levi does not scan their untracked files`);
   // Names from levi's own list, so nothing from the repository is written as a pattern.
   const patterns = [...new Set(dirs.map((d) => `${path.posix.basename(d)}/`))].sort();
@@ -235,7 +251,10 @@ export async function checkGitignore(root: string, ask: boolean): Promise<void> 
 
 /** Says which agent and model levi will use, whether they were chosen or defaulted. */
 async function reportAgents(cfg: Config, override?: BackendName): Promise<void> {
-  for (const [label, role] of [["agent", "threat-model"], ["light tasks", "verify"]] as const) {
+  for (const [label, role] of [
+    ["agent", "threat-model"],
+    ["light tasks", "verify"],
+  ] as const) {
     const name = override ?? (await candidates(role, cfg))[0];
     if (!name) {
       log.warn(`${label}: no agent available (see \`levi doctor\`)`);
@@ -342,7 +361,10 @@ async function draftThreatModel(
       const raw = extractJson(text) as Record<string, unknown>;
       const parsed = ThreatModel.safeParse({ ...raw, provenance: { mode: "bootstrap", date: today(), commit, backend } });
       if (parsed.success) return { tm: parsed.data, profile: parseProfile(raw.profile) };
-      last = parsed.error.issues.slice(0, 10).map((i) => `${i.path.join(".")}: ${i.message}`).join("\n");
+      last = parsed.error.issues
+        .slice(0, 10)
+        .map((i) => `${i.path.join(".")}: ${i.message}`)
+        .join("\n");
     } catch (e) {
       last = (e as Error).message;
     }
@@ -366,7 +388,8 @@ async function interview(root: string, project: ProjectFacts, tm: ThreatModel, c
       { name: "Not sure", value: "unknown" as const },
     ],
   });
-  project.exposureEvidence = project.exposure === "unknown" ? why : project.exposure === guess && why.length ? [...why.filter((h) => h !== "confirmed by the owner"), "confirmed by the owner"] : ["stated by the owner"];
+  project.exposureEvidence =
+    project.exposure === "unknown" ? why : project.exposure === guess && why.length ? [...why.filter((h) => h !== "confirmed by the owner"), "confirmed by the owner"] : ["stated by the owner"];
   project.dataSensitivity = await checkbox({
     message: "What data does it handle?",
     choices: (["pii", "financial", "health", "secrets", "internal", "none"] as const).map((v) => ({
@@ -461,7 +484,9 @@ function reportCi(ci: CiReport): void {
   if (ci.findings.length) {
     const bySev = ci.findings.reduce<Record<string, number>>((m, f) => ((m[f.severity] = (m[f.severity] ?? 0) + 1), m), {});
     log.warn(
-      `  ${ci.findings.length} pipeline issue(s): ${Object.entries(bySev).map(([k, v]) => `${v} ${k}`).join(", ")} — \`levi scan\` records them (e.g. ${[...new Set(ci.findings.slice(0, 3).map((f) => f.ruleId))].join(", ")})`,
+      `  ${ci.findings.length} pipeline issue(s): ${Object.entries(bySev)
+        .map(([k, v]) => `${v} ${k}`)
+        .join(", ")} — \`levi scan\` records them (e.g. ${[...new Set(ci.findings.slice(0, 3).map((f) => f.ruleId))].join(", ")})`,
     );
   }
 }
@@ -499,9 +524,7 @@ async function collectPriorReports(
     });
     for (const kind of kinds) {
       for (;;) {
-        const src = (
-          await input({ message: `${KIND_LABEL[kind]}: file or folder (PDF, Word, Markdown, text, HTML, SARIF, CSV) or link — blank when done` })
-        ).trim();
+        const src = (await input({ message: `${KIND_LABEL[kind]}: file or folder (PDF, Word, Markdown, text, HTML, SARIF, CSV) or link — blank when done` })).trim();
         if (!src) break;
         try {
           queue.push(...expandSource({ kind, source: src.replace(/^~(?=\/)/, process.env.HOME ?? "~") }));
@@ -527,7 +550,14 @@ async function collectPriorReports(
         : true; // --report on the command line is the consent
       if (ok) {
         agent = (t) =>
-          b.run({ role: "threat-model", system: t.system, prompt: t.prompt, ctx: { root, cfg: state.config(), depPolicy: state.depPolicy(), workDir: state.workDir }, stateRoot: root, label: "extract report findings" });
+          b.run({
+            role: "threat-model",
+            system: t.system,
+            prompt: t.prompt,
+            ctx: { root, cfg: state.config(), depPolicy: state.depPolicy(), workDir: state.workDir },
+            stateRoot: root,
+            label: "extract report findings",
+          });
       }
     }
   }

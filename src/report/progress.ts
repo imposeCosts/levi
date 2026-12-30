@@ -66,13 +66,16 @@ export interface Freshness {
 /** Direct dependencies against the newest stable release. Sends their names to the registries. */
 export async function freshness(root: string): Promise<Freshness> {
   const out: Freshness = { total: 0, current: 0, patch: 0, minor: 0, major: 0, unknown: [] };
-  const locked = inventory(root).sources.filter((s) => s.kind === "lockfile").flatMap((s) => s.packages);
+  const locked = inventory(root)
+    .sources.filter((s) => s.kind === "lockfile")
+    .flatMap((s) => s.packages);
   const jobs: Array<{ eco: EcosystemId; type: string; name: string; pin?: string }> = [];
   const pkg = path.join(root, "package.json");
   if (existsSync(pkg)) {
     try {
       const j = JSON.parse(readFileSync(pkg, "utf8")) as Record<string, Record<string, string> | undefined>;
-      for (const [name, range] of Object.entries({ ...j.dependencies, ...j.devDependencies })) if (!/^(file|link|workspace|git|https?|github):/.test(range)) jobs.push({ eco: "npm", type: "npm", name });
+      for (const [name, range] of Object.entries({ ...j.dependencies, ...j.devDependencies }))
+        if (!/^(file|link|workspace|git|https?|github):/.test(range)) jobs.push({ eco: "npm", type: "npm", name });
     } catch {
       out.unknown.push("package.json (not readable)");
     }
@@ -87,7 +90,9 @@ export async function freshness(root: string): Promise<Freshness> {
     const current = have.sort(compareVersions).at(-1) ?? j.pin;
     let versions: string[] | null = null;
     if (j.eco === "npm") {
-      const r = await fetchJson<{ version?: string }>(`https://registry.npmjs.org/${j.name.startsWith("@") ? `@${encodeURIComponent(j.name.slice(1))}` : encodeURIComponent(j.name)}/latest`).catch(() => null);
+      const r = await fetchJson<{ version?: string }>(`https://registry.npmjs.org/${j.name.startsWith("@") ? `@${encodeURIComponent(j.name.slice(1))}` : encodeURIComponent(j.name)}/latest`).catch(
+        () => null,
+      );
       versions = r?.data?.version ? [r.data.version] : null;
     } else versions = await registryVersions(j.eco, j.name);
     out.total++;
@@ -111,7 +116,9 @@ const pct = (a: number, b: number) => (b ? `${Math.floor((a / b) * 100)}%` : "�
 
 export function timeToFixLines(t: TimeToFix | null): string[] {
   if (!t) return [];
-  const sev = Object.entries(t.bySeverity).map(([s, x]) => `${s}: ${d1(x!.medianDays)} (${x!.fixed})`).join(" · ");
+  const sev = Object.entries(t.bySeverity)
+    .map(([s, x]) => `${s}: ${d1(x!.medianDays)} (${x!.fixed})`)
+    .join(" · ");
   return [
     `- Time to fix (median days, from first scan to the scan that found it gone): **${d1(t.medianDays)}** — ${sev}`,
     ...(t.withDue ? [`- Fixed on time: ${t.onTime} of ${t.withDue} (${pct(t.onTime, t.withDue)})`] : []),
@@ -129,10 +136,16 @@ export function progressSection(p: Awaited<ReturnType<typeof progress>>): string
   const known = f.total - f.unknown.length;
   const out = ["## Progress", "", ...(p.timeToFix ? timeToFixLines(p.timeToFix) : ["- Time to fix: nothing fixed yet"])];
   if (!f.total) out.push("- Dependency freshness: no direct dependencies found");
-  else out.push(`- Dependency freshness: **${f.current} of ${known}** direct dependencies (${pct(f.current, known)}) are at the newest release; behind by a patch: ${f.patch}, minor: ${f.minor}, major: ${f.major}${f.unknown.length ? `. Not known: ${f.unknown.slice(0, 5).join(", ")}${f.unknown.length > 5 ? ` and ${f.unknown.length - 5} more` : ""}` : ""}`);
+  else
+    out.push(
+      `- Dependency freshness: **${f.current} of ${known}** direct dependencies (${pct(f.current, known)}) are at the newest release; behind by a patch: ${f.patch}, minor: ${f.minor}, major: ${f.major}${f.unknown.length ? `. Not known: ${f.unknown.slice(0, 5).join(", ")}${f.unknown.length > 5 ? ` and ${f.unknown.length - 5} more` : ""}` : ""}`,
+    );
   if (!s) out.push("- SBOM coverage: no SBOM yet (`levi context --sbom`)");
   else if (s.error) out.push(`- SBOM coverage: .levi/sbom.cdx.json cannot be read (${s.error})`);
   else if (!s.total) out.push("- SBOM coverage: no lockfile to compare the SBOM with");
-  else out.push(`- SBOM coverage: **${s.covered} of ${s.total}** locked packages (${pct(s.covered, s.total)}) are in the SBOM${s.created ? ` of ${s.created.slice(0, 10)}` : ""}${s.covered < s.total ? "; trivy leaves development dependencies out, otherwise renew it with `levi context --sbom`" : ""}`);
+  else
+    out.push(
+      `- SBOM coverage: **${s.covered} of ${s.total}** locked packages (${pct(s.covered, s.total)}) are in the SBOM${s.created ? ` of ${s.created.slice(0, 10)}` : ""}${s.covered < s.total ? "; trivy leaves development dependencies out, otherwise renew it with `levi context --sbom`" : ""}`,
+    );
   return [...out, ""];
 }

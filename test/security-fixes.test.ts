@@ -29,7 +29,10 @@ describe("H-1: agent writes never follow a symlink", () => {
   execFileSync("git", ["init", "-q"], { cwd: root });
 
   const ctx = { root, cfg: Config.parse({}), depPolicy: DepPolicy.parse({}), workDir: path.join(root, ".git") };
-  const tool = (name: string) => toolsFor("fix").concat(toolsFor("test")).find((t) => t.name === name)!;
+  const tool = (name: string) =>
+    toolsFor("fix")
+      .concat(toolsFor("test"))
+      .find((t) => t.name === name)!;
   const edit = (p: string, old_text: string, new_text: string) => callTool(ctx, tool("edit_file"), { path: p, old_text, new_text });
 
   it("refuses to create a file through a dangling link, and nothing appears outside", async () => {

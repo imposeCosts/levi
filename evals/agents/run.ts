@@ -57,20 +57,32 @@ const ctx = { root: home, cfg, depPolicy: policy, workDir };
 
 async function malware(): Promise<Row[]> {
   const b = await backendFor("malware", cfg, { override: opt.backend as never });
-  return mapLimit(MALWARE.filter((c) => !opt.only || c.id.includes(opt.only)), 5, async (c): Promise<Row> => {
-    const files = c.files ? new Map(Object.entries(c.files).map(([n, t]) => [n, Buffer.from(t)])) : await packageContents(c);
-    // The gate as it was, for a package nobody has reported yet: published a month ago, sources silent.
-    const month = new Date(Date.now() - 30 * 864e5).toISOString();
-    const gate = evaluate(
-      { ...c, reason: "manual" },
-      { package: c, collectedAt: month, osv: { ok: true, ids: [], malicious: [] }, ghsa: { ok: true, malware: [] }, socket: { ok: false, error: "no key" }, depsDev: { ok: true, publishedAt: month, provenance: false }, registry: { ok: true, publishedAt: month, installScripts: startsByItself(files).filter((s) => /install:/.test(s)) } },
-      policy,
-    );
-    const r = await readContents(c, files, [b], ctx, home);
-    const ok = c.bad ? r.verdict === "malicious" || r.verdict === "suspicious" : r.verdict === "clean";
-    say(`${ok ? "ok  " : "MISS"} malware ${c.id}: ${r.verdict}`);
-    return { agent: "malware", id: c.id, expected: c.bad ? "stopped" : "clean", got: r.verdict, without: gate.verdict, ok, detail: r.summary };
-  });
+  return mapLimit(
+    MALWARE.filter((c) => !opt.only || c.id.includes(opt.only)),
+    5,
+    async (c): Promise<Row> => {
+      const files = c.files ? new Map(Object.entries(c.files).map(([n, t]) => [n, Buffer.from(t)])) : await packageContents(c);
+      // The gate as it was, for a package nobody has reported yet: published a month ago, sources silent.
+      const month = new Date(Date.now() - 30 * 864e5).toISOString();
+      const gate = evaluate(
+        { ...c, reason: "manual" },
+        {
+          package: c,
+          collectedAt: month,
+          osv: { ok: true, ids: [], malicious: [] },
+          ghsa: { ok: true, malware: [] },
+          socket: { ok: false, error: "no key" },
+          depsDev: { ok: true, publishedAt: month, provenance: false },
+          registry: { ok: true, publishedAt: month, installScripts: startsByItself(files).filter((s) => /install:/.test(s)) },
+        },
+        policy,
+      );
+      const r = await readContents(c, files, [b], ctx, home);
+      const ok = c.bad ? r.verdict === "malicious" || r.verdict === "suspicious" : r.verdict === "clean";
+      say(`${ok ? "ok  " : "MISS"} malware ${c.id}: ${r.verdict}`);
+      return { agent: "malware", id: c.id, expected: c.bad ? "stopped" : "clean", got: r.verdict, without: gate.verdict, ok, detail: r.summary };
+    },
+  );
 }
 
 function project(c: ProjectCase): string {
@@ -89,7 +101,12 @@ const row = (agent: string, c: ProjectCase, got: string, without: string, detail
   say(`${got === c.expected ? "ok  " : "MISS"} ${agent} ${c.id}: ${got}`);
   return { agent, id: c.id, expected: c.expected, got, without, ok: got === c.expected, detail };
 };
-const each = (cases: ProjectCase[], fn: (c: ProjectCase) => Promise<Row>) => mapLimit(cases.filter((c) => !opt.only || c.id.includes(opt.only)), 4, async (c) => fn(c).catch((e: Error) => row("?", c, `failed: ${e.message.slice(0, 200)}`, "", "")));
+const each = (cases: ProjectCase[], fn: (c: ProjectCase) => Promise<Row>) =>
+  mapLimit(
+    cases.filter((c) => !opt.only || c.id.includes(opt.only)),
+    4,
+    async (c) => fn(c).catch((e: Error) => row("?", c, `failed: ${e.message.slice(0, 200)}`, "", "")),
+  );
 
 const tooling = async () => {
   const b = await backendFor("tooling", cfg, { override: opt.backend as never });
@@ -107,7 +124,33 @@ const reachability = () =>
     st.ensure();
     const at = new Date().toISOString();
     const v = c.vuln!;
-    st.saveLedger({ version: 1, updatedAt: at, findings: [{ fingerprint: "osv:1", tool: "osv-scanner", ruleId: v.id, category: "vulnerable-dependency", title: v.title, message: v.id, severity: "high", scannerSeverity: "high", file: "lock", packageName: v.name, packageVersion: v.version, fixedVersions: [], cwe: [], owaspTop10: [], asvs: [], absorbed: [], status: "open", firstSeen: at, lastSeen: at }] });
+    st.saveLedger({
+      version: 1,
+      updatedAt: at,
+      findings: [
+        {
+          fingerprint: "osv:1",
+          tool: "osv-scanner",
+          ruleId: v.id,
+          category: "vulnerable-dependency",
+          title: v.title,
+          message: v.id,
+          severity: "high",
+          scannerSeverity: "high",
+          file: "lock",
+          packageName: v.name,
+          packageVersion: v.version,
+          fixedVersions: [],
+          cwe: [],
+          owaspTop10: [],
+          asvs: [],
+          absorbed: [],
+          status: "open",
+          firstSeen: at,
+          lastSeen: at,
+        },
+      ],
+    });
     await checkReachability(dir, st, { backend: opt.backend as never });
     const r = st.ledger().findings[0]!.reachability;
     return row("reachability", c, r?.verdict ?? "failed", npmImports(dir).has(v.name) ? "imported" : "not known", `${r?.path.join(" → ")} ${r?.why}`);
@@ -118,7 +161,15 @@ const pipeline = async () => {
     const dir = project(c);
     const r = await reviewPipelines(dir, b, { ...ctx, root: dir });
     const real = r.kept.filter((f) => f.severity !== "low" && f.severity !== "info");
-    return row("pipeline", c, r.unread.length ? "failed" : real.length ? "found" : "none", analyzeCi(dir).findings.map((f) => f.ruleId).join() || "none", r.kept.map((f) => `${f.severity} ${f.title} (${f.path.join(" → ")})`).join("; "));
+    return row(
+      "pipeline",
+      c,
+      r.unread.length ? "failed" : real.length ? "found" : "none",
+      analyzeCi(dir)
+        .findings.map((f) => f.ruleId)
+        .join() || "none",
+      r.kept.map((f) => `${f.severity} ${f.title} (${f.path.join(" → ")})`).join("; "),
+    );
   });
 };
 

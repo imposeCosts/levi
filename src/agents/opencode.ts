@@ -38,7 +38,13 @@ export const opencodeBackend: Backend = {
     return keys.length ? `installed, but its login would fail. ${passEnvHint(cfg, keys)}` : null;
   },
 
-  run: (task) => acpFirst("opencode", task, (prompted) => runOpencodeAcp(task, prompted), () => runCli(task)),
+  run: (task) =>
+    acpFirst(
+      "opencode",
+      task,
+      (prompted) => runOpencodeAcp(task, prompted),
+      () => runCli(task),
+    ),
 };
 
 /** `opencode run`, for when ACP cannot be used or `backends.transport` is `cli`. */
@@ -52,14 +58,20 @@ async function runCli(task: AgentTask): Promise<AgentResult> {
   args.push(task.prompt);
 
   const st = newStreamState();
-  const r = await box.run(args, {
-    cwd: task.ctx.root,
-    timeoutMs: 45 * 60_000,
-    keepEnv: [...Object.keys(process.env).filter((k) => k.startsWith("OPENCODE_")), ...oc.passEnv],
-    env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(config), OPENCODE_DISABLE_PROJECT_CONFIG: "1" },
-    onStdoutLine: (line) => handleOpencodeLine(line, st),
-    // Its own tools are off, so it needs no files: the project is reached through levi's tools.
-  }, { cwd: task.ctx.root, access: "hidden" }).finally(() => box.close());
+  const r = await box
+    .run(
+      args,
+      {
+        cwd: task.ctx.root,
+        timeoutMs: 45 * 60_000,
+        keepEnv: [...Object.keys(process.env).filter((k) => k.startsWith("OPENCODE_")), ...oc.passEnv],
+        env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(config), OPENCODE_DISABLE_PROJECT_CONFIG: "1" },
+        onStdoutLine: (line) => handleOpencodeLine(line, st),
+        // Its own tools are off, so it needs no files: the project is reached through levi's tools.
+      },
+      { cwd: task.ctx.root, access: "hidden" },
+    )
+    .finally(() => box.close());
   if (!st.seen) for (const line of r.stdout.split("\n")) handleOpencodeLine(line, st);
   emitUsage(st);
   const text = finalText(st);

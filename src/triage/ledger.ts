@@ -1,14 +1,6 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type {
-  Config,
-  Finding,
-  Ledger,
-  LedgerEntry,
-  ProjectFacts,
-  Severity,
-  Suppressions,
-} from "../config/schema.js";
+import type { Config, Finding, Ledger, LedgerEntry, ProjectFacts, Severity, Suppressions } from "../config/schema.js";
 import { SEVERITY_ORDER } from "../config/schema.js";
 import { run } from "../util/exec.js";
 
@@ -67,10 +59,7 @@ export function isSuppressed(f: Finding, s: Suppressions, now = new Date()): str
   for (const sup of s.suppressions) {
     if (sup.expires !== undefined && suppressionExpired(sup.expires, now)) continue;
     const m = sup.match;
-    const hit =
-      m === f.fingerprint ||
-      (m.startsWith("rule:") && m.slice(5) === f.ruleId) ||
-      (m.startsWith("path:") && !!f.file && globToRegExp(m.slice(5)).test(f.file));
+    const hit = m === f.fingerprint || (m.startsWith("rule:") && m.slice(5) === f.ruleId) || (m.startsWith("path:") && !!f.file && globToRegExp(m.slice(5)).test(f.file));
     if (hit) return `${sup.reason} (owner: ${sup.owner}${sup.expires ? `, until ${sup.expires}` : ""})`;
   }
   return null;

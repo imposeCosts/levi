@@ -25,14 +25,24 @@ beforeEach(() => {
   record = path.join(tmp(), "sent.jsonl");
 });
 const events = (type: string) => parseEvents(readFileSync(logFile, "utf8")).filter((e) => e.type === type);
-const sent = (method?: string) => readFileSync(record, "utf8").trim().split("\n").map((l) => JSON.parse(l)).filter((m) => !method || m.method === method);
+const sent = (method?: string) =>
+  readFileSync(record, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l))
+    .filter((m) => !method || m.method === method);
 const go = (scenario: string, o: Partial<AcpTask> = {}) => {
   proc = open(process.execPath, [AGENT, scenario, record]);
   return runAcp({ name: "fake", proc, cwd: root, prompt: "PROMPT", timeoutMs: 20_000, ...o });
 };
 /** The error, and what the router makes of it. */
 const failure = async (p: Promise<unknown>) => {
-  const e = await p.then(() => { throw new Error("did not fail"); }, (x: Error) => x);
+  const e = await p.then(
+    () => {
+      throw new Error("did not fail");
+    },
+    (x: Error) => x,
+  );
   return [classifyFailure(e.message), e.message];
 };
 
@@ -149,7 +159,9 @@ describe.skipIf(!works)("in the sandbox (real bubblewrap)", () => {
     const scratch = tmp();
     record = path.join(scratch, "sent.jsonl");
     const look = path.join(tmp(), "look.cjs");
-    write(path.dirname(look), { "look.cjs": `const fs=require("fs");const s=(p)=>{try{return fs.readFileSync(p,"utf8")}catch(e){return e.code}};process.stderr.write(JSON.stringify([s(${JSON.stringify(path.join(home, ".ssh/id"))}),s(${JSON.stringify(path.join(home, ".claude/login"))}),s(${JSON.stringify(path.join(root, "a.js"))})]))` });
+    write(path.dirname(look), {
+      "look.cjs": `const fs=require("fs");const s=(p)=>{try{return fs.readFileSync(p,"utf8")}catch(e){return e.code}};process.stderr.write(JSON.stringify([s(${JSON.stringify(path.join(home, ".ssh/id"))}),s(${JSON.stringify(path.join(home, ".claude/login"))}),s(${JSON.stringify(path.join(root, "a.js"))})]))`,
+    });
     const box = await openAgentBox(Config.parse({}), { login: "claude", file: process.execPath, args: ["-r", look, AGENT], needs: [AGENT, look] }, { command: process.execPath, args: ["-e", ""] });
     try {
       expect(box.sandboxed).toBe(true);

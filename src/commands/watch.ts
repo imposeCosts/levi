@@ -68,7 +68,9 @@ export async function watch(root: string, o: { repo?: string[]; json?: boolean }
     list.forEach((p, i) => {
       const bad = ids[i]!.filter((id) => malware.has(id));
       if (!bad.length) return;
-      for (const s of inv.sources) if (s.packages.some((x) => x.type === p.type && x.name === p.name && x.version === p.version)) hits.push({ repo: r, file: s.file, package: p.name, type: p.type, version: p.version, ids: bad });
+      for (const s of inv.sources)
+        if (s.packages.some((x) => x.type === p.type && x.name === p.name && x.version === p.version))
+          hits.push({ repo: r, file: s.file, package: p.name, type: p.type, version: p.version, ids: bad });
     });
   }
   const exit = hits.length ? 3 : gaps.length || !sources ? 1 : 0;
@@ -85,7 +87,13 @@ export async function watch(root: string, o: { repo?: string[]; json?: boolean }
   }
   if (inActions()) {
     writeStepSummary(
-      [`## ${hits.length ? "levi: malware in your packages" : exit ? "levi: the check did not finish" : "levi: no malware reports"}`, "", ...hits.map((h) => `- ${code(`${h.type}:${h.package}@${h.version}`)} in ${code(h.file)}: ${h.ids.map((i) => code(i)).join(", ")}`), ...uniqueGaps.slice(0, 20).map((g) => `- Not checked: ${code(g)}`), ""].join("\n"),
+      [
+        `## ${hits.length ? "levi: malware in your packages" : exit ? "levi: the check did not finish" : "levi: no malware reports"}`,
+        "",
+        ...hits.map((h) => `- ${code(`${h.type}:${h.package}@${h.version}`)} in ${code(h.file)}: ${h.ids.map((i) => code(i)).join(", ")}`),
+        ...uniqueGaps.slice(0, 20).map((g) => `- Not checked: ${code(g)}`),
+        "",
+      ].join("\n"),
     );
   }
   return exit;

@@ -68,7 +68,8 @@ describe("which tools are offered", () => {
   });
 
   it("never to roles that must not see the project", () => {
-    for (const r of ["malware", "tooling", "test"] as const) for (const t of ["search_structure", "callers", "impact", "trace_dataflow"]) expect(offered({ codeIndex: { joern: true } }, r)).not.toContain(t);
+    for (const r of ["malware", "tooling", "test"] as const)
+      for (const t of ["search_structure", "callers", "impact", "trace_dataflow"]) expect(offered({ codeIndex: { joern: true } }, r)).not.toContain(t);
   });
 });
 
@@ -84,7 +85,10 @@ describe.runIf(linux)("CodeGraph", () => {
     write(root, { "codegraph.json": '{"exclude":["src/"]}', "src/a.js": "function f(only) { return only; }\n" });
     let copied: string[] = [];
     programs.set("bwrap", (args) => {
-      if (args.includes("init")) copied = readdirSync(args[args.indexOf("init") + 1]!, { recursive: true }).map(String).sort();
+      if (args.includes("init"))
+        copied = readdirSync(args[args.indexOf("init") + 1]!, { recursive: true })
+          .map(String)
+          .sort();
       return args.includes("callers") ? answer : "";
     });
     await use("callers", { symbol: "f" });
@@ -150,7 +154,7 @@ describe.runIf(linux)("CodeGraph", () => {
     write(dir, { "tool/bin/x": "", "plain/x": "" });
     expect(bundleOf(path.join(dir, "tool/bin/x"))).toMatch(/tool$/);
     expect(bundleOf(path.join(dir, "plain/x"))).toMatch(/plain$/);
-    write(home, { ".local/bin/x": "", "x": "" });
+    write(home, { ".local/bin/x": "", x: "" });
     expect(bundleOf(path.join(home, ".local/bin/x"))).toBeNull();
     expect(bundleOf(path.join(home, "x"))).toBeNull();
   });
@@ -167,13 +171,27 @@ describe.runIf(linux)("Joern", () => {
     });
 
   it("shows the steps, and gives the question as values and not as code", async () => {
-    reply({ sources: 1, sinks: 1, flows: Array(3).fill([{ file: "src/b.js", line: 2 }, { file: "src/b.js", line: 2 }, { file: "src/a.js", line: 1 }, { file: "secret.js", line: 1 }]) });
+    reply({
+      sources: 1,
+      sinks: 1,
+      flows: Array(3).fill([
+        { file: "src/b.js", line: 2 },
+        { file: "src/b.js", line: 2 },
+        { file: "src/a.js", line: 1 },
+        { file: "secret.js", line: 1 },
+      ]),
+    });
     const r = await use("trace_dataflow", q, cfg);
     expect(r.text).toMatch(/src\/b\.js:2: return f\(\n\s+src\/a\.js:1:/);
     expect(r.text).not.toMatch(/hidden-value|path 2/);
     const c = boxedCalls().at(-1)!;
     expect(c.args).toEqual(expect.arrayContaining(["--unshare-net", "srcFile=src/b.js", "srcLine=2"]));
-    expect(readFileSync(c.args.find((a) => a.endsWith("flow.sc"))!, "utf8")).not.toContain("src/b.js");
+    expect(
+      readFileSync(
+        c.args.find((a) => a.endsWith("flow.sc"))!,
+        "utf8",
+      ),
+    ).not.toContain("src/b.js");
   });
 
   it("tells no flow from no answer", async () => {
@@ -231,7 +249,10 @@ describe("levi setup codegraph", () => {
     const data = readFileSync(tgz);
     stubFetch([[/bundle/, new Response(data)]]);
     const asset = { name: "codegraph-linux-x64.tar.gz", browser_download_url: "https://x.example/bundle", size: data.length, digest: `sha256:${createHash("sha256").update(data).digest("hex")}` };
-    return installPick({ tool: spec, release: { tag_name: "v1.0.0", draft: false, prerelease: false, published_at: "2026-01-01", assets: [asset] }, asset, ageDays: 30, skippedNewer: [] } satisfies Pick, { requireSignature: false });
+    return installPick(
+      { tool: spec, release: { tag_name: "v1.0.0", draft: false, prerelease: false, published_at: "2026-01-01", assets: [asset] }, asset, ageDays: 30, skippedNewer: [] } satisfies Pick,
+      { requireSignature: false },
+    );
   };
 
   it("keeps all files of the bundle, and checks the attestation", async () => {

@@ -29,9 +29,16 @@ beforeEach(() => {
   record = process.env.CODEX_FAKE = path.join(tmp(), "codex.jsonl");
 });
 const events = (type: string) => parseEvents(readFileSync(logFile, "utf8")).filter((e) => e.type === type);
-const seen = () => readFileSync(record, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+const seen = () =>
+  readFileSync(record, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
 const started = (arg: string) => seen().filter((x) => x.args?.[0] === arg);
-const sent = (method: string) => seen().filter((x) => x.method === method).map((x) => x.params);
+const sent = (method: string) =>
+  seen()
+    .filter((x) => x.method === method)
+    .map((x) => x.params);
 const run = async (scenario = "", role: Role = "verify", model?: string) => {
   process.env.CODEX_SCENARIO = scenario;
   const cfg = Config.parse({ backends: { codex: { model } }, agents: { sandbox: { mode: "off" } } });
@@ -48,7 +55,11 @@ describe("Codex over ACP", () => {
     const { config, cwd } = sent("thread/start")[0];
     expect(cwd).toBe(empty);
     for (const c of [app.config, config]) {
-      expect(c).toMatchObject({ approval_policy: "never", web_search: "disabled", features: { shell_tool: false, unified_exec: false, view_image: false, multi_agent: false, plugins: false, hooks: false } });
+      expect(c).toMatchObject({
+        approval_policy: "never",
+        web_search: "disabled",
+        features: { shell_tool: false, unified_exec: false, view_image: false, multi_agent: false, plugins: false, hooks: false },
+      });
       expect(Object.keys(c.mcp_servers).sort()).toEqual(["github", "levi"]);
       expect(c.mcp_servers.github).toEqual({ enabled: false });
       expect(c.mcp_servers.levi.args.join(" ")).toContain(`mcp --role fix --root ${root}`);
@@ -73,7 +84,12 @@ describe("Codex over ACP", () => {
   });
 
   it("leaves a failure after the prompt to the router, and still deletes the session", async () => {
-    expect(await run("limit").then((r) => r.text, (e: Error) => classifyFailure(e.message))).toBe("rate_limit");
+    expect(
+      await run("limit").then(
+        (r) => r.text,
+        (e: Error) => classifyFailure(e.message),
+      ),
+    ).toBe("rate_limit");
     expect(started("exec")).toEqual([]);
     expect(started("delete")).toHaveLength(1);
   });

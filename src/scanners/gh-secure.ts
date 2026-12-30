@@ -22,13 +22,55 @@ interface Check {
 }
 
 const CHECKS: Check[] = [
-  { id: "branch-protection", labels: ["Branch Protection", "Legacy branch protection"], severity: "medium", title: "Default branch is not protected on GitHub", message: "Anyone with write access can push to it directly, force-push or delete it. Add a ruleset or branch protection." },
-  { id: "push-protection", labels: ["Secret Scanning Push Protection", "Secret scanning push protection"], severity: "medium", title: "Secret scanning push protection is off", message: "GitHub does not stop pushes that contain known kinds of credentials. Private repositories need GitHub Secret Protection for this." },
-  { id: "dependabot-alerts", labels: ["Dependabot Alerts", "Dependabot alerts"], severity: "medium", title: "Dependabot alerts are off", message: "GitHub does not report newly published vulnerabilities and malware in the dependencies." },
-  { id: "dependabot-updates", labels: ["Dependabot Security Updates", "Dependabot security updates"], severity: "low", title: "Dependabot security updates are off", message: "GitHub does not open pull requests for vulnerable dependencies." },
-  { id: "code-scanning", labels: ["Code Scanning (CodeQL)", "CodeQL default setup"], severity: "low", title: "No code scanning on GitHub", message: "CodeQL default setup is off and levi found no code scanning in the pipelines. Private repositories may need GitHub Code Security for CodeQL." },
-  { id: "private-reporting", labels: ["Private Vulnerability Reporting", "Private vulnerability reporting"], severity: "low", title: "Private vulnerability reporting is off", message: "People who find a vulnerability have no private way to report it on GitHub." },
-  { id: "immutable-releases", labels: ["Immutable releases"], severity: "low", title: "Releases can be changed after publishing", message: "Tags and files of published releases can be replaced. Turn on immutable releases; release workflows must then attach files before publishing." },
+  {
+    id: "branch-protection",
+    labels: ["Branch Protection", "Legacy branch protection"],
+    severity: "medium",
+    title: "Default branch is not protected on GitHub",
+    message: "Anyone with write access can push to it directly, force-push or delete it. Add a ruleset or branch protection.",
+  },
+  {
+    id: "push-protection",
+    labels: ["Secret Scanning Push Protection", "Secret scanning push protection"],
+    severity: "medium",
+    title: "Secret scanning push protection is off",
+    message: "GitHub does not stop pushes that contain known kinds of credentials. Private repositories need GitHub Secret Protection for this.",
+  },
+  {
+    id: "dependabot-alerts",
+    labels: ["Dependabot Alerts", "Dependabot alerts"],
+    severity: "medium",
+    title: "Dependabot alerts are off",
+    message: "GitHub does not report newly published vulnerabilities and malware in the dependencies.",
+  },
+  {
+    id: "dependabot-updates",
+    labels: ["Dependabot Security Updates", "Dependabot security updates"],
+    severity: "low",
+    title: "Dependabot security updates are off",
+    message: "GitHub does not open pull requests for vulnerable dependencies.",
+  },
+  {
+    id: "code-scanning",
+    labels: ["Code Scanning (CodeQL)", "CodeQL default setup"],
+    severity: "low",
+    title: "No code scanning on GitHub",
+    message: "CodeQL default setup is off and levi found no code scanning in the pipelines. Private repositories may need GitHub Code Security for CodeQL.",
+  },
+  {
+    id: "private-reporting",
+    labels: ["Private Vulnerability Reporting", "Private vulnerability reporting"],
+    severity: "low",
+    title: "Private vulnerability reporting is off",
+    message: "People who find a vulnerability have no private way to report it on GitHub.",
+  },
+  {
+    id: "immutable-releases",
+    labels: ["Immutable releases"],
+    severity: "low",
+    title: "Releases can be changed after publishing",
+    message: "Tags and files of published releases can be replaced. Turn on immutable releases; release workflows must then attach files before publishing.",
+  },
 ];
 
 export interface GhSecureStatus {
@@ -60,7 +102,10 @@ export function parseStatus(text: string): GhSecureStatus {
 export async function ghSecureVersion(): Promise<string | null> {
   if (!(await which("gh"))) return null;
   const r = await run("gh", ["extension", "list"], { ...GH, timeoutMs: 15_000 });
-  const row = r.stdout.split("\n").map((l) => l.split("\t").map((c) => c.trim())).find((c) => c[0] === "gh secure" && c[1]?.toLowerCase() === GH_SECURE_REPO.toLowerCase());
+  const row = r.stdout
+    .split("\n")
+    .map((l) => l.split("\t").map((c) => c.trim()))
+    .find((c) => c[0] === "gh secure" && c[1]?.toLowerCase() === GH_SECURE_REPO.toLowerCase());
   return row ? row[2] || "installed" : null;
 }
 
@@ -132,7 +177,14 @@ export async function runGhSecure(root: string): Promise<{ findings: Finding[]; 
     const ruled = c.id === "branch-protection" && status.rulesets > 0;
     findings.push(
       ruled
-        ? finding(c.id, "info", "Check that a ruleset covers the default branch", `There is no classic branch protection, but ${status.rulesets} active ruleset(s). gh-secure cannot tell whether they cover the default branch.`, `${repo.url}/settings/rules`, repo.nameWithOwner)
+        ? finding(
+            c.id,
+            "info",
+            "Check that a ruleset covers the default branch",
+            `There is no classic branch protection, but ${status.rulesets} active ruleset(s). gh-secure cannot tell whether they cover the default branch.`,
+            `${repo.url}/settings/rules`,
+            repo.nameWithOwner,
+          )
         : finding(c.id, c.severity, c.title, c.message, c.id === "branch-protection" ? `${repo.url}/settings/rules` : help, repo.nameWithOwner),
     );
   }
@@ -142,7 +194,14 @@ export async function runGhSecure(root: string): Promise<{ findings: Finding[]; 
     // Private repositories need GitHub Enterprise Cloud for attestations.
     for (const p of isPublic ? status.missingProvenance : []) {
       findings.push(
-        finding("provenance", "low", `No build provenance for what ${p.workflow} publishes`, `Job ${p.job} publishes (${p.publisher}) without an attestation, so users cannot check where it was built.`, "https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations", `${repo.nameWithOwner} ${p.workflow} ${p.job} ${p.publisher}`),
+        finding(
+          "provenance",
+          "low",
+          `No build provenance for what ${p.workflow} publishes`,
+          `Job ${p.job} publishes (${p.publisher}) without an attestation, so users cannot check where it was built.`,
+          "https://docs.github.com/en/actions/how-tos/secure-your-work/use-artifact-attestations",
+          `${repo.nameWithOwner} ${p.workflow} ${p.job} ${p.publisher}`,
+        ),
       );
     }
   }

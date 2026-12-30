@@ -135,11 +135,15 @@ const MAX_FINDINGS = 120;
 
 export function buildContext(input: PlanInput, closedFalsePositives: number): PlanContext {
   const refs: RefTarget[] = [];
-  const findings = [...input.findings]
-    .sort(workOrder)
-    .slice(0, MAX_FINDINGS);
+  const findings = [...input.findings].sort(workOrder).slice(0, MAX_FINDINGS);
   findings.forEach((f, i) =>
-    refs.push({ ref: `F${i + 1}`, kind: "finding", severity: f.severity, label: `${f.title}${f.file ? ` (${f.file}${f.line ? `:${f.line}` : ""})` : f.packageName ? ` (${f.packageName}@${f.packageVersion ?? "?"})` : ""}`, finding: f }),
+    refs.push({
+      ref: `F${i + 1}`,
+      kind: "finding",
+      severity: f.severity,
+      label: `${f.title}${f.file ? ` (${f.file}${f.line ? `:${f.line}` : ""})` : f.packageName ? ` (${f.packageName}@${f.packageVersion ?? "?"})` : ""}`,
+      finding: f,
+    }),
   );
   input.deps.forEach((d, i) =>
     refs.push({
@@ -227,7 +231,9 @@ export function planPrompt(input: PlanInput, ctx: PlanContext, threatContext: st
       );
     } else if (r.kind === "dependency" && r.dep) {
       const d = r.dep;
-      lines.push(`${r.ref} ${r.label} — gate: ${[...d.gate.reasons, ...d.gate.signals].join("; ").slice(0, 300) || "no concerns"}${d.agent ? ` — reviewer: ${d.agent.reasons.join("; ").slice(0, 200)}` : ""}${d.gate.needsHuman ? " — needs a person" : ""}`);
+      lines.push(
+        `${r.ref} ${r.label} — gate: ${[...d.gate.reasons, ...d.gate.signals].join("; ").slice(0, 300) || "no concerns"}${d.agent ? ` — reviewer: ${d.agent.reasons.join("; ").slice(0, 200)}` : ""}${d.gate.needsHuman ? " — needs a person" : ""}`,
+      );
     } else {
       lines.push(`${r.ref} ${r.severity.toUpperCase()} ${r.label}`);
     }
@@ -300,7 +306,10 @@ export function finalizePlan(agent: AgentPlan, ctx: PlanContext, meta: { backend
   ];
   for (const [title, kind, refs] of groups) {
     if (!refs.length) continue;
-    const sev = maxSev(refs.map((r) => r.severity), "low");
+    const sev = maxSev(
+      refs.map((r) => r.severity),
+      "low",
+    );
     items.push({
       ...toItem(
         {
@@ -369,11 +378,17 @@ function toItem(
   if (deps.some((t) => t.dep!.final === "allow") || (vulnerablePackages.length && !deps.length)) commands.push("levi deps --test");
   for (const t of deps.filter((d) => d.dep!.final !== "allow")) {
     const d = t.dep!;
-    manual.push(`${d.candidate.name} ${d.candidate.version}: the gate said ${d.final} (${[...d.gate.reasons, ...d.gate.signals].join("; ").slice(0, 200) || "see the deps report"}). Check by hand, or recheck later with \`levi deps check pkg:${d.candidate.ecosystem.toLowerCase()}/${d.candidate.name}@${d.candidate.version}\`.`);
+    manual.push(
+      `${d.candidate.name} ${d.candidate.version}: the gate said ${d.final} (${[...d.gate.reasons, ...d.gate.signals].join("; ").slice(0, 200) || "see the deps report"}). Check by hand, or recheck later with \`levi deps check pkg:${d.candidate.ecosystem.toLowerCase()}/${d.candidate.name}@${d.candidate.version}\`.`,
+    );
   }
-  for (const t of targets.filter((x) => x.removal)) manual.push(`Remove ${t.removal!.name}@${t.removal!.from ?? "?"} from your manifests and lockfiles, then check what it could have run (install scripts, CI).`);
+  for (const t of targets.filter((x) => x.removal))
+    manual.push(`Remove ${t.removal!.name}@${t.removal!.from ?? "?"} from your manifests and lockfiles, then check what it could have run (install scripts, CI).`);
 
-  const sev = maxSev(targets.map((t) => t.severity), it.kind === "ci-hardening" ? "low" : "medium");
+  const sev = maxSev(
+    targets.map((t) => t.severity),
+    it.kind === "ci-hardening" ? "low" : "medium",
+  );
   return {
     id: "",
     title: it.title.slice(0, 200),
@@ -405,7 +420,10 @@ export function renderPlan(p: Plan): string {
   const byRef = new Map(p.context.refs.map((r) => [r.ref, r]));
   const out: string[] = [];
   out.push(`# Security plan: ${p.project}`, "");
-  out.push(`> Written by \`levi secure\` on ${p.createdAt.slice(0, 16).replace("T", " ")} UTC with ${p.backend}. **Nothing has been changed.** Review the items, then run the commands for the ones you agree with. Every patch \`levi fix\` makes is still rescanned, tested and reviewed before it is committed, on its own branch.`, "");
+  out.push(
+    `> Written by \`levi secure\` on ${p.createdAt.slice(0, 16).replace("T", " ")} UTC with ${p.backend}. **Nothing has been changed.** Review the items, then run the commands for the ones you agree with. Every patch \`levi fix\` makes is still rescanned, tested and reviewed before it is committed, on its own branch.`,
+    "",
+  );
   if (p.summary) out.push("## Summary", "", p.summary, "");
 
   out.push("## What was checked", "", "| check | result |", "|---|---|");

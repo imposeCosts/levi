@@ -10,7 +10,7 @@ const sql = (...texts: string[]) => supabaseFindings(texts.map((text, i) => ({ f
 
 describe("Supabase", () => {
   it("finds tables without row level security, as they are after the last migration", () => {
-    expect(ids(sql("-- create table no (id int);\ncreate table public.notes (id int);\ncreate table if not exists \"Todos\" (id int);"))).toEqual(["app.supabase.no-rls:2", "app.supabase.no-rls:3"]);
+    expect(ids(sql('-- create table no (id int);\ncreate table public.notes (id int);\ncreate table if not exists "Todos" (id int);'))).toEqual(["app.supabase.no-rls:2", "app.supabase.no-rls:3"]);
     expect(sql("create table notes (id int);", "ALTER TABLE ONLY public.notes ENABLE ROW LEVEL SECURITY;")).toEqual([]);
     expect(sql("create table notes (id int);", "drop table notes;")).toEqual([]);
     expect(ids(sql("create table notes (id int); alter table notes enable row level security;", "\nalter table notes disable row level security;"))).toEqual(["app.supabase.no-rls:2"]);
@@ -33,7 +33,14 @@ describe("Supabase", () => {
 
 describe("Firebase", () => {
   it("finds open rules and test mode", () => {
-    const rules = ["// allow write: if true;", "allow read, write: if true;", "allow get;", "allow write: if request.time < timestamp.date(2027, 1, 1);", "allow write: if request.auth != null;", "allow read: if resource.data.public == true;"].join("\n");
+    const rules = [
+      "// allow write: if true;",
+      "allow read, write: if true;",
+      "allow get;",
+      "allow write: if request.time < timestamp.date(2027, 1, 1);",
+      "allow write: if request.auth != null;",
+      "allow read: if resource.data.public == true;",
+    ].join("\n");
     expect(ids(firebaseFindings("firestore.rules", rules))).toEqual(["app.firebase.open-write:2", "app.firebase.open-read:3", "app.firebase.test-mode:4"]);
     expect(ids(firebaseFindings("database.rules.json", '{ "rules": {\n ".read": "auth != null",\n ".write": true } }'))).toEqual(["app.firebase.open-write:3"]);
   });
@@ -42,7 +49,10 @@ describe("Firebase", () => {
 describe("keys in the browser", () => {
   it("finds secret names with a public beginning, and not public keys", () => {
     const f = browserSecretFindings("a.ts", "const a = process.env.NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY;\nconst b = import.meta.env.VITE_OPENAI_API_KEY;\nVITE_OPENAI_API_KEY");
-    expect(f.map((x) => [x.line, x.severity])).toEqual([[1, "critical"], [2, "high"]]);
+    expect(f.map((x) => [x.line, x.severity])).toEqual([
+      [1, "critical"],
+      [2, "high"],
+    ]);
     expect(browserSecretFindings("a.ts", "NEXT_PUBLIC_SUPABASE_ANON_KEY VITE_STRIPE_PUBLISHABLE_KEY OPENAI_API_KEY STRIPE_SECRET_KEY")).toEqual([]);
     expect(browserSecretFindings("a.ts", "new OpenAI({ apiKey, dangerouslyAllowBrowser: true })")).toHaveLength(1);
   });
@@ -60,7 +70,12 @@ describe("routes without a login check", () => {
     expect(route("export async function GET() {}")).toEqual([]);
     expect(route("export async function POST() { const { user } = await auth(); }")).toEqual([]);
     expect(route("export async function POST() {}", "app/api/webhooks/stripe/route.ts")).toEqual([]);
-    expect(routeFindings([{ file: "app/api/a/route.ts", text: "export const POST = f" }, { file: "src/proxy.ts", text: "clerkMiddleware()" }])).toEqual([]);
+    expect(
+      routeFindings([
+        { file: "app/api/a/route.ts", text: "export const POST = f" },
+        { file: "src/proxy.ts", text: "clerkMiddleware()" },
+      ]),
+    ).toEqual([]);
   });
 });
 
@@ -70,6 +85,10 @@ describe("in a repository", () => {
     write(outside, { "x.ts": "VITE_APP_SECRET" });
     const root = repo({ ".gitignore": "ignored.ts\n", "ignored.ts": "VITE_APP_SECRET", "a.test.ts": "VITE_APP_SECRET", "src/a.ts": "VITE_APP_SECRET", "storage.rules": "allow write;" });
     symlinkSync(path.join(outside, "x.ts"), path.join(root, "link.ts"));
-    expect(scanAppChecks(root).map((f) => f.file).sort()).toEqual(["src/a.ts", "storage.rules"]);
+    expect(
+      scanAppChecks(root)
+        .map((f) => f.file)
+        .sort(),
+    ).toEqual(["src/a.ts", "storage.rules"]);
   });
 });

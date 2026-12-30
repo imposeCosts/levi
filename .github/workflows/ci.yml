@@ -1,4 +1,5 @@
-# The checks of `pnpm run check`, and levi on its own changes. Runs no AI agent and needs no secret.
+# The checks of `pnpm run check`, opengrep on all code, and levi on its own changes.
+# Runs no AI agent and needs no secret.
 name: ci
 
 on:
@@ -10,10 +11,29 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  # Every push to main gets its own run: levi looks only at what that push changed.
+  group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  style:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm run lint
+      - name: Formatting
+        if: ${{ !cancelled() }}
+        run: pnpm run format:check
+
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -30,13 +50,49 @@ jobs:
           node-version: ${{ matrix.node }}
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
-      - name: Lint, types, tests and build
-        run: pnpm run check
+      - name: Types, tests and build
+        run: pnpm run typecheck && pnpm run test && pnpm run build && node dist/cli.js --version
+
+  opengrep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: opengrep/opengrep-rules
+          ref: f1d2b562b414783763fd02a6ed2736eaed622efa
+          path: .opengrep-rules
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 24
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run build
+      - name: Install opengrep
+        run: |
+          node dist/cli.js setup opengrep --yes
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        env:
+          GH_TOKEN: ${{ github.token }} # read-only: without it, GitHub limits the release lookups
+      - name: Scan all code
+        # evals/cases holds vulnerable code on purpose.
+        run: |
+          configs=(--config rules)
+          for d in .opengrep-rules/{javascript,typescript,python,bash,dockerfile,yaml/github-actions}/{security,*/security}; do
+            if [ -d "$d" ]; then configs+=(--config "$d"); fi
+          done
+          opengrep scan --error --severity ERROR --disable-version-check --exclude .opengrep-rules --exclude evals/cases "${configs[@]}" .
 
   levi:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # Where the pull request, or this push to main, started.
+      BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -51,15 +107,24 @@ jobs:
       - name: New and changed packages
         run: node dist/cli.js deps diff "$BASE" --no-agent
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
           GH_TOKEN: ${{ github.token }}
-      - name: Install the scanners # no token here
+      - name: Install trivy # levi's own lookup of its releases fails here: refused with the job's token, rate-limited without
+        if: ${{ !cancelled() }}
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/trivy.tar.gz" "https://github.com/aquasecurity/trivy/releases/download/v$VERSION/trivy_${VERSION}_Linux-64bit.tar.gz"
+          echo "$SHA256  $RUNNER_TEMP/trivy.tar.gz" | sha256sum --check
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$HOME/.local/bin" trivy
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        env:
+          VERSION: "0.77.0"
+          SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+      - name: Install the scanners
         if: ${{ !cancelled() }}
         run: |
           node dist/cli.js setup --yes
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        env:
+          GH_TOKEN: ${{ github.token }} # read-only: without it, GitHub limits the release lookups
       - name: New findings
         if: ${{ !cancelled() }}
         run: node dist/cli.js scan --since "$BASE" --no-verify
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}

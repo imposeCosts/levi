@@ -16,13 +16,16 @@ let modalities: string[] | undefined;
 const seen: Array<{ url: string; body: string }> = [];
 
 beforeAll(async () => {
-  server = createServer((req, res) => void (async () => {
-    const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c as Buffer);
-    seen.push({ url: req.url ?? "", body: Buffer.concat(chunks).toString() });
-    if (req.url === "/v1/models") res.end(JSON.stringify({ data: [{ id: "/models/d1-2B-Q4_K_M.gguf", ...(modalities ? { architecture: { output_modalities: modalities } } : {}) }] }));
-    else res.writeHead(reply.status).end(reply.body);
-  })());
+  server = createServer(
+    (req, res) =>
+      void (async () => {
+        const chunks: Buffer[] = [];
+        for await (const c of req) chunks.push(c as Buffer);
+        seen.push({ url: req.url ?? "", body: Buffer.concat(chunks).toString() });
+        if (req.url === "/v1/models") res.end(JSON.stringify({ data: [{ id: "/models/d1-2B-Q4_K_M.gguf", ...(modalities ? { architecture: { output_modalities: modalities } } : {}) }] }));
+        else res.writeHead(reply.status).end(reply.body);
+      })(),
+  );
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
@@ -104,7 +107,8 @@ describe("decision model client", () => {
   it("only takes addresses of this machine", () => {
     expect(validDecisionUrl("http://127.0.0.1:8031/v1/")).toBe("http://127.0.0.1:8031");
     expect(validDecisionUrl("http://[::1]:8031")).toBe("http://[::1]:8031");
-    for (const bad of ["http://example.com", "https://example.com", "http://127.0.0.1.example.com", "http://10.0.0.1:8031", "file:///etc/passwd", "http://u:p@127.0.0.1"]) expect(() => validDecisionUrl(bad)).toThrow();
+    for (const bad of ["http://example.com", "https://example.com", "http://127.0.0.1.example.com", "http://10.0.0.1:8031", "file:///etc/passwd", "http://u:p@127.0.0.1"])
+      expect(() => validDecisionUrl(bad)).toThrow();
     vi.spyOn(log, "warn").mockImplementation(() => {});
     use({ enabled: true, url: "http://example.com" });
     expect(decisionSettings()).toBeNull();
@@ -126,7 +130,10 @@ describe("what levi doctor says", () => {
 });
 
 describe("eval statistics", () => {
-  const s = [{ id: "a", yes: 0.9, no: 0.1 }, { id: "b", yes: 0.4, no: 0.4 }];
+  const s = [
+    { id: "a", yes: 0.9, no: 0.1 },
+    { id: "b", yes: 0.4, no: 0.4 },
+  ];
   it("scores ranking and distance", () => {
     expect(auroc(s)).toBe(0.875);
     expect(brier(s)).toBeCloseTo((0.01 + 0.01 + 0.36 + 0.16) / 4);

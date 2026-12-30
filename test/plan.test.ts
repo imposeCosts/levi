@@ -131,7 +131,19 @@ describe("remediation plan", () => {
 
   it("sends what no agent may change to levi secure --apply", () => {
     const refs = [
-      { ref: "F1", kind: "finding", severity: "low", label: "a", finding: { fingerprint: "levi-ci:1", ruleId: "ci.packages.release-age", title: "Package manager installs releases without a waiting period (pnpm)", file: "pnpm-workspace.yaml", severity: "low" } },
+      {
+        ref: "F1",
+        kind: "finding",
+        severity: "low",
+        label: "a",
+        finding: {
+          fingerprint: "levi-ci:1",
+          ruleId: "ci.packages.release-age",
+          title: "Package manager installs releases without a waiting period (pnpm)",
+          file: "pnpm-workspace.yaml",
+          severity: "low",
+        },
+      },
       { ref: "F2", kind: "finding", severity: "low", label: "b", finding: { fingerprint: "zizmor:1", ruleId: "zizmor/unpinned-uses", title: "b", file: ".github/workflows/a.yml", severity: "low" } },
       { ref: "F3", kind: "finding", severity: "low", label: "c", finding: { fingerprint: "gitleaks:1", ruleId: "token", title: "c", file: ".npmrc", severity: "low" } },
     ] as unknown as typeof ctx.refs;

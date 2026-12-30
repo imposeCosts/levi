@@ -29,10 +29,14 @@ const HARDEN = "step-security/harden-runner@v2";
 const UPLOAD = "github/codeql-action/upload-sarif@v4";
 
 /** Steps that get the code and levi. levi is built outside the workspace, from one fixed commit. */
-const prepare = (repo: string, sha: string, o: { harden?: boolean; scanners?: boolean } = {}) => `${o.harden ? `      - uses: ${HARDEN} # first, so that it sees every later step
+const prepare = (repo: string, sha: string, o: { harden?: boolean; scanners?: boolean } = {}) => `${
+  o.harden
+    ? `      - uses: ${HARDEN} # first, so that it sees every later step
         with:
           egress-policy: audit # after a few runs: block, with allowed-endpoints
-` : ""}      - uses: ${CHECKOUT}
+`
+    : ""
+}      - uses: ${CHECKOUT}
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -48,9 +52,13 @@ const prepare = (repo: string, sha: string, o: { harden?: boolean; scanners?: bo
           corepack enable
           pnpm install --frozen-lockfile
           pnpm run build
-${o.scanners === false ? "" : `          node dist/cli.js setup --yes
+${
+  o.scanners === false
+    ? ""
+    : `          node dist/cli.js setup --yes
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-`}`;
+`
+}`;
 const LEVI = 'node "$RUNNER_TEMP/levi/dist/cli.js"';
 
 export function checkWorkflow(repo: string, sha: string, codeScanning = false, harden = false): string {
@@ -83,7 +91,9 @@ ${prepare(repo, sha, { harden })}      - name: New findings
         env:
           BASE: \${{ github.event.pull_request.base.sha }}
           GH_TOKEN: \${{ github.token }}
-${codeScanning ? `
+${
+  codeScanning
+    ? `
   security-tab:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -98,7 +108,9 @@ ${prepare(repo, sha, { harden })}      - name: Scan
       - uses: ${UPLOAD}
         with:
           sarif_file: \${{ runner.temp }}/levi.sarif
-` : ""}`;
+`
+    : ""
+}`;
 }
 
 export function weeklyWorkflow(repo: string, sha: string, maxMinutes: number, harden = false): string {
@@ -205,7 +217,9 @@ export async function ciInit(root: string, o: CiInitOptions): Promise<number> {
   if (o.codeScanning) log.info("The Security tab is free for public repositories; private ones may need a paid GitHub plan.");
   if (o.weekly) {
     log.info("Add the secret ANTHROPIC_API_KEY, with a spending limit set in the Claude Console: levi cannot see what the API costs.");
-    log.info("Also allow GitHub Actions to create pull requests (Settings > Actions > General).\nPull requests opened by a workflow do not start other workflows: close and reopen one to run your checks on it.");
+    log.info(
+      "Also allow GitHub Actions to create pull requests (Settings > Actions > General).\nPull requests opened by a workflow do not start other workflows: close and reopen one to run your checks on it.",
+    );
   }
   if (o.daily) log.info("GitHub tells whoever last edited the schedule when a daily run fails, and stops schedules in public repositories after 60 days without activity.");
   if (o.hardenRunner) log.info("Harden-Runner only records for now. Private repositories and your own runners need a paid StepSecurity plan.");

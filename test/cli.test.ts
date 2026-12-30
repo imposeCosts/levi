@@ -8,10 +8,12 @@ isolate();
 // The CLI parses process.argv when it is loaded, so each run loads it afresh with the commands replaced.
 const calls: Array<{ name: string; args: unknown[] }> = [];
 let behave: (name: string) => unknown = () => 0;
-const stub = (name: string) => async (...args: unknown[]) => {
-  calls.push({ name, args });
-  return behave(name);
-};
+const stub =
+  (name: string) =>
+  async (...args: unknown[]) => {
+    calls.push({ name, args });
+    return behave(name);
+  };
 for (const [file, names] of Object.entries({
   "commands/doctor": ["doctor"],
   "commands/setup": ["setup"],
@@ -79,7 +81,11 @@ describe("commands get their options", () => {
     [["doctor", "--json"], "doctor", [{ json: true }]],
     [["setup", "trivy", "--min-age", "3", "-y"], "setup", [{ tools: ["trivy"], minAge: 3, yes: true }]],
     [["init", "--mode", "auto", "--report", "a.pdf", "pentest:b.md"], "init", [{ mode: "auto", report: ["a.pdf", "pentest:b.md"] }]],
-    [["secure", "--apply", "--budget", "5", "--max-minutes", "10", "--only", "now, next"], "secure", [{ apply: true, budget: 5, maxMinutes: 10, only: ["now", "next"], minSeverity: "medium", verify: true }]],
+    [
+      ["secure", "--apply", "--budget", "5", "--max-minutes", "10", "--only", "now, next"],
+      "secure",
+      [{ apply: true, budget: 5, maxMinutes: 10, only: ["now", "next"], minSeverity: "medium", verify: true }],
+    ],
     [["upgrade", "nodejs@22", "--no-agent"], "upgrade", ["nodejs@22", { agent: false }]],
     [["scan", "--no-verify", "--min-severity", "high"], "scan", [{ verify: false, minSeverity: "high" }]],
     [["chat", "what", "now?"], "chat", ["what now?", {}]],

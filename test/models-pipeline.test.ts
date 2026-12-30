@@ -21,7 +21,10 @@ beforeEach(() => {
   root = repo();
 });
 const put = (f: string, b: Buffer | string) => writeFileSync(path.join(root, f), typeof b === "string" ? Buffer.from(b, "latin1") : b);
-const found = () => scanModelFiles(root).map((f) => `${f.ruleId} ${f.file}:${f.line}`).sort();
+const found = () =>
+  scanModelFiles(root)
+    .map((f) => `${f.ruleId} ${f.file}:${f.line}`)
+    .sort();
 const short = (s: string) => Buffer.concat([Buffer.from([0x8c, s.length]), Buffer.from(s), Buffer.from([0x94])]);
 const NEW = (m: string, n: string) => Buffer.concat([Buffer.from([0x80, 4]), short(m), short(n), Buffer.from([0x93, 0x2e])]);
 

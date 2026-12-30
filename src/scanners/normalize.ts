@@ -27,7 +27,9 @@ const LEVEL_ALIASES: Record<string, Severity> = {
 
 export function normalizeSeverity(raw: unknown): Severity {
   if (typeof raw === "number") return fromScore(raw);
-  const s = String(raw ?? "").trim().toLowerCase();
+  const s = String(raw ?? "")
+    .trim()
+    .toLowerCase();
   const n = Number(s);
   if (s && !Number.isNaN(n)) return fromScore(n);
   return LEVEL_ALIASES[s] ?? "medium";
@@ -47,24 +49,9 @@ export function fromScore(score: number): Severity {
  * code (whitespace-collapsed) instead of the line number so the fingerprint
  * survives unrelated edits above it. Secrets never hash their snippet.
  */
-export function fingerprint(parts: {
-  tool: string;
-  ruleId: string;
-  file?: string;
-  snippet?: string;
-  line?: number;
-  packageName?: string;
-  packageVersion?: string;
-}): string {
-  const anchor = parts.snippet
-    ? `s:${parts.snippet.replace(/\s+/g, " ").trim()}`
-    : `l:${parts.line ?? ""}`;
-  const key = [
-    parts.tool.toLowerCase(),
-    parts.ruleId,
-    parts.file ?? "",
-    parts.packageName ? `p:${parts.packageName}@${parts.packageVersion ?? ""}` : anchor,
-  ].join("|");
+export function fingerprint(parts: { tool: string; ruleId: string; file?: string; snippet?: string; line?: number; packageName?: string; packageVersion?: string }): string {
+  const anchor = parts.snippet ? `s:${parts.snippet.replace(/\s+/g, " ").trim()}` : `l:${parts.line ?? ""}`;
+  const key = [parts.tool.toLowerCase(), parts.ruleId, parts.file ?? "", parts.packageName ? `p:${parts.packageName}@${parts.packageVersion ?? ""}` : anchor].join("|");
   return `${parts.tool.toLowerCase()}:${createHash("sha256").update(key).digest("hex").slice(0, 24)}`;
 }
 
@@ -163,9 +150,7 @@ export function parseSarif(sarif: SarifLog, root: string, toolOverride?: string)
     for (const r of driver?.rules ?? []) rules.set(r.id, r);
 
     for (const res of runEntry.results ?? []) {
-      const rule =
-        (res.ruleId ? rules.get(res.ruleId) : undefined) ??
-        (res.ruleIndex !== undefined ? driver?.rules?.[res.ruleIndex] : undefined);
+      const rule = (res.ruleId ? rules.get(res.ruleId) : undefined) ?? (res.ruleIndex !== undefined ? driver?.rules?.[res.ruleIndex] : undefined);
       const ruleId = normalizeRuleId(res.ruleId ?? rule?.id ?? "unknown");
       const tags = tagsOf(rule);
       const kind = kindFor(tool, tags);
@@ -177,11 +162,7 @@ export function parseSarif(sarif: SarifLog, root: string, toolOverride?: string)
       const secScore = rule?.properties?.["security-severity"] ?? res.properties?.["security-severity"];
       const sevTag = tags.find((t) => /^(critical|high|medium|low)$/i.test(t));
       let severity: Severity =
-        secScore !== undefined
-          ? normalizeSeverity(Number(secScore))
-          : sevTag
-            ? normalizeSeverity(sevTag)
-            : normalizeSeverity(res.level ?? rule?.defaultConfiguration?.level ?? "warning");
+        secScore !== undefined ? normalizeSeverity(Number(secScore)) : sevTag ? normalizeSeverity(sevTag) : normalizeSeverity(res.level ?? rule?.defaultConfiguration?.level ?? "warning");
       if (kind === "secret" && severityRank(severity) < severityRank("high")) severity = "high";
 
       const cweTags = tags.filter((t) => /cwe/i.test(t));
@@ -194,8 +175,7 @@ export function parseSarif(sarif: SarifLog, root: string, toolOverride?: string)
       const owasp = mapOwasp(cwes, top10Tags, kind);
 
       // Never hash or keep secret material: secrets anchor on line only.
-      const snippet =
-        kind === "secret" ? undefined : (loc?.region?.snippet?.text ?? (file ? readLines(root, file, line, endLine) : undefined));
+      const snippet = kind === "secret" ? undefined : (loc?.region?.snippet?.text ?? (file ? readLines(root, file, line, endLine) : undefined));
       const message = kind === "secret" ? `Possible secret (${ruleId})` : (res.message?.text ?? "");
 
       out.push({
@@ -268,11 +248,7 @@ export function parseOsvScannerJson(json: OsvScannerJson, root: string): Finding
               for (const rg of a.ranges ?? []) if (rg.type !== "GIT") for (const e of rg.events ?? []) if (e.fixed) fixed.add(e.fixed);
         const cwes = vulns.flatMap((v) => v.database_specific?.cwe_ids ?? []);
         const malicious = ids.some((id) => id.startsWith("MAL-"));
-        const severity: Severity = malicious
-          ? "critical"
-          : g.max_severity
-            ? normalizeSeverity(Number(g.max_severity))
-            : normalizeSeverity(primary.database_specific?.severity ?? "medium");
+        const severity: Severity = malicious ? "critical" : g.max_severity ? normalizeSeverity(Number(g.max_severity)) : normalizeSeverity(primary.database_specific?.severity ?? "medium");
         const owasp = mapOwasp(cwes, [], "dependency");
         // osv-scanner follows the calls in Go modules when Go is installed. Nothing here: not analysed.
         const called = Object.values(g.experimental_analysis ?? {}).flatMap((a) => (typeof a?.called === "boolean" ? [a.called] : []));
@@ -319,10 +295,8 @@ const CROSS_TOOL_LINES = 3;
  * same fingerprint; the same package vulnerability; the same file and
  * category at the same line from one scanner; or the same file and category
  * within CROSS_TOOL_LINES lines from two different scanners.
- */export function dedupe(findings: Finding[]): Finding[] {
-  const sorted = [...findings].sort(
-    (a, b) => severityRank(b.severity) - severityRank(a.severity) || (a.line ?? 0) - (b.line ?? 0),
-  );
+ */ export function dedupe(findings: Finding[]): Finding[] {
+  const sorted = [...findings].sort((a, b) => severityRank(b.severity) - severityRank(a.severity) || (a.line ?? 0) - (b.line ?? 0));
   const kept: Finding[] = [];
   for (const f of sorted) {
     const dup = kept.find((k) => {

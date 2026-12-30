@@ -58,16 +58,28 @@ describe("version ranges", () => {
 
 describe("lockfiles and manifests", () => {
   it("refuses a lockfile without its package table", () => {
-    const bad: Array<[string, string]> = [["bun.lock", '{"packages":{"a":["no-version"]}}'], ["Pipfile.lock", "{}"]];
+    const bad: Array<[string, string]> = [
+      ["bun.lock", '{"packages":{"a":["no-version"]}}'],
+      ["Pipfile.lock", "{}"],
+    ];
     for (const [f, text] of bad) expect(() => readLock(f, text), f).toThrow();
-    for (const [f, text] of [["pubspec.lock", "a: 1\n"], ["Podfile.lock", "DEPENDENCIES:\n"], ["Package.resolved", "{}"], ["mix.lock", `# ${"x".repeat(2100)}`]] as const) expect(() => listedPackages(f, text), f).toThrow(/^no /);
+    for (const [f, text] of [
+      ["pubspec.lock", "a: 1\n"],
+      ["Podfile.lock", "DEPENDENCIES:\n"],
+      ["Package.resolved", "{}"],
+      ["mix.lock", `# ${"x".repeat(2100)}`],
+    ] as const)
+      expect(() => listedPackages(f, text), f).toThrow(/^no /);
   });
   it("skips table entries that name no package", () => {
     expect(readLock("pdm.lock", '[[package]]\nname = "own"\n\n[[package]]\nname = "a"\nversion = "1"\n').packages.map((p) => p.name)).toEqual(["a"]);
     expect(readLock("pylock.toml", '[[packages]]\nversion = "1"\n\n[[packages]]\nname = "a"\nversion = "1"\n').packages.map((p) => p.name)).toEqual(["a"]);
   });
   it("tells the project's own packages from downloaded ones", () => {
-    const r = readLock("package-lock.json", JSON.stringify({ packages: { "": {}, "packages/own": { version: "1.0.0" }, "node_modules/own": { link: true, resolved: "packages/own" }, "node_modules/a": { version: "1.0.0" } } }));
+    const r = readLock(
+      "package-lock.json",
+      JSON.stringify({ packages: { "": {}, "packages/own": { version: "1.0.0" }, "node_modules/own": { link: true, resolved: "packages/own" }, "node_modules/a": { version: "1.0.0" } } }),
+    );
     expect([r.local, r.packages.map((p) => p.name)]).toEqual([["own"], ["a"]]);
   });
   it("reads dotted keys, and leaves out what is no requirement", () => {
@@ -98,8 +110,13 @@ describe("searching and comparing", () => {
     expect([matches(q, { type: "pub", name: "http", version: "1.0.0" }), matches(q, { type: "npm", name: "http", version: "1.0.0" })]).toEqual([true, false]);
   });
   it("shows what an SBOM and the lockfiles do not share", async () => {
-    const sbom = (...c: string[]) => JSON.stringify({ bomFormat: "CycloneDX", components: c.map((p) => ({ type: "library", name: p.split("/")[1]!.split("@")[0], version: p.split("@")[1], purl: `pkg:${p}` })) });
-    const root = repo({ "old.json": sbom("npm/gone@1.0.0", "npm/also@1.0.0", "npm/b@1.0.0", "deb/libc@2"), "package-lock.json": '{"packages":{"node_modules/z":{"version":"1.0.0"},"node_modules/a":{"version":"1.0.0"},"node_modules/b":{"version":"2.0.0"}}}', "sub/bun.lockb": "\0" });
+    const sbom = (...c: string[]) =>
+      JSON.stringify({ bomFormat: "CycloneDX", components: c.map((p) => ({ type: "library", name: p.split("/")[1]!.split("@")[0], version: p.split("@")[1], purl: `pkg:${p}` })) });
+    const root = repo({
+      "old.json": sbom("npm/gone@1.0.0", "npm/also@1.0.0", "npm/b@1.0.0", "deb/libc@2"),
+      "package-lock.json": '{"packages":{"node_modules/z":{"version":"1.0.0"},"node_modules/a":{"version":"1.0.0"},"node_modules/b":{"version":"2.0.0"}}}',
+      "sub/bun.lockb": "\0",
+    });
     expect(await depsSbom(root, "old.json", undefined, {})).toBe(2);
     const lines = io.err().split("\n");
     expect(lines.filter((l) => /^[+~-] /.test(l))).toEqual(["+ npm:a@1.0.0", "+ npm:z@1.0.0", "- npm:also@1.0.0", "- npm:gone@1.0.0", "~ npm:b 1.0.0 → 2.0.0"]);
@@ -162,9 +179,25 @@ describe("upkeep and licences", () => {
   };
   it("takes the newest date, and does without the owners when they cannot be read", async () => {
     const [old, now] = ["2020-01-01T00:00:00Z", "2026-01-01T00:00:00Z"];
-    expect(await health("pypi", "p", [[/pypi/, { info: { version: "2" }, urls: [now, old, "junk"].map((t) => ({ upload_time_iso_8601: t })), ownership: { roles: [1, 2] } }]])).toEqual({ ok: true, latest: "2", latestAt: now, maintainers: 2, license: undefined });
-    expect(await health("cargo", "p", [[/owners/, 500], [/crates/, { crate: { max_version: "2" }, versions: [{ num: "1.0.0", created_at: old, license: "MIT/Apache-2.0" }] }]])).toMatchObject({ ok: true, latest: "2", maintainers: undefined, license: "MIT OR Apache-2.0" });
-    expect(await health("rubygems", "p", [[/owners/, 500], [/versions/, [{ number: "1.0.0", created_at: old, licenses: ["MIT"] }]]])).toMatchObject({ ok: true, latest: "1.0.0", maintainers: undefined, license: "MIT" });
+    expect(await health("pypi", "p", [[/pypi/, { info: { version: "2" }, urls: [now, old, "junk"].map((t) => ({ upload_time_iso_8601: t })), ownership: { roles: [1, 2] } }]])).toEqual({
+      ok: true,
+      latest: "2",
+      latestAt: now,
+      maintainers: 2,
+      license: undefined,
+    });
+    expect(
+      await health("cargo", "p", [
+        [/owners/, 500],
+        [/crates/, { crate: { max_version: "2" }, versions: [{ num: "1.0.0", created_at: old, license: "MIT/Apache-2.0" }] }],
+      ]),
+    ).toMatchObject({ ok: true, latest: "2", maintainers: undefined, license: "MIT OR Apache-2.0" });
+    expect(
+      await health("rubygems", "p", [
+        [/owners/, 500],
+        [/versions/, [{ number: "1.0.0", created_at: old, licenses: ["MIT"] }]],
+      ]),
+    ).toMatchObject({ ok: true, latest: "1.0.0", maintainers: undefined, license: "MIT" });
   });
   it("says when nothing is known", async () => {
     expect(await health("pypi", "p", [[/pypi/, 500]])).toEqual({ ok: false, error: "upkeep: HTTP 500" });
@@ -179,7 +212,10 @@ describe("upkeep and licences", () => {
     expect(licenseVerdict(undefined, rules)).toEqual({ denied: false, text: "licence unknown" });
   });
   it("knows the publisher before a change only when that can be read", async () => {
-    stubFetch([[/p\/1\.0\.0/, new Error("offline")], [/p\/2\.0\.0/, { version: { created_at: "2026-01-01", published_by: { login: "me" } } }]]);
+    stubFetch([
+      [/p\/1\.0\.0/, new Error("offline")],
+      [/p\/2\.0\.0/, { version: { created_at: "2026-01-01", published_by: { login: "me" } } }],
+    ]);
     expect(await registryLookup({ ecosystem: "cargo", name: "p", version: "2.0.0", from: "1.0.0" })).toMatchObject({ ok: true, publisher: "me", previousPublisher: undefined });
   });
 });
@@ -230,9 +266,15 @@ describe("who built it", () => {
       [/v1\/keys/, keys],
       [/v1\/attestations/, { attestations }],
       [/\.tgz/, () => new Response("pkg")],
-      [/registry\.npmjs/, { name, dist: { integrity, tarball: "https://registry.npmjs.org/x/-/x-1.0.0.tgz", signatures: [{ keyid: "k", sig: "AAAA" }], ...(attestations ? { attestations: {} } : {}) } }],
+      [
+        /registry\.npmjs/,
+        { name, dist: { integrity, tarball: "https://registry.npmjs.org/x/-/x-1.0.0.tgz", signatures: [{ keyid: "k", sig: "AAAA" }], ...(attestations ? { attestations: {} } : {}) } },
+      ],
     ]);
-  const slsa = (repository: string) => ({ predicateType: "https://slsa.dev/provenance/v1", bundle: { dsseEnvelope: { payload: Buffer.from(JSON.stringify({ predicate: { buildDefinition: { externalParameters: { workflow: { repository } } } } })).toString("base64") } } });
+  const slsa = (repository: string) => ({
+    predicateType: "https://slsa.dev/provenance/v1",
+    bundle: { dsseEnvelope: { payload: Buffer.from(JSON.stringify({ predicate: { buildDefinition: { externalParameters: { workflow: { repository } } } } })).toString("base64") } },
+  });
 
   it("does not call a signature by an unknown key good or bad", async () => {
     world({ keys: [{ keyid: "other", key, expires: null }] });
@@ -280,14 +322,39 @@ describe("who built it", () => {
       stubFetch([
         [/integrity\/x\/1\.0\.0\/x-1\.tar\.gz\/provenance/, prov],
         [/files\.pythonhosted\.org/, () => new Response(new Uint8Array(file))],
-        [/pypi\.org\/pypi/, { info: { project_urls: { Homepage: "https://x.example", Tracker: "https://github.com/o/r" } }, urls: [{ filename: "x.whl", url: "w", packagetype: "bdist_wheel" }, { filename: "x-1.tar.gz", url: "https://files.pythonhosted.org/x-1.tar.gz", packagetype: "sdist", digests: { sha256: createHash("sha256").update(file).digest("hex") } }], ...o }],
+        [
+          /pypi\.org\/pypi/,
+          {
+            info: { project_urls: { Homepage: "https://x.example", Tracker: "https://github.com/o/r" } },
+            urls: [
+              { filename: "x.whl", url: "w", packagetype: "bdist_wheel" },
+              { filename: "x-1.tar.gz", url: "https://files.pythonhosted.org/x-1.tar.gz", packagetype: "sdist", digests: { sha256: createHash("sha256").update(file).digest("hex") } },
+            ],
+            ...o,
+          },
+        ],
       ]);
-    const bundle = (o: { kind?: string; statement?: object } = {}) => ({ attestation_bundles: [{ publisher: { kind: "GitHub", repository: "o/r", ...o }, attestations: [{ envelope: { statement: st(o.statement ?? { predicateType: "https://docs.pypi.org/attestations/publish/v1" }), signature: "s" }, verification_material: { certificate: "c", transparency_entries: [] } }] }] });
+    const bundle = (o: { kind?: string; statement?: object } = {}) => ({
+      attestation_bundles: [
+        {
+          publisher: { kind: "GitHub", repository: "o/r", ...o },
+          attestations: [
+            {
+              envelope: { statement: st(o.statement ?? { predicateType: "https://docs.pypi.org/attestations/publish/v1" }), signature: "s" },
+              verification_material: { certificate: "c", transparency_entries: [] },
+            },
+          ],
+        },
+      ],
+    });
 
     it("lets gh check the smallest file against the publisher", async () => {
       programs.set("gh", (_a, o) => {
         expect(readFileSync(path.join(o.cwd!, "artifact"), "utf8")).toBe("sdist");
-        expect(JSON.parse(readFileSync(path.join(o.cwd!, "bundle.json"), "utf8"))).toMatchObject({ verificationMaterial: { certificate: { rawBytes: "c" } }, dsseEnvelope: { signatures: [{ sig: "s" }] } });
+        expect(JSON.parse(readFileSync(path.join(o.cwd!, "bundle.json"), "utf8"))).toMatchObject({
+          verificationMaterial: { certificate: { rawBytes: "c" } },
+          dsseEnvelope: { signatures: [{ sig: "s" }] },
+        });
         return JSON.stringify([{ verificationResult: { signature: { certificate: { sourceRepositoryURI: "https://github.com/o/r" } } } }]);
       });
       pypi(bundle());

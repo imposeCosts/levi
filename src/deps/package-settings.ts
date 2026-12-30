@@ -25,9 +25,19 @@ interface Setting {
 const SETTINGS: Record<string, Setting> = {
   "pnpm release-age": { file: "pnpm-workspace.yaml", key: "minimumReleaseAge", value: 10080 },
   "pnpm install-scripts": { file: "pnpm-workspace.yaml", key: "strictDepBuilds", value: true },
-  "pnpm git-dependencies": { file: "pnpm-workspace.yaml", key: "blockExoticSubdeps", value: true, breaks: { locks: ["pnpm-lock.yaml"], re: /\btype: git\b|\btarball: ['"]?(https?|file):/, what: "git or tarball packages" } },
+  "pnpm git-dependencies": {
+    file: "pnpm-workspace.yaml",
+    key: "blockExoticSubdeps",
+    value: true,
+    breaks: { locks: ["pnpm-lock.yaml"], re: /\btype: git\b|\btarball: ['"]?(https?|file):/, what: "git or tarball packages" },
+  },
   "npm release-age": { file: ".npmrc", key: "min-release-age", value: 7 },
-  "npm git-dependencies": { file: ".npmrc", key: "allow-git", value: "none", breaks: { locks: ["package-lock.json", "npm-shrinkwrap.json"], re: /"resolved":\s*"(git|github:)/, what: "git packages" } },
+  "npm git-dependencies": {
+    file: ".npmrc",
+    key: "allow-git",
+    value: "none",
+    breaks: { locks: ["package-lock.json", "npm-shrinkwrap.json"], re: /"resolved":\s*"(git|github:)/, what: "git packages" },
+  },
   "yarn release-age": { file: ".yarnrc.yml", key: "npmMinimalAgeGate", value: "7d" },
 };
 
@@ -123,13 +133,20 @@ export async function fixPackageSettings(wt: string, findings: Array<Pick<Findin
     if (s.key === "minimumReleaseAge") {
       const { packages, unchecked } = await tooNew(path.join(wt, dir));
       if (packages.length) {
-        undo(`installs would fail: ${packages.slice(0, 5).join(", ")}${packages.length > 5 ? ` and ${packages.length - 5} more` : ""} in the lockfile is younger than 7 days. Run levi again when it is older, or list it in minimumReleaseAgeExclude`);
+        undo(
+          `installs would fail: ${packages.slice(0, 5).join(", ")}${packages.length > 5 ? ` and ${packages.length - 5} more` : ""} in the lockfile is younger than 7 days. Run levi again when it is older, or list it in minimumReleaseAgeExclude`,
+        );
         continue;
       }
       if (unchecked) notes.push(`${file}: not checked with pnpm (${unchecked}), so run an install before you merge`);
     }
     did.push(`${file}: ${s.key} = ${s.value}`);
   }
-  if (did.length) await commitAll(wt, `build: harden package manager settings\n\n${did.map((d) => `- ${d}`).join("\n")}\n\nDeterministic fix by levi secure --apply. Run an install to check it.`, commitDetails ? {} : null);
+  if (did.length)
+    await commitAll(
+      wt,
+      `build: harden package manager settings\n\n${did.map((d) => `- ${d}`).join("\n")}\n\nDeterministic fix by levi secure --apply. Run an install to check it.`,
+      commitDetails ? {} : null,
+    );
   return { commits: did.length ? 1 : 0, failed: findings.length - did.length, notes: [...did.map((d) => `added ${d}`), ...notes] };
 }

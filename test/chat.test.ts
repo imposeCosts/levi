@@ -25,7 +25,14 @@ describe("chat", () => {
   });
 
   it("carries earlier turns, dropping the oldest when long", () => {
-    const prompt = chatPrompt("ctx", [{ question: "old", answer: "x".repeat(30_000) }, { question: "recent", answer: "yes" }], "next?");
+    const prompt = chatPrompt(
+      "ctx",
+      [
+        { question: "old", answer: "x".repeat(30_000) },
+        { question: "recent", answer: "yes" },
+      ],
+      "next?",
+    );
     expect(prompt).toContain("recent");
     expect(prompt).not.toContain("Developer: old");
     expect(prompt.endsWith("Developer: next?")).toBe(true);

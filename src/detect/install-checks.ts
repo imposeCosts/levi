@@ -89,14 +89,32 @@ export function installFindings(root: string, files: string[], pipelines: string
     if (dirs.some((d) => m.locks.some((l) => present.has(path.posix.join(d, l))))) continue;
     if (base(f) === "pyproject.toml" && requirements.some((r) => dirs.includes(path.posix.dirname(r)) && /==/.test(read(r)))) continue;
     out.push(
-      mk("ci.packages.no-lockfile", "medium", f, 1, `No committed lockfile for ${base(f)}`, `Every install can pick other versions than the ones you tested, including a malicious release from an hour ago, and levi cannot check transitive packages. Create the lockfile (${m.locks[0]} or your package manager's own) and commit it. A library should commit one too: it does not affect its users.`, "CWE-1357"),
+      mk(
+        "ci.packages.no-lockfile",
+        "medium",
+        f,
+        1,
+        `No committed lockfile for ${base(f)}`,
+        `Every install can pick other versions than the ones you tested, including a malicious release from an hour ago, and levi cannot check transitive packages. Create the lockfile (${m.locks[0]} or your package manager's own) and commit it. A library should commit one too: it does not affect its users.`,
+        "CWE-1357",
+      ),
     );
   }
 
   for (const f of requirements) {
     const t = read(f);
     if (/^[A-Za-z0-9][\w.-]*(\[[^\]]*\])?\s*==/m.test(t) && !/--hash[= ]/.test(t))
-      out.push(mk("ci.packages.no-hashes", "low", f, 1, "Pinned Python packages without hashes", "A version pin does not notice a replaced file. Generate hashes (pip-compile --generate-hashes, or uv pip compile --generate-hashes); pip then refuses anything else.", "CWE-494"));
+      out.push(
+        mk(
+          "ci.packages.no-hashes",
+          "low",
+          f,
+          1,
+          "Pinned Python packages without hashes",
+          "A version pin does not notice a replaced file. Generate hashes (pip-compile --generate-hashes, or uv pip compile --generate-hashes); pip then refuses anything else.",
+          "CWE-494",
+        ),
+      );
   }
 
   // Package sources
@@ -108,10 +126,32 @@ export function installFindings(root: string, files: string[], pipelines: string
     const hit = (re: RegExp) => lines.findIndex((l) => !/^\s*#/.test(l) && re.test(l)) + 1;
     const extra = hit(extraIndex);
     if (extra)
-      out.push(mk("ci.packages.index-confusion", "medium", f, extra, "pip may take a private package from the public index", "With an extra index, pip looks in both places and installs the highest version. Anyone can publish your private package's name on PyPI with a higher number (dependency confusion). Use one index that proxies PyPI, or uv with an explicit index per package.", "CWE-427", "extra-index-url"));
+      out.push(
+        mk(
+          "ci.packages.index-confusion",
+          "medium",
+          f,
+          extra,
+          "pip may take a private package from the public index",
+          "With an extra index, pip looks in both places and installs the highest version. Anyone can publish your private package's name on PyPI with a higher number (dependency confusion). Use one index that proxies PyPI, or uv with an explicit index per package.",
+          "CWE-427",
+          "extra-index-url",
+        ),
+      );
     const uv = hit(unsafeUv);
     if (uv)
-      out.push(mk("ci.packages.index-confusion", "medium", f, uv, "uv may take a private package from the public index", "An unsafe-* index strategy turns off uv's protection against dependency confusion. Remove it, and assign private packages to their index with tool.uv.sources.", "CWE-427", "uv-index-strategy"));
+      out.push(
+        mk(
+          "ci.packages.index-confusion",
+          "medium",
+          f,
+          uv,
+          "uv may take a private package from the public index",
+          "An unsafe-* index strategy turns off uv's protection against dependency confusion. Remove it, and assign private packages to their index with tool.uv.sources.",
+          "CWE-427",
+          "uv-index-strategy",
+        ),
+      );
   }
   for (const f of shipped.filter((x) => [...NPM_LOCKS, "yarn.lock", "pnpm-lock.yaml"].includes(base(x)))) {
     let pkgs: ReturnType<typeof lockedPackages>;
@@ -126,7 +166,18 @@ export function installFindings(root: string, files: string[], pipelines: string
     if (!fromPrivate.length || !pkgs.some((p) => !p.elsewhere && /\/-\//.test(p.source ?? ""))) continue;
     const names = [...new Set(fromPrivate.filter((p) => !p.name.startsWith("@")).map((p) => p.name))].sort();
     if (names.length)
-      out.push(mk("ci.packages.index-confusion", "medium", f, 1, "Private npm packages without a scope", `${names.slice(0, 5).join(", ")}${names.length > 5 ? ` and ${names.length - 5} more` : ""} come from a private registry, others from the public one. Without a scope nothing ties a name to your registry, so the same name on npmjs.org can take its place (dependency confusion). Move them into a scope you own and map it in .npmrc (@scope:registry=...).`, "CWE-427", "npm-unscoped"));
+      out.push(
+        mk(
+          "ci.packages.index-confusion",
+          "medium",
+          f,
+          1,
+          "Private npm packages without a scope",
+          `${names.slice(0, 5).join(", ")}${names.length > 5 ? ` and ${names.length - 5} more` : ""} come from a private registry, others from the public one. Without a scope nothing ties a name to your registry, so the same name on npmjs.org can take its place (dependency confusion). Move them into a scope you own and map it in .npmrc (@scope:registry=...).`,
+          "CWE-427",
+          "npm-unscoped",
+        ),
+      );
   }
 
   // Installs that may change what the lockfile says
@@ -135,7 +186,11 @@ export function installFindings(root: string, files: string[], pipelines: string
   const yarn1 = has(["yarn.lock"]).some((f) => !/^__metadata:/m.test(read(f)));
   const uv = has(["uv.lock"]).length > 0;
   const START = String.raw`(?:^|[\s;&|"'(\[])`;
-  const flagsOnly = (rest: string) => rest.split(/\s+/).filter(Boolean).every((a) => a.startsWith("-"));
+  const flagsOnly = (rest: string) =>
+    rest
+      .split(/\s+/)
+      .filter(Boolean)
+      .every((a) => a.startsWith("-"));
   for (const f of new Set([...pipelines, ...dockerfiles])) {
     const text = read(f);
     text.split("\n").forEach((l, i) => {
@@ -143,7 +198,18 @@ export function installFindings(root: string, files: string[], pipelines: string
       const line = l.replace(/\s#.*$/, "");
       const cmd = (re: string) => new RegExp(`${START}${re}([^;&|"')\\]]*)`).exec(line)?.[1];
       const add = (what: string, fix: string) =>
-        out.push(mk("ci.unfrozen-install", "medium", f, i + 1, `${what} can change the locked versions`, `This install may resolve new versions instead of failing when the lockfile does not match, so the build can contain packages nobody reviewed. Use \`${fix}\`.`, "CWE-1357", l.trim()));
+        out.push(
+          mk(
+            "ci.unfrozen-install",
+            "medium",
+            f,
+            i + 1,
+            `${what} can change the locked versions`,
+            `This install may resolve new versions instead of failing when the lockfile does not match, so the build can contain packages nobody reviewed. Use \`${fix}\`.`,
+            "CWE-1357",
+            l.trim(),
+          ),
+        );
       const n = npm ? cmd("npm\\s+(?:install|i)(?=$|[\\s;&|\"')\\]])") : undefined;
       if (n !== undefined && flagsOnly(n) && !/\s(-g|--global)\b/.test(n)) add("npm install", "npm ci");
       // Bare "yarn" installs too, but only as a command: "cache: yarn" and "npm i -g yarn" do not.
@@ -158,16 +224,29 @@ export function installFindings(root: string, files: string[], pipelines: string
   // Base images
   for (const f of dockerfiles) {
     const stages = new Set<string>();
-    read(f).split("\n").forEach((l, i) => {
-      const m = /^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?/i.exec(l);
-      if (!m) return;
-      const image = m[1]!;
-      // A variable's value is only known at build time.
-      const skip = image === "scratch" || stages.has(image.toLowerCase()) || image.includes("$") || /@sha256:[0-9a-f]{64}$/.test(image);
-      if (m[2]) stages.add(m[2].toLowerCase());
-      if (!skip)
-        out.push(mk("ci.image-unpinned", "low", f, i + 1, "Base image not pinned to a digest", "A tag can be moved to another image, so a rebuild may contain something else than you tested. Pin it as name:tag@sha256:..., and let Dependabot or Renovate update the digest.", "CWE-829", l.trim()));
-    });
+    read(f)
+      .split("\n")
+      .forEach((l, i) => {
+        const m = /^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?/i.exec(l);
+        if (!m) return;
+        const image = m[1]!;
+        // A variable's value is only known at build time.
+        const skip = image === "scratch" || stages.has(image.toLowerCase()) || image.includes("$") || /@sha256:[0-9a-f]{64}$/.test(image);
+        if (m[2]) stages.add(m[2].toLowerCase());
+        if (!skip)
+          out.push(
+            mk(
+              "ci.image-unpinned",
+              "low",
+              f,
+              i + 1,
+              "Base image not pinned to a digest",
+              "A tag can be moved to another image, so a rebuild may contain something else than you tested. Pin it as name:tag@sha256:..., and let Dependabot or Renovate update the digest.",
+              "CWE-829",
+              l.trim(),
+            ),
+          );
+      });
   }
   return out;
 }

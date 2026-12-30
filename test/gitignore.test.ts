@@ -35,7 +35,10 @@ function repo(): string {
   return dir;
 }
 
-const tool = (name: string) => toolsFor("fix").concat(toolsFor("test")).find((t) => t.name === name)!;
+const tool = (name: string) =>
+  toolsFor("fix")
+    .concat(toolsFor("test"))
+    .find((t) => t.name === name)!;
 
 describe(".gitignore is a boundary for agents", () => {
   const root = repo();

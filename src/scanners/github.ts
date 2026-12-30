@@ -31,7 +31,13 @@ export async function getAll<T>(root: string, path: string, fields: string): Pro
   const r = await run("gh", ["api", "--method", "GET", "--hostname", "github.com", "--paginate", path, "--jq", `.[] | ${fields}`], { ...GH, cwd: root, timeoutMs: 5 * 60_000 });
   if (r.exitCode !== 0) return { ok: false, status: Number(/HTTP (\d{3})/.exec(r.stderr)?.[1] ?? 0), message: (r.stderr.trim().split("\n")[0] ?? "").replace(/^gh: /, "").slice(0, 200) };
   try {
-    return { ok: true, data: r.stdout.split("\n").filter((l) => l.trim()).map((l) => JSON.parse(l) as T) };
+    return {
+      ok: true,
+      data: r.stdout
+        .split("\n")
+        .filter((l) => l.trim())
+        .map((l) => JSON.parse(l) as T),
+    };
   } catch {
     return { ok: false, status: 0, message: "GitHub's answer could not be read" };
   }
@@ -123,47 +129,117 @@ export async function runGithubControls(root: string): Promise<{ findings: Findi
   const classic: Protection | null = protection.ok ? protection.data : unprotected ? {} : null;
   const pushers = people.ok && people.data.length < 100 ? people.data.filter((p) => p.permissions?.push).length : undefined;
 
-  const approvals = Math.max(0, ...(ruleList ?? []).filter((r) => r.type === "pull_request").map((r) => r.parameters?.required_approving_review_count ?? 0), classic?.required_pull_request_reviews?.required_approving_review_count ?? 0);
+  const approvals = Math.max(
+    0,
+    ...(ruleList ?? []).filter((r) => r.type === "pull_request").map((r) => r.parameters?.required_approving_review_count ?? 0),
+    classic?.required_pull_request_reviews?.required_approving_review_count ?? 0,
+  );
   if (approvals > 0) known("required-reviews", null);
   else if (ruleList && classic) {
     const alone = pushers === 1;
     known(
       "required-reviews",
-      finding("required-reviews", alone ? "info" : "medium", `Changes reach ${branch} without a review`, alone ? "Only one person can push, so nobody else can review. Require a review as soon as a second person joins; until then required status checks are the best guard." : "No rule asks for an approval by a second person, so one stolen account or one mistake is enough to change what you ship. Add a ruleset that requires a pull request with at least one approval.", `${settings}/rules`, repo),
+      finding(
+        "required-reviews",
+        alone ? "info" : "medium",
+        `Changes reach ${branch} without a review`,
+        alone
+          ? "Only one person can push, so nobody else can review. Require a review as soon as a second person joins; until then required status checks are the best guard."
+          : "No rule asks for an approval by a second person, so one stolen account or one mistake is enough to change what you ship. Add a ruleset that requires a pull request with at least one approval.",
+        `${settings}/rules`,
+        repo,
+      ),
     );
   } else unread.push("required-reviews");
 
   if (ruleList?.some((r) => r.type === "required_status_checks" || r.type === "workflows") || classic?.required_status_checks) known("required-checks", null);
-  else if (ruleList && classic) known("required-checks", finding("required-checks", "low", `Checks may fail and ${branch} still changes`, "No status check is required, so a pull request can be merged while tests or scans fail. Require them in the ruleset.", `${settings}/rules`, repo));
+  else if (ruleList && classic)
+    known(
+      "required-checks",
+      finding(
+        "required-checks",
+        "low",
+        `Checks may fail and ${branch} still changes`,
+        "No status check is required, so a pull request can be merged while tests or scans fail. Require them in the ruleset.",
+        `${settings}/rules`,
+        repo,
+      ),
+    );
   else unread.push("required-checks");
 
   // Numbers only: people's account names do not belong in a report.
   if (outside.ok) {
     const n = outside.data.filter((p) => p.permissions?.push).length;
-    known("outside-access", n ? finding("outside-access", "low", `${n} outside collaborator(s) can push`, "They are not in the organisation, so its sign-in rules and offboarding do not cover them. Check that each still needs write access.", `${settings}/access`, repo) : null);
+    known(
+      "outside-access",
+      n
+        ? finding(
+            "outside-access",
+            "low",
+            `${n} outside collaborator(s) can push`,
+            "They are not in the organisation, so its sign-in rules and offboarding do not cover them. Check that each still needs write access.",
+            `${settings}/access`,
+            repo,
+          )
+        : null,
+    );
   } else unread.push("outside-access");
   if (people.ok) {
     const n = people.data.filter((p) => p.permissions?.admin).length;
-    known("admins", n > MAX_ADMINS ? finding("admins", "low", `${n} people are admin`, "Each of them can switch off every protection of this repository. Give most of them write or maintain instead.", `${settings}/access`, repo) : null);
+    known(
+      "admins",
+      n > MAX_ADMINS
+        ? finding("admins", "low", `${n} people are admin`, "Each of them can switch off every protection of this repository. Give most of them write or maintain instead.", `${settings}/access`, repo)
+        : null,
+    );
   } else unread.push("admins");
   if (keys.ok) {
     const n = keys.data.filter((k) => k.read_only === false).length;
-    known("deploy-keys", n ? finding("deploy-keys", "medium", `${n} deploy key(s) can push`, "A deploy key belongs to no person, has no second factor and does not expire. Make it read-only, or use a GitHub App with short-lived tokens.", `${settings}/keys`, repo) : null);
+    known(
+      "deploy-keys",
+      n
+        ? finding(
+            "deploy-keys",
+            "medium",
+            `${n} deploy key(s) can push`,
+            "A deploy key belongs to no person, has no second factor and does not expire. Make it read-only, or use a GitHub App with short-lived tokens.",
+            `${settings}/keys`,
+            repo,
+          )
+        : null,
+    );
   } else unread.push("deploy-keys");
   if (token.ok) {
     const write = token.data.default_workflow_permissions === "write";
     const approve = token.data.can_approve_pull_request_reviews === true;
     known(
       "workflow-token",
-      write || approve ? finding("workflow-token", "medium", write ? "Workflows get a token that can write" : "Workflows can approve pull requests", `${write ? "Every workflow without its own `permissions` can push code and change releases. Set the default to read. " : ""}${approve ? "A workflow can give the approval that a person should give. Switch that off." : ""}`.trim(), `${settings}/actions`, repo) : null,
+      write || approve
+        ? finding(
+            "workflow-token",
+            "medium",
+            write ? "Workflows get a token that can write" : "Workflows can approve pull requests",
+            `${write ? "Every workflow without its own `permissions` can push code and change releases. Set the default to read. " : ""}${approve ? "A workflow can give the approval that a person should give. Switch that off." : ""}`.trim(),
+            `${settings}/actions`,
+            repo,
+          )
+        : null,
     );
   } else unread.push("workflow-token");
 
-  const perEnv = envs.ok ? await Promise.all((envs.data.environments ?? []).slice(0, 20).map((e) => get<Secrets>(root, `repos/${repo}/environments/${encodeURIComponent(e.name ?? "")}/secrets?per_page=100`))) : [];
+  const perEnv = envs.ok
+    ? await Promise.all((envs.data.environments ?? []).slice(0, 20).map((e) => get<Secrets>(root, `repos/${repo}/environments/${encodeURIComponent(e.name ?? "")}/secrets?per_page=100`)))
+    : [];
   // Organisation secrets do not exist for a personal repository, so their absence is no gap.
   if (own.ok && envs.ok && perEnv.every((e) => e.ok)) {
     const all = [own, shared, ...perEnv].flatMap((r) => (r.ok ? (r.data.secrets ?? []) : []));
-    known("publish-tokens", publishTokens(all.map((s) => ({ name: s.name ?? "", since: s.updated_at })), (title, message) => finding("publish-tokens", "medium", title, message, `${settings}/secrets/actions`, repo)));
+    known(
+      "publish-tokens",
+      publishTokens(
+        all.map((s) => ({ name: s.name ?? "", since: s.updated_at })),
+        (title, message) => finding("publish-tokens", "medium", title, message, `${settings}/secrets/actions`, repo),
+      ),
+    );
   } else unread.push("publish-tokens");
 
   return { findings, tools, ...(unread.length ? { note: `could not read: ${unread.join(", ")} (most need admin rights on ${repo})` } : {}) };

@@ -24,7 +24,10 @@ const task = (transport?: "acp" | "cli", session?: AgentSession): AgentTask => (
 });
 const result = (text: string): AgentResult => ({ text, backend: "opencode" });
 const cli = () => vi.fn(async () => result("cli"));
-const broken = () => vi.fn(async (): Promise<AgentResult> => { throw new Error("no such command: acp\nusage: …"); });
+const broken = () =>
+  vi.fn(async (): Promise<AgentResult> => {
+    throw new Error("no such command: acp\nusage: …");
+  });
 
 describe("ACP with the command line as backup", () => {
   it("is the default", async () => {
@@ -83,7 +86,11 @@ describe("ACP with the command line as backup", () => {
   });
 
   it("passes on what the command line says when that fails too", async () => {
-    await expect(acpFirst("x", task(), broken(), async () => { throw new Error("not logged in"); })).rejects.toThrow("not logged in");
+    await expect(
+      acpFirst("x", task(), broken(), async () => {
+        throw new Error("not logged in");
+      }),
+    ).rejects.toThrow("not logged in");
   });
 
   it("a project may choose, and your own setting wins", async () => {

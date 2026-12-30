@@ -68,11 +68,19 @@ export async function lockInSandbox(tool: keyof typeof TOOLS, cwd: string, args:
     const was = new Map([[t.lock, existsSync(lock) ? lockedPackages(t.lock, readFileSync(lock, "utf8")) : []]]);
     const { packages, swapped } = compareLocks(was, new Map([[t.lock, lockedPackages(t.lock, text)]]));
     const odd = [...swapped, ...packages.filter((p) => p.elsewhere)];
-    if (odd.length) return { applied: false, detail: `the new ${t.lock} takes ${odd.slice(0, 3).map((p) => p.name).join(", ")} from another place than PyPI or than before; not used` };
+    if (odd.length)
+      return {
+        applied: false,
+        detail: `the new ${t.lock} takes ${odd
+          .slice(0, 3)
+          .map((p) => p.name)
+          .join(", ")} from another place than PyPI or than before; not used`,
+      };
     if (tool === "poetry") {
       const file = path.join(cwd, "pyproject.toml");
       const [before, after] = [readFileSync(file, "utf8"), back("pyproject.toml")];
-      if (after === null || !onlyVersionChanged(before, after, wanted.name, wanted.version)) return { applied: false, detail: `pyproject.toml changed in more than the version of ${wanted.name}; not used. Look at the package, then run by hand: ${command}` };
+      if (after === null || !onlyVersionChanged(before, after, wanted.name, wanted.version))
+        return { applied: false, detail: `pyproject.toml changed in more than the version of ${wanted.name}; not used. Look at the package, then run by hand: ${command}` };
       writeFileSync(file, after);
     }
     writeFileSync(lock, text);
@@ -88,7 +96,10 @@ export async function lockInSandbox(tool: keyof typeof TOOLS, cwd: string, args:
  * and trailing commas. Anything it does not understand counts as a change.
  */
 export function onlyVersionChanged(before: string, after: string, name: string, version: string): boolean {
-  const n = name.split(/[-_.]+/).map((s) => s.replace(/[^A-Za-z0-9]/g, "\\$&")).join("[-_.]+");
+  const n = name
+    .split(/[-_.]+/)
+    .map((s) => s.replace(/[^A-Za-z0-9]/g, "\\$&"))
+    .join("[-_.]+");
   const take = (text: string) => {
     const specs: string[] = [];
     const keep = (_: string, head: string, spec: string, tail: string) => {
@@ -114,7 +125,12 @@ export function onlyVersionChanged(before: string, after: string, name: string, 
   const lines = (rest: string, isNew: boolean) => {
     // A package that was not declared before is a new entry: take that out too.
     const text = isNew ? rest.replace(new RegExp(`^[ \\t]*${n}[ \\t]*=[ \\t]*"\\*"[ \\t]*$`, "gim"), "").replace(new RegExp(`,?\\s*"${n}\\*"`, "gi"), "") : rest;
-    return text.replace(/\[[\s,]*\]/g, "[]").replace(/,?[ \t]*\n?[ \t]*\]/g, "]").split("\n").map((l) => l.trim().replace(/,$/, "")).filter(Boolean);
+    return text
+      .replace(/\[[\s,]*\]/g, "[]")
+      .replace(/,?[ \t]*\n?[ \t]*\]/g, "]")
+      .split("\n")
+      .map((l) => l.trim().replace(/,$/, ""))
+      .filter(Boolean);
   };
   const added = b.specs.length - a.specs.length;
   if (added > 1) return false;

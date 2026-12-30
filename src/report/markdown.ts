@@ -18,13 +18,23 @@ export function findingRow(f: LedgerEntry): string {
   return `| ${f.severity}${f.knownExploited ? " (exploited)" : ""} | ${esc(f.title).slice(0, 90)}${usage ? ` _(${esc(usage)})_` : ""}${f.estimate ? ` _(estimate: ${percent(f.estimate.p)} real)_` : ""} | \`${esc(where)}\` | ${f.owaspTop10.join(", ") || "—"} | ${f.status} | ${f.dueAt ?? "—"}${overdue} | ${esc(f.ownerHint ?? "—").slice(0, 40)} | \`${f.fingerprint}\` |`;
 }
 
-export const UNCALIBRATED = "Estimates are uncalibrated scores of a small local model, not checked against real outcomes. In a test on 60 CVEs the suggested model (d1-2B) could not tell vulnerable code from fixed code. They close and rate nothing.";
+export const UNCALIBRATED =
+  "Estimates are uncalibrated scores of a small local model, not checked against real outcomes. In a test on 60 CVEs the suggested model (d1-2B) could not tell vulnerable code from fixed code. They close and rate nothing.";
 
 /** The files the decision model rates highest, for the scan report. */
 export function riskSection(risk: FileRisk[]): string[] {
   if (!risk.length) return [];
   const top = [...risk].sort((a, b) => b.p - a.p || a.file.localeCompare(b.file)).slice(0, 10);
-  return ["## Files by estimated risk", "", `${UNCALIBRATED} Model: ${risk[0]!.model}; ${risk.length} file(s) estimated.`, "", "| file | estimate |", "|---|---|", ...top.map((r) => `| \`${esc(r.file.replaceAll("`", "'"))}\` | ${percent(r.p)} |`), ""];
+  return [
+    "## Files by estimated risk",
+    "",
+    `${UNCALIBRATED} Model: ${risk[0]!.model}; ${risk.length} file(s) estimated.`,
+    "",
+    "| file | estimate |",
+    "|---|---|",
+    ...top.map((r) => `| \`${esc(r.file.replaceAll("`", "'"))}\` | ${percent(r.p)} |`),
+    "",
+  ];
 }
 
 export function ledgerReport(ledger: Ledger, title: string, extra: string[] = []): string {
@@ -41,7 +51,11 @@ export function ledgerReport(ledger: Ledger, title: string, extra: string[] = []
   const reached = open.filter((f) => f.reachability?.verdict === "reachable").length;
   if (reached) out.push(`- Vulnerable packages whose weak spot your code reaches, as an agent traced it: **${reached}** (listed first)`);
   const counts = (st: string) => ledger.findings.filter((f) => f.status === st).length;
-  out.push(`- Fixed: ${counts("fixed")} · Accepted risk: ${counts("accepted")} · False positive: ${counts("false_positive")}`, ...(extra.includes("## Progress") ? [] : timeToFixLines(timeToFix(ledger))), "");
+  out.push(
+    `- Fixed: ${counts("fixed")} · Accepted risk: ${counts("accepted")} · False positive: ${counts("false_positive")}`,
+    ...(extra.includes("## Progress") ? [] : timeToFixLines(timeToFix(ledger))),
+    "",
+  );
 
   const top = new Map<string, number>();
   const asvs = new Map<string, number>();

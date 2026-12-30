@@ -49,14 +49,20 @@ export function moveFindings(state: ProjectState, to: Store): { moved: number; l
 export async function findingsStore(state: ProjectState, to?: Store): Promise<number> {
   if (!state.exists()) throw new Error("run `levi init` first");
   if (!to) {
-    log.info(state.shared ? `Findings and reports are in ${bold(".levi/")}: everyone who can read the repository can read them once they are committed.` : `Findings and reports are in ${bold(".levi/private/")}: on this machine only.`);
+    log.info(
+      state.shared
+        ? `Findings and reports are in ${bold(".levi/")}: everyone who can read the repository can read them once they are committed.`
+        : `Findings and reports are in ${bold(".levi/private/")}: on this machine only.`,
+    );
     log.info(dim(state.shared ? "`levi findings private` moves them out of git" : "`levi findings shared` moves them to where they can be committed"));
     return 0;
   }
   const { tracked } = to === "local" ? await inGit(state.root) : { tracked: 0 };
   const { moved, left } = moveFindings(state, to);
   choose(state, to);
-  log.ok(`${moved ? `moved ${moved} file(s) and folder(s)` : "nothing to move"}: findings and reports are ${to === "local" ? "in .levi/private/ now, on this machine only" : "in .levi/ now, and can be committed"}`);
+  log.ok(
+    `${moved ? `moved ${moved} file(s) and folder(s)` : "nothing to move"}: findings and reports are ${to === "local" ? "in .levi/private/ now, on this machine only" : "in .levi/ now, and can be committed"}`,
+  );
   if (left.length) log.warn(`left alone, because the other place has a file of that name: ${left.slice(0, 5).join(", ")}${left.length > 5 ? ` and ${left.length - 5} more` : ""}`);
   if (tracked) log.warn(`git still has ${tracked} of these files: commit their deletion. Older commits keep them, and levi does not rewrite history`);
   if (to === "repo") log.warn("they name weaknesses that are still open, and can say how to attack them: not for a public repository");

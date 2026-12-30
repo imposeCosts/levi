@@ -150,6 +150,8 @@ OUT.mkdir(parents=True, exist_ok=True)
 (OUT / "report.html").write_text(page)
 chrome = shutil.which("google-chrome") or shutil.which("chromium")
 if chrome:
+    # An argument list, without a shell.
+    # nosemgrep: dangerous-subprocess-use-audit
     subprocess.run([chrome, "--headless", "--disable-gpu", "--no-pdf-header-footer", f"--print-to-pdf={OUT / 'report.pdf'}", (OUT / "report.html").as_uri()],
                    check=False, capture_output=True, timeout=120)
 print("report:", OUT / "report.html")

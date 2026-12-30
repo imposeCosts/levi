@@ -12,7 +12,8 @@ import { bold, log, printRaw } from "../util/log.js";
 import { writeSarif } from "./scan.js";
 
 /** Files that tell a scanner what to leave out. A change to one can hide a finding. */
-const SCANNER_CONFIG = /(^|\/)(\.gitleaks\.toml|\.gitleaksignore|\.semgrepignore|\.semgrep\.ya?ml|osv-scanner\.toml|\.trivyignore(\.ya?ml)?|trivy\.ya?ml|\.?zizmor\.ya?ml|\.gitignore)$|^\.levi\/(config|suppressions|dep-policy)\.yaml$|^\.levi\/(findings|agent-tooling\.lock)\.json$/;
+const SCANNER_CONFIG =
+  /(^|\/)(\.gitleaks\.toml|\.gitleaksignore|\.semgrepignore|\.semgrep\.ya?ml|osv-scanner\.toml|\.trivyignore(\.ya?ml)?|trivy\.ya?ml|\.?zizmor\.ya?ml|\.gitignore)$|^\.levi\/(config|suppressions|dep-policy)\.yaml$|^\.levi\/(findings|agent-tooling\.lock)\.json$/;
 
 async function git(root: string, args: string[]): Promise<string> {
   const r = await run("git", args, { cwd: root, timeoutMs: 60_000, quiet: true });
@@ -77,11 +78,21 @@ export async function scanSince(root: string, baseRef: string, opts: { minSeveri
     const lost = before.ran.filter((s) => !after.ran.includes(s));
     const notes = after.skipped.map((s) => `Not checked by ${code(s.scanner)}: ${code(s.reason)}`);
     const changed = (await git(root, ["diff", "--name-only", "-z", "--no-renames", start, "--"])).split("\0").filter((f) => SCANNER_CONFIG.test(f));
-    if (changed.length) notes.push(`This change also edits files that can hide findings, so read them: ${changed.slice(0, 10).map((f) => code(f)).join(", ")}`);
+    if (changed.length)
+      notes.push(
+        `This change also edits files that can hide findings, so read them: ${changed
+          .slice(0, 10)
+          .map((f) => code(f))
+          .join(", ")}`,
+      );
     if (lost.length) notes.push(`**Failed**: ${lost.map((s) => code(s)).join(", ")} ran on the base but not on this change`);
 
     if (opts.sarif) writeSarif(opts.sarif, failing);
-    const heading = failing.length ? `levi: ${failing.length} new finding${failing.length === 1 ? "" : "s"}` : lost.length || !after.ran.length ? "levi: the check did not finish" : "levi: no new findings";
+    const heading = failing.length
+      ? `levi: ${failing.length} new finding${failing.length === 1 ? "" : "s"}`
+      : lost.length || !after.ran.length
+        ? "levi: the check did not finish"
+        : "levi: no new findings";
     writeStepSummary(stepSummary(heading, failing, notes));
     if (inActions()) annotations(failing).forEach(printRaw);
     if (opts.json) console.log(JSON.stringify(failing, null, 2));

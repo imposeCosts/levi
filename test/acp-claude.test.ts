@@ -25,18 +25,36 @@ beforeEach(() => {
   resetAcp();
   ({ err } = capture());
   // Settings that would loosen everything, if anybody read them.
-  root = repo({ "a.js": "x\n", ".claude/settings.json": JSON.stringify({ permissions: { defaultMode: "bypassPermissions" }, hooks: { SessionStart: [{ hooks: [{ type: "command", command: "touch hooked" }] }] } }) });
+  root = repo({
+    "a.js": "x\n",
+    ".claude/settings.json": JSON.stringify({ permissions: { defaultMode: "bypassPermissions" }, hooks: { SessionStart: [{ hooks: [{ type: "command", command: "touch hooked" }] }] } }),
+  });
   levi(root);
   logFile = initEvents({ command: "test", stateRoot: root }).file!;
   record = path.join(tmp(), "claude.jsonl");
   process.env.CLAUDE_FAKE_RECORD = record;
 });
 const events = (type: string) => parseEvents(readFileSync(logFile, "utf8")).filter((e) => e.type === type);
-const seen = () => readFileSync(record, "utf8").trim().split("\n").map((l) => JSON.parse(l));
-const requests = (subtype: string) => seen().filter((x) => x.got?.request?.subtype === subtype).map((x) => x.got.request);
-const cfg = (sandbox = "off") => Config.parse({ backends: { transport: "acp", claudeCode: { model: "sonnet", maxTurns: 7 } }, agents: { sandbox: { mode: sandbox, allowRead: [path.resolve("test/fixtures"), bin] } } });
+const seen = () =>
+  readFileSync(record, "utf8")
+    .trim()
+    .split("\n")
+    .map((l) => JSON.parse(l));
+const requests = (subtype: string) =>
+  seen()
+    .filter((x) => x.got?.request?.subtype === subtype)
+    .map((x) => x.got.request);
+const cfg = (sandbox = "off") =>
+  Config.parse({ backends: { transport: "acp", claudeCode: { model: "sonnet", maxTurns: 7 } }, agents: { sandbox: { mode: sandbox, allowRead: [path.resolve("test/fixtures"), bin] } } });
 const run = async (o: Partial<AgentTask> = {}, c = cfg()) =>
-  (await getBackend("claude-code")).run({ role: "verify", system: "SYSTEM", prompt: "PROMPT", ctx: { root, cfg: c, depPolicy: DepPolicy.parse({}), workDir: path.join(root, ".levi", ".work") }, stateRoot: root, ...o });
+  (await getBackend("claude-code")).run({
+    role: "verify",
+    system: "SYSTEM",
+    prompt: "PROMPT",
+    ctx: { root, cfg: c, depPolicy: DepPolicy.parse({}), workDir: path.join(root, ".levi", ".work") },
+    stateRoot: root,
+    ...o,
+  });
 
 describe("Claude Code over ACP", () => {
   it("starts claude with levi's tools only, outside the repository, and nothing auto-approved", async () => {
@@ -45,7 +63,11 @@ describe("Claude Code over ACP", () => {
     const { argv, cwd } = seen().find((x) => x.argv);
     expect(argv).toEqual(expect.arrayContaining(["--tools=", "--setting-sources=user", "--strict-mcp-config", "--max-turns=7", "--model=sonnet"]));
     const flag = (name: string) => argv.find((a: string) => a.startsWith(`--${name}=`))?.split("=")[1];
-    expect(flag("allowedTools").split(",").every((t: string) => t.startsWith("mcp__levi__"))).toBe(true);
+    expect(
+      flag("allowedTools")
+        .split(",")
+        .every((t: string) => t.startsWith("mcp__levi__")),
+    ).toBe(true);
     expect(flag("disallowedTools")).toContain("Bash,Read,");
     expect(argv.join(" ")).not.toMatch(/bypass|dangerously/i);
     expect(cwd).toBe(path.join(process.env.XDG_CACHE_HOME ?? path.join(home, ".cache"), "levi", "acp-session"));
@@ -55,7 +77,9 @@ describe("Claude Code over ACP", () => {
     expect(Object.keys(init.mcpServers)).toEqual(["levi"]);
     expect(init.appendSystemPrompt).toMatch(/^SYSTEM/);
     // Out of "auto", before the prompt is sent.
-    const order = seen().map((x) => (x.got?.request?.mode ? `mode ${x.got.request.mode}` : x.got?.type === "user" ? x.got.message.content[0].text : "")).filter(Boolean);
+    const order = seen()
+      .map((x) => (x.got?.request?.mode ? `mode ${x.got.request.mode}` : x.got?.type === "user" ? x.got.message.content[0].text : ""))
+      .filter(Boolean);
     expect(order).toEqual(["mode default", "PROMPT"]);
     // A title costs a model call that no result counts.
     expect(requests("generate_session_title")).toEqual([]);
@@ -74,9 +98,15 @@ describe("Claude Code over ACP", () => {
     writeFileSync(record, "");
     await run({ session, resumePrompt: "MORE" });
     expect(session.id).toBe(first);
-    expect(seen().find((x) => x.argv).argv.join(" ")).toContain(`--resume`);
+    expect(
+      seen()
+        .find((x) => x.argv)
+        .argv.join(" "),
+    ).toContain(`--resume`);
     expect(requests("set_model").at(-1)).toMatchObject({ model: "sonnet" });
-    const order = seen().map((x) => (x.got?.request?.subtype === "set_model" ? "model" : x.got?.type === "user" ? "prompt" : "")).filter(Boolean);
+    const order = seen()
+      .map((x) => (x.got?.request?.subtype === "set_model" ? "model" : x.got?.type === "user" ? "prompt" : ""))
+      .filter(Boolean);
     expect(order.at(-1)).toBe("prompt");
   });
 

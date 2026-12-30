@@ -100,8 +100,15 @@ describe("pull request description", () => {
     expect(body.split("\n").length).toBeLessThan(35);
   });
 
-  const FIX = "fix(security): SQL injection\n\nlevi-hunt at src/db.ts:12\nlevi-finding: fp-1\n\nThe query uses `$1` now. Closes #4, thanks @team <b>\n\nRegression test (fails without this patch, passes with it): test/db.test.ts\n\nlevi-version: 0.2.0\nlevi-agent: codex";
-  const finding = { fingerprint: "fp-1", title: "SQL injection in search", severity: "high", cwe: ["CWE-89", "x](http://evil)"], message: "The name goes into the query. How: send ' OR 1=1" } as unknown as LedgerEntry;
+  const FIX =
+    "fix(security): SQL injection\n\nlevi-hunt at src/db.ts:12\nlevi-finding: fp-1\n\nThe query uses `$1` now. Closes #4, thanks @team <b>\n\nRegression test (fails without this patch, passes with it): test/db.test.ts\n\nlevi-version: 0.2.0\nlevi-agent: codex";
+  const finding = {
+    fingerprint: "fp-1",
+    title: "SQL injection in search",
+    severity: "high",
+    cwe: ["CWE-89", "x](http://evil)"],
+    message: "The name goes into the query. How: send ' OR 1=1",
+  } as unknown as LedgerEntry;
 
   it("explains each fix: problem, place, change and test, without the attack", async () => {
     branch("levi/a", FIX, "deps: bump lodash from 4.17.20 to 4.17.21\n\nReason: GHSA-1 | x\nGate: ok", "docs: mine\n\nprivate words");
@@ -116,12 +123,30 @@ describe("pull request description", () => {
   });
 
   it("is written for a reader who does not know the code", async () => {
-    const explain = explained("Impact: Anyone could\nread it. @team\nProblem: The name was trusted.\nIgnore: this\nFix: The name is checked.\nBehaviour: Nothing changes for normal use.\nNot covered: Nothing known.\nCheck by hand: Search for a name.");
+    const explain = explained(
+      "Impact: Anyone could\nread it. @team\nProblem: The name was trusted.\nIgnore: this\nFix: The name is checked.\nBehaviour: Nothing changes for normal use.\nNot covered: Nothing known.\nCheck by hand: Search for a name.",
+    );
     expect(explain.split("\n\n").map((l) => l.split(":")[0])).toEqual(["Problem", "Impact", "Fix", "Behaviour", "Not covered", "Check by hand"]);
     const head = "fix(security): SQL injection\n\nlevi-hunt at src/db.ts:12\nlevi-finding: fp-1\n\n";
-    branch("levi/a", `${head}${explain}\n\nDetails: Uses \`$1\`.\n\nRegression test (fails without this patch, passes with it): test/a.test.mjs\nThe query never holds the name.\nRun it: node --test test/a.test.mjs`);
+    branch(
+      "levi/a",
+      `${head}${explain}\n\nDetails: Uses \`$1\`.\n\nRegression test (fails without this patch, passes with it): test/a.test.mjs\nThe query never holds the name.\nRun it: node --test test/a.test.mjs`,
+    );
     const body = await prBody(root, "main", "levi/a", [], [finding]);
-    const order = ["**What was wrong.** The name was trusted.", "**What it could lead to.** Anyone could read it.", "**How it is fixed.** The name is checked.", "**What changes in normal use.**", "**Test.** Added `test/a.test.mjs`", "It checks: The query never holds the name.", "Run it: `node --test test/a.test.mjs`", "**Check it by hand.** Search for a name.", "<details>", "Finding: The name goes into the query.", "Change: Uses `$1`.", "</details>"];
+    const order = [
+      "**What was wrong.** The name was trusted.",
+      "**What it could lead to.** Anyone could read it.",
+      "**How it is fixed.** The name is checked.",
+      "**What changes in normal use.**",
+      "**Test.** Added `test/a.test.mjs`",
+      "It checks: The query never holds the name.",
+      "Run it: `node --test test/a.test.mjs`",
+      "**Check it by hand.** Search for a name.",
+      "<details>",
+      "Finding: The name goes into the query.",
+      "Change: Uses `$1`.",
+      "</details>",
+    ];
     const at = order.map((o) => body.indexOf(o));
     expect(at, body).toEqual([...at].sort((a, b) => a - b));
     expect(at).not.toContain(-1);
@@ -146,7 +171,14 @@ describe("pull request description", () => {
   describe("a pull request that is there already", () => {
     const owner = () => ({ headRepositoryOwner: { login: origin.split("/").at(-2) } });
     const tip = () => git(root, "rev-parse", "levi/a");
-    const on = (...pulls: Array<Record<string, unknown>>) => programs.set("gh", ghWith(URL, pulls.map((p) => ({ headRefName: "levi/a", ...owner(), ...p }))));
+    const on = (...pulls: Array<Record<string, unknown>>) =>
+      programs.set(
+        "gh",
+        ghWith(
+          URL,
+          pulls.map((p) => ({ headRefName: "levi/a", ...owner(), ...p })),
+        ),
+      );
     const wrote = () => ran.filter((r) => (r.cmd === "git" && r.args[0] === "push") || (r.cmd === "gh" && r.args[1] !== "list")).map((r) => r.args[1]);
     beforeEach(() => (branch("levi/a", FIX), (ran.length = 0)));
 
@@ -196,7 +228,13 @@ describe("pull request description", () => {
 
   describe("another pull request that is open for the same", () => {
     const HARDEN = "build: harden package manager settings\n\n- x";
-    const other = (o: object = {}) => ({ headRefName: "levi/old", headRepositoryOwner: { login: origin.split("/").at(-2) }, headRefOid: at("levi/old"), body: block("## How it was checked\n\nOld check.", []), ...o });
+    const other = (o: object = {}) => ({
+      headRefName: "levi/old",
+      headRepositoryOwner: { login: origin.split("/").at(-2) },
+      headRefOid: at("levi/old"),
+      body: block("## How it was checked\n\nOld check.", []),
+      ...o,
+    });
     const at = (b: string) => git(origin, "rev-parse", `refs/heads/${b}`);
     const calls = () => ran.filter((r) => (r.cmd === "git" && r.args[0] === "push") || (r.cmd === "gh" && r.args[1] !== "list")).map((r) => r.args.slice(0, 3).join(" "));
     /** A branch with these commits: [message, files]. `by`: who wrote them. */
@@ -220,7 +258,10 @@ describe("pull request description", () => {
     it("is updated: the new version takes over, without force and with the old commits kept", async () => {
       open([[FIX, { a: "first try" }]]);
       const before = at("levi/old");
-      make("levi/new", [[FIX, { a: "second try" }], [HARDEN, { rc: "1" }]]);
+      make("levi/new", [
+        [FIX, { a: "second try" }],
+        [HARDEN, { rc: "1" }],
+      ]);
       ran.length = 0;
       answers.push(true);
       expect(await pr(root, "levi/new", {}, true)).toBe(0);
@@ -241,8 +282,18 @@ describe("pull request description", () => {
     });
 
     it("keeps its other fixes and the commits of people, by a merge", async () => {
-      open([["fix(security): other\n\nr at z.js:1\nlevi-finding: fp-9\n\nOther change.", { z: "z" }], [FIX, { a: "same" }], ["my own words", { mine: "1" }]], "person@example.com");
-      make("levi/new", [[FIX, { a: "same" }], [HARDEN, { rc: "1" }]]);
+      open(
+        [
+          ["fix(security): other\n\nr at z.js:1\nlevi-finding: fp-9\n\nOther change.", { z: "z" }],
+          [FIX, { a: "same" }],
+          ["my own words", { mine: "1" }],
+        ],
+        "person@example.com",
+      );
+      make("levi/new", [
+        [FIX, { a: "same" }],
+        [HARDEN, { rc: "1" }],
+      ]);
       expect(await pr(root, "levi/new", { yes: true })).toBe(0);
       expect(git(origin, "ls-tree", "--name-only", "levi/old").split("\n")).toEqual(expect.arrayContaining(["a", "mine", "rc", "z"]));
       for (const x of ["Other change.", "The combination was not tested", "Old check.", "`my own words`"]) expect(arg("--body")).toContain(x);
@@ -250,7 +301,10 @@ describe("pull request description", () => {
     });
 
     it("is left alone when it has all of it, also when levi only changed settings", async () => {
-      open([[HARDEN, { rc: "1" }], [FIX, { a: "x" }]]);
+      open([
+        [HARDEN, { rc: "1" }],
+        [FIX, { a: "x" }],
+      ]);
       make("levi/new", [[HARDEN, { rc: "1" }]]);
       ran.length = 0;
       const url = await openDraftPr(root, { branch: "levi/new", title: "t", body: "b", since: "main" });

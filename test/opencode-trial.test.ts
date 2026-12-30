@@ -106,7 +106,11 @@ describe("a threat model without a draft", () => {
   it("is not saved when the agent fails, and the next run drafts", async () => {
     const root = repo({ "package.json": '{"name":"shop"}' });
     const state = new ProjectState(root);
-    agents({ codex: () => { throw new Error("Not authenticated"); } });
+    agents({
+      codex: () => {
+        throw new Error("Not authenticated");
+      },
+    });
     await init(root, {});
     expect(state.threatModel()).toBeNull();
     expect(state.exists()).toBe(true);
@@ -156,17 +160,27 @@ describe("a package that waits", () => {
 
   it("does not send you after a package that levi updates in another item", () => {
     const item = (id: string, ref: string) => ({ id, kind: "dependency", title: "t", priority: "now", refs: [ref], manualSteps: [] }) as unknown as PlanItem;
-    const plan = (final: string) => ({ items: [item("P1", "A"), item("P2", "B")], context: { refs: [
-      { ref: "A", kind: "finding", label: "l", finding: finding({ tool: "osv-scanner", packageName: "x", file: "package-lock.json" }) },
-      { ref: "B", kind: "dependency", label: "l", dep: { final, candidate: { name: "x" }, gate: { reasons: [], signals: [] } } },
-    ] } }) as unknown as Plan;
+    const plan = (final: string) =>
+      ({
+        items: [item("P1", "A"), item("P2", "B")],
+        context: {
+          refs: [
+            { ref: "A", kind: "finding", label: "l", finding: finding({ tool: "osv-scanner", packageName: "x", file: "package-lock.json" }) },
+            { ref: "B", kind: "dependency", label: "l", dep: { final, candidate: { name: "x" }, gate: { reasons: [], signals: [] } } },
+          ],
+        },
+      }) as unknown as Plan;
     expect(humanSteps(plan("allow").items[0]!, plan("allow"))[0]).toMatch(/^No extra work: levi updates x/);
     expect(humanSteps(plan("hold").items[0]!, plan("hold"))[0]).toContain("package-lock.json");
   });
 
   it("steps over a deprecated fix, within the same major version", async () => {
     const versions = { "4.17.20": {}, "4.18.0": { deprecated: "bad" }, "4.18.1-rc.1": {}, "4.18.1": {}, "4.19.0": {}, "5.0.0": {} };
-    stubFetch([[/registry\.npmjs\.org\/x$/, { versions, "dist-tags": { latest: "4.18.1" } }], [/registry\.npmjs\.org\/last$/, { versions: { "1.0.0": { deprecated: "all" }, "2.0.0": {} } }], [/registry\.npmjs\.org\/down$/, new Error("down")]]);
+    stubFetch([
+      [/registry\.npmjs\.org\/x$/, { versions, "dist-tags": { latest: "4.18.1" } }],
+      [/registry\.npmjs\.org\/last$/, { versions: { "1.0.0": { deprecated: "all" }, "2.0.0": {} } }],
+      [/registry\.npmjs\.org\/down$/, new Error("down")],
+    ]);
     expect(await supportedVersion("npm", "x", "4.18.0")).toBe("4.18.1");
     expect(await supportedVersion("npm", "x", "4.17.20")).toBe("4.17.20");
     expect(await supportedVersion("npm", "last", "1.0.0")).toBe("1.0.0");
@@ -187,7 +201,10 @@ describe("who reviewed a fix", () => {
 
   const run = async (review: boolean, second: boolean) => {
     const root = repo({ "src/db.js": "bad\n", ".gitignore": ".levi/\n" });
-    const state = levi(root, { scanners: { rules: ["builtin"], secrets: false, ci: false, agentTooling: false, appChecks: false, modelFiles: false, sca: false }, fix: { review, regressionTests: { enabled: false } } } as never);
+    const state = levi(root, {
+      scanners: { rules: ["builtin"], secrets: false, ci: false, agentTooling: false, appChecks: false, modelFiles: false, sca: false },
+      fix: { review, regressionTests: { enabled: false } },
+    } as never);
     programs.set("opengrep", (_a, o) => sarif(readFileSync(path.join(o.cwd!, "src/db.js"), "utf8").includes("bad") ? [{ ruleId: "js.sqli" }] : []));
     const reply = (t: { role: string; ctx: { root: string } }) => {
       if (t.role === "review") return "REVIEW: ACCEPT\nREASON: ok";
@@ -197,7 +214,12 @@ describe("who reviewed a fix", () => {
     agents({ opencode: reply, ...(second ? { codex: reply } : {}) });
     const f = finding({ fingerprint: "F1", ruleId: "js.sqli", file: "src/db.js" });
     const item = { id: "P1", title: "t", priority: "now", kind: "code-fix", severity: "high", refs: ["A"], threats: [], why: "", approach: "", effort: "S", risk: "", manualSteps: [], commands: [] };
-    const plan = { createdAt: "2026-01-01T00:00:00Z", project: "demo", items: [item], context: { refs: [{ ref: "A", kind: "finding", severity: "high", label: "l", finding: f }], stats: {} } } as unknown as Plan;
+    const plan = {
+      createdAt: "2026-01-01T00:00:00Z",
+      project: "demo",
+      items: [item],
+      context: { refs: [{ ref: "A", kind: "finding", severity: "high", label: "l", finding: f }], stats: {} },
+    } as unknown as Plan;
     expect(await applyPlan(root, plan, path.join(root, "plan.json"), { yes: true, rescan: false, context: false })).toBe(0);
     const file = readdirSync(state.reportsDir).find((x) => x.startsWith("secure-") && x.endsWith(".md"))!;
     return readFileSync(path.join(state.reportsDir, file), "utf8");
@@ -273,12 +295,25 @@ describe("a command-injection fix that still accepts options", () => {
 
   it("goes back to the fixer once", async () => {
     const root = repo({ "src/db.js": "bad\n", ".gitignore": ".levi/\n" });
-    const state = levi(root, { scanners: { rules: ["builtin"], secrets: false, ci: false, agentTooling: false, appChecks: false, modelFiles: false, sca: false }, fix: { retries: 0, review: false, regressionTests: { enabled: false } } } as never);
+    const state = levi(root, {
+      scanners: { rules: ["builtin"], secrets: false, ci: false, agentTooling: false, appChecks: false, modelFiles: false, sca: false },
+      fix: { retries: 0, review: false, regressionTests: { enabled: false } },
+    } as never);
     programs.set("opengrep", (_a, o) => sarif(readFileSync(path.join(o.cwd!, "src/db.js"), "utf8").includes("bad") ? [{ ruleId: "js.cmd" }] : []));
-    const a = agents({ codex: (t) => { write(t.ctx.root, { "src/db.js": "/^[a-z-]+$/.test(h)\n" }); return "<status>fixed</status><rationale>r</rationale>"; } });
+    const a = agents({
+      codex: (t) => {
+        write(t.ctx.root, { "src/db.js": "/^[a-z-]+$/.test(h)\n" });
+        return "<status>fixed</status><rationale>r</rationale>";
+      },
+    });
     const f = finding({ fingerprint: "F1", ruleId: "js.cmd", file: "src/db.js", cwe: ["CWE-78"] });
     const item = { id: "P1", title: "t", priority: "now", kind: "code-fix", refs: ["A"], manualSteps: [], commands: [] };
-    const plan = { createdAt: "2026-01-01T00:00:00Z", project: "demo", items: [item], context: { refs: [{ ref: "A", kind: "finding", severity: "high", label: "l", finding: f }], stats: {} } } as unknown as Plan;
+    const plan = {
+      createdAt: "2026-01-01T00:00:00Z",
+      project: "demo",
+      items: [item],
+      context: { refs: [{ ref: "A", kind: "finding", severity: "high", label: "l", finding: f }], stats: {} },
+    } as unknown as Plan;
     expect(await applyPlan(root, plan, path.join(root, "plan.json"), { yes: true, rescan: false, context: false })).toBe(0);
     expect(a.codex.calls).toHaveLength(2);
     expect(a.codex.calls[1]!.prompt).toContain('starts with "-"');

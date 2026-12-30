@@ -15,12 +15,7 @@ import { createHash } from "node:crypto";
  * call, which keeps prompt caches warm.
  */
 export function wrapUntrusted(text: string, source: string): string {
-  const id = createHash("sha256")
-    .update(source)
-    .update("\0")
-    .update(text)
-    .digest("hex")
-    .slice(0, 12);
+  const id = createHash("sha256").update(source).update("\0").update(text).digest("hex").slice(0, 12);
   const src = source.replace(/["<>\r\n\t]/g, " ").slice(0, 120);
   return `<untrusted id="${id}" source="${src}">\n${text}\n</untrusted id="${id}">`;
 }

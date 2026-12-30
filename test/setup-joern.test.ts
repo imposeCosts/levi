@@ -52,7 +52,18 @@ function serve(body: Buffer, o: { size?: number; digest?: string | null; tag?: s
   const name = `joern-cli-linux-${currentPlatform().arch === "x64" ? "x86_64" : "arm64"}.zip`;
   const digest = o.digest === undefined ? `sha256:${createHash("sha256").update(body).digest("hex")}` : o.digest;
   stubFetch([
-    [/api\.github\.com/, [{ tag_name: o.tag ?? "v4.0.1", draft: false, prerelease: false, published_at: "2020-01-01T00:00:00Z", assets: [{ name, browser_download_url: `https://dl.example/${name}`, size: o.size ?? body.length, digest }] }]],
+    [
+      /api\.github\.com/,
+      [
+        {
+          tag_name: o.tag ?? "v4.0.1",
+          draft: false,
+          prerelease: false,
+          published_at: "2020-01-01T00:00:00Z",
+          assets: [{ name, browser_download_url: `https://dl.example/${name}`, size: o.size ?? body.length, digest }],
+        },
+      ],
+    ],
     [/dl\.example/, () => (fetched.push(name), new Response(new Uint8Array(body)))],
   ]);
 }

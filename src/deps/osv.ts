@@ -13,7 +13,11 @@ const Advisory = z.object({
   details: z.string().default(""),
   aliases: z.array(z.string()).default([]),
   published: z.string().optional(),
-  database_specific: z.object({ cwe_ids: z.array(z.string()).optional().catch(undefined) }).loose().optional().catch(undefined),
+  database_specific: z
+    .object({ cwe_ids: z.array(z.string()).optional().catch(undefined) })
+    .loose()
+    .optional()
+    .catch(undefined),
   affected: z
     .array(
       z.object({
@@ -88,7 +92,11 @@ function spans(events: Array<Record<string, string>>): Array<[string, string?, s
 }
 
 export const fixedVersions = (a: Advisory, p: Pick<Listed, "type" | "name">): string[] => [
-  ...new Set(a.affected.filter((x) => x.package && purlTypeOf(x.package.ecosystem) === p.type && sameName(p.type, x.package.name) === sameName(p.type, p.name)).flatMap((x) => x.ranges.filter((r) => r.type !== "GIT").flatMap((r) => r.events.flatMap((e) => (e.fixed ? [e.fixed] : []))))),
+  ...new Set(
+    a.affected
+      .filter((x) => x.package && purlTypeOf(x.package.ecosystem) === p.type && sameName(p.type, x.package.name) === sameName(p.type, p.name))
+      .flatMap((x) => x.ranges.filter((r) => r.type !== "GIT").flatMap((r) => r.events.flatMap((e) => (e.fixed ? [e.fixed] : [])))),
+  ),
 ];
 
 /** Advisory ids per package version, in the order given. Throws when any part could not be asked. */
@@ -103,7 +111,9 @@ export async function advisoriesFor(list: Listed[]): Promise<string[][]> {
     const r = await fetchJson<{ results?: Array<{ vulns?: Array<{ id?: unknown }>; next_page_token?: string } | null> }>("https://api.osv.dev/v1/querybatch", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ queries: now.map(({ i, token }) => ({ package: { name: list[i]!.name, ecosystem: eco(list[i]!.type) }, version: list[i]!.version, ...(token ? { page_token: token } : {}) })) }),
+      body: JSON.stringify({
+        queries: now.map(({ i, token }) => ({ package: { name: list[i]!.name, ecosystem: eco(list[i]!.type) }, version: list[i]!.version, ...(token ? { page_token: token } : {}) })),
+      }),
     });
     const results = r.data?.results;
     if (r.status !== 200 || !Array.isArray(results) || results.length !== now.length) throw new Error(`osv.dev did not answer for every package (HTTP ${r.status})`);

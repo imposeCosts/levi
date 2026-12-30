@@ -25,7 +25,11 @@ describe("Safe Chain", () => {
     try {
       expect((await apply(false)).applied).toBe(true);
       expect((await apply(true)).applied).toBe(true);
-      expect(readFileSync(log, "utf8").split("\n").map((l) => l.split(" ").slice(0, 3).join(" "))).toEqual(["npm install a@1.0.1", "safe-chain npm install", ""]);
+      expect(
+        readFileSync(log, "utf8")
+          .split("\n")
+          .map((l) => l.split(" ").slice(0, 3).join(" ")),
+      ).toEqual(["npm install a@1.0.1", "safe-chain npm install", ""]);
       rmSync(path.join(bin, "safe-chain"));
       expect(await apply(true)).toMatchObject({ applied: false, detail: expect.stringContaining("not on PATH") });
     } finally {

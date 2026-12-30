@@ -10,14 +10,36 @@ export interface Range {
 }
 type Version = { nums: number[]; tail: Array<number | string> };
 
-const PRE: Record<string, number> = { dev: -6, snapshot: -5, alpha: -4, a: -4, beta: -3, b: -3, milestone: -2, m: -2, c: -1, rc: -1, cr: -1, pre: -1, preview: -1, canary: -4, next: -2, nightly: -5, insiders: -5 };
+const PRE: Record<string, number> = {
+  dev: -6,
+  snapshot: -5,
+  alpha: -4,
+  a: -4,
+  beta: -3,
+  b: -3,
+  milestone: -2,
+  m: -2,
+  c: -1,
+  rc: -1,
+  cr: -1,
+  pre: -1,
+  preview: -1,
+  canary: -4,
+  next: -2,
+  nightly: -5,
+  insiders: -5,
+};
 /** Words that mean "the release itself" or something after it. */
 const POST: Record<string, number> = { final: 0, ga: 0, release: 0, post: 1, p: 1, sp: 1, r: 1, patch: 1 };
 
 /** Null when it is not a version that can be ordered: a commit, a branch, "unknown". */
 export function parseVersion(text: string): Version | null {
   // Build metadata ("+incompatible", "+local.1") says nothing about the order.
-  const t = text.trim().toLowerCase().replace(/^[v=]+/, "").replace(/\+.*$/, "");
+  const t = text
+    .trim()
+    .toLowerCase()
+    .replace(/^[v=]+/, "")
+    .replace(/\+.*$/, "");
   const epoch = /^(\d+)!(.+)$/.exec(t);
   const m = /^(\d+(?:\.\d+)*)(.*)$/.exec(epoch ? epoch[2]! : t);
   if (!m || /[^\w.\-~]/.test(m[2]!) || (/^[0-9a-f]{12,}$/.test(t) && !/\./.test(t))) return null;
@@ -71,21 +93,39 @@ function one(text: string): Range["any"][number] {
   if (wild) {
     const lo = v(wild[1]!);
     if (op && !/^(=|==|~|\^)$/.test(op)) throw new Error(`"${text}": a wildcard only goes with =`);
-    const at = op === "^" ? Math.max(1, lo.nums.findIndex((n, i) => i > 0 && n > 0)) : lo.nums.length - 1;
-    return [{ op: ">=", v: lo }, { op: "<", v: after(lo.nums, at) }];
+    const at =
+      op === "^"
+        ? Math.max(
+            1,
+            lo.nums.findIndex((n, i) => i > 0 && n > 0),
+          )
+        : lo.nums.length - 1;
+    return [
+      { op: ">=", v: lo },
+      { op: "<", v: after(lo.nums, at) },
+    ];
   }
   const ver = v(rest);
   const last = ver.nums.length - 1; // nums[0] is the epoch
   switch (op) {
     case "^": {
       const nz = ver.nums.findIndex((n, i) => i > 0 && n > 0);
-      return [{ op: ">=", v: ver }, { op: "<", v: after(ver.nums, nz < 0 ? last : nz) }];
+      return [
+        { op: ">=", v: ver },
+        { op: "<", v: after(ver.nums, nz < 0 ? last : nz) },
+      ];
     }
     case "~":
-      return [{ op: ">=", v: ver }, { op: "<", v: after(ver.nums, Math.min(2, last)) }];
+      return [
+        { op: ">=", v: ver },
+        { op: "<", v: after(ver.nums, Math.min(2, last)) },
+      ];
     case "~=":
     case "~>": // the last number given may grow
-      return [{ op: ">=", v: ver }, { op: "<", v: after(ver.nums, Math.max(1, last - 1)) }];
+      return [
+        { op: ">=", v: ver },
+        { op: "<", v: after(ver.nums, Math.max(1, last - 1)) },
+      ];
     case "":
     case "=":
     case "==":
@@ -105,7 +145,10 @@ export function parseRange(text: string): Range {
   const intervals = text.trim().match(/[[(][^\])]*[\])]/g);
   if (intervals && text.replace(/[[(][^\])]*[\])]/g, "").replace(/[\s,]/g, "") === "") {
     for (const i of intervals) {
-      const [lo, hi, ...more] = i.slice(1, -1).split(",").map((x) => x.trim());
+      const [lo, hi, ...more] = i
+        .slice(1, -1)
+        .split(",")
+        .map((x) => x.trim());
       if (more.length || (!lo && !hi)) throw new Error(`cannot read the range "${text}"`);
       if (hi === undefined) any.push([{ op: "=", v: v(lo!) }]);
       else any.push([...(lo ? [{ op: i.startsWith("[") ? (">=" as const) : (">" as const), v: v(lo) }] : []), ...(hi ? [{ op: i.endsWith("]") ? ("<=" as const) : ("<" as const), v: v(hi) }] : [])]);
@@ -115,10 +158,16 @@ export function parseRange(text: string): Range {
   for (const alt of text.split("||")) {
     const hyphen = /^\s*(\S+)\s+-\s+(\S+)\s*$/.exec(alt);
     if (hyphen) {
-      any.push([{ op: ">=", v: v(hyphen[1]!) }, { op: "<=", v: v(hyphen[2]!) }]);
+      any.push([
+        { op: ">=", v: v(hyphen[1]!) },
+        { op: "<=", v: v(hyphen[2]!) },
+      ]);
       continue;
     }
-    const parts = alt.replace(/([<>=!~^])\s+/g, "$1").split(/[\s,]+/).filter(Boolean);
+    const parts = alt
+      .replace(/([<>=!~^])\s+/g, "$1")
+      .split(/[\s,]+/)
+      .filter(Boolean);
     if (!parts.length) throw new Error(`cannot read the range "${text}"`);
     any.push(parts.flatMap(one));
   }

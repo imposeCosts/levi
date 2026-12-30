@@ -65,7 +65,14 @@ export function readLocation(answer: unknown, dir: string): Located | null {
   const abs = path.resolve(dir, file);
   if (!file || !abs.startsWith(path.resolve(dir) + path.sep) || !existsSync(abs) || !lstatSync(abs).isFile()) return null;
   const line = Number(a.line);
-  return { file: path.relative(dir, abs).split(path.sep).join("/"), line: Number.isInteger(line) && line > 0 ? line : 1, title: String(a.title ?? "").trim().slice(0, 150) || "Reported vulnerability" };
+  return {
+    file: path.relative(dir, abs).split(path.sep).join("/"),
+    line: Number.isInteger(line) && line > 0 ? line : 1,
+    title:
+      String(a.title ?? "")
+        .trim()
+        .slice(0, 150) || "Reported vulnerability",
+  };
 }
 
 const LOCATE = `You find the code that a vulnerability report is about. Read the repository with your tools and name the one place where the fix belongs: the function that lets the problem happen, not a test and not a caller that only passes the value on.
@@ -92,7 +99,11 @@ const { values: opt } = parseArgs({
 }) as { values: Record<string, string | undefined> };
 
 const git = (dir: string, ...args: string[]) =>
-  execFileSync("git", ["-c", "user.name=levi-eval", "-c", "user.email=eval@levi.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], { cwd: dir, encoding: "utf8", maxBuffer: 256 << 20 });
+  execFileSync("git", ["-c", "user.name=levi-eval", "-c", "user.email=eval@levi.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", ...args], {
+    cwd: dir,
+    encoding: "utf8",
+    maxBuffer: 256 << 20,
+  });
 
 async function solve(dir: string, mode: "report" | "audit", briefFile: string): Promise<Solved> {
   const t0 = Date.now();
@@ -122,10 +133,13 @@ async function solve(dir: string, mode: "report" | "audit", briefFile: string): 
           /* gone */
         }
       };
-      const timer = setTimeout(() => {
-        res.timedOut = true;
-        stop();
-      }, Math.max(1000, deadline - Date.now()));
+      const timer = setTimeout(
+        () => {
+          res.timedOut = true;
+          stop();
+        },
+        Math.max(1000, deadline - Date.now()),
+      );
       const onTerm = () => {
         stop();
         process.exit(143);
@@ -208,7 +222,10 @@ async function solve(dir: string, mode: "report" | "audit", briefFile: string): 
   if (branch) {
     const scope = [base, `refs/heads/${branch}`, "--", ".", ":(exclude).levi"];
     res.patch = git(dir, "diff", "--binary", "--full-index", "--no-renames", "--no-ext-diff", ...scope);
-    const names = (filter: string) => git(dir, "diff", "--name-only", "-z", "--no-renames", `--diff-filter=${filter}`, ...scope).split("\0").filter(Boolean);
+    const names = (filter: string) =>
+      git(dir, "diff", "--name-only", "-z", "--no-renames", `--diff-filter=${filter}`, ...scope)
+        .split("\0")
+        .filter(Boolean);
     res.changed = names("d");
     res.deleted = names("D");
     // The checkout ends up as levi left it, for callers that copy files instead of applying the patch.
@@ -216,8 +233,24 @@ async function solve(dir: string, mode: "report" | "audit", briefFile: string): 
   } else {
     const { readOutcomes } = await dist<typeof import("../../src/agents/outcomes.ts")>("agents/outcomes.js");
     const tries = readOutcomes(state);
-    if (tries.at(-1)?.result === "error" || /no agent backend available|pausing: /.test(last)) res.error = last.trim().split("\n").filter((l) => /✗|error|pausing|available/i.test(l)).join(" ").slice(0, 400) || "the agent failed";
-    else res.note ??= res.timedOut ? "out of time" : (found[0]?.note ?? last.trim().split("\n").filter((l) => /✗|·/.test(l)).join(" ").slice(0, 400));
+    if (tries.at(-1)?.result === "error" || /no agent backend available|pausing: /.test(last))
+      res.error =
+        last
+          .trim()
+          .split("\n")
+          .filter((l) => /✗|error|pausing|available/i.test(l))
+          .join(" ")
+          .slice(0, 400) || "the agent failed";
+    else
+      res.note ??= res.timedOut
+        ? "out of time"
+        : (found[0]?.note ??
+          last
+            .trim()
+            .split("\n")
+            .filter((l) => /✗|·/.test(l))
+            .join(" ")
+            .slice(0, 400));
   }
   for (const u of runTotals(dir)) add(u);
   res.seconds = Math.round((Date.now() - t0) / 1000);
@@ -274,13 +307,23 @@ function runTotals(dir: string): Array<Partial<Usage>> {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
   const { dir, mode, brief, out } = opt;
-  if (!dir || !brief || !out || (mode !== "report" && mode !== "audit")) throw new Error("usage: solve.ts --dir <checkout> --mode report|audit --brief <file> --out <file.json> [-b backend] [-m model]");
+  if (!dir || !brief || !out || (mode !== "report" && mode !== "audit"))
+    throw new Error("usage: solve.ts --dir <checkout> --mode report|audit --brief <file> --out <file.json> [-b backend] [-m model]");
   if (opt.model && !MODEL_KEY[opt.backend ?? ""]) throw new Error("--model needs --backend");
   let r: Solved;
   try {
     r = await solve(path.resolve(dir), mode, brief);
   } catch (e) {
-    r = { patch: "", changed: [], deleted: [], findings: [], error: (e as Error).message.slice(0, 1000), timedOut: false, usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0 }, seconds: 0 };
+    r = {
+      patch: "",
+      changed: [],
+      deleted: [],
+      findings: [],
+      error: (e as Error).message.slice(0, 1000),
+      timedOut: false,
+      usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0 },
+      seconds: 0,
+    };
   }
   writeFileSync(out, `${JSON.stringify(r, null, 2)}\n`);
   process.exit(0);

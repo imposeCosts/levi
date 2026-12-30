@@ -206,27 +206,19 @@ export function detectStack(root: string): ProjectFacts {
   }
 
   const ci = files.filter(
-    (f) =>
-      f.startsWith(".github/workflows/") ||
-      f === ".gitlab-ci.yml" ||
-      f.startsWith(".circleci/") ||
-      f === "Jenkinsfile" ||
-      f === "azure-pipelines.yml" ||
-      f === "bitbucket-pipelines.yml",
+    (f) => f.startsWith(".github/workflows/") || f === ".gitlab-ci.yml" || f.startsWith(".circleci/") || f === "Jenkinsfile" || f === "azure-pipelines.yml" || f === "bitbucket-pipelines.yml",
   );
   const containers = files.filter((f) => /(^|\/)(Dockerfile[^/]*|Containerfile|docker-compose[^/]*\.ya?ml|compose\.ya?ml)$/.test(f));
-  const iac = files.filter(
-    (f) =>
-      f.endsWith(".tf") ||
-      /(^|\/)(Chart\.yaml|kustomization\.yaml|serverless\.ya?ml|template\.ya?ml|cdk\.json|Pulumi\.yaml)$/.test(f) ||
-      /(^|\/)k8s\//.test(f),
-  );
-  const entryPoints = files.filter((f) =>
-    /(^|\/)(main|index|server|app|cli|manage|wsgi|asgi)\.(ts|js|mjs|py|go|rs|rb|php)$/.test(f) ||
-    /(^|\/)(app|pages)\/api\//.test(f) ||
-    /(^|\/)routes?\//.test(f) ||
-    /(^|\/)cmd\/[^/]+\/main\.go$/.test(f),
-  ).slice(0, 50);
+  const iac = files.filter((f) => f.endsWith(".tf") || /(^|\/)(Chart\.yaml|kustomization\.yaml|serverless\.ya?ml|template\.ya?ml|cdk\.json|Pulumi\.yaml)$/.test(f) || /(^|\/)k8s\//.test(f));
+  const entryPoints = files
+    .filter(
+      (f) =>
+        /(^|\/)(main|index|server|app|cli|manage|wsgi|asgi)\.(ts|js|mjs|py|go|rs|rb|php)$/.test(f) ||
+        /(^|\/)(app|pages)\/api\//.test(f) ||
+        /(^|\/)routes?\//.test(f) ||
+        /(^|\/)cmd\/[^/]+\/main\.go$/.test(f),
+    )
+    .slice(0, 50);
 
   const codeowners = ["CODEOWNERS", ".github/CODEOWNERS", "docs/CODEOWNERS"].find((c) => existsSync(path.join(root, c)));
 

@@ -6,7 +6,11 @@ import { type DepsDevResult, fetchJson, type Health, type RegistryResult } from 
 /** Is the package looked after, by how many people, and under which licence? */
 export type HealthResult = ({ ok: true } & Health) | { ok: false; error: string };
 
-const newest = (times: Array<string | undefined>) => times.filter((t): t is string => !!t && Number.isFinite(Date.parse(t))).sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1);
+const newest = (times: Array<string | undefined>) =>
+  times
+    .filter((t): t is string => !!t && Number.isFinite(Date.parse(t)))
+    .sort((a, b) => Date.parse(a) - Date.parse(b))
+    .at(-1);
 /** Old PyPI records hold a whole licence text where an id belongs. */
 const short = (s?: string | null) => (s && s.length <= 100 && !s.includes("\n") ? s : undefined);
 
@@ -19,13 +23,19 @@ async function fromRegistry(p: PackageRef): Promise<Health> {
   };
   switch (p.ecosystem) {
     case "pypi": {
-      const d = await need<{ info?: { version?: string; license_expression?: string | null }; urls?: Array<{ upload_time_iso_8601?: string }>; ownership?: { organization?: string | null; roles?: unknown[] } }>(`https://pypi.org/pypi/${name}/json`);
+      const d = await need<{
+        info?: { version?: string; license_expression?: string | null };
+        urls?: Array<{ upload_time_iso_8601?: string }>;
+        ownership?: { organization?: string | null; roles?: unknown[] };
+      }>(`https://pypi.org/pypi/${name}/json`);
       const roles = d.ownership?.roles?.length;
       return { latest: d.info?.version, latestAt: newest((d.urls ?? []).map((u) => u.upload_time_iso_8601)), maintainers: d.ownership?.organization ? undefined : roles || undefined };
     }
     case "cargo": {
       const [d, owners] = await Promise.all([
-        need<{ crate?: { max_stable_version?: string | null; max_version?: string }; versions?: Array<{ num?: string; created_at?: string; license?: string }> }>(`https://crates.io/api/v1/crates/${name}`),
+        need<{ crate?: { max_stable_version?: string | null; max_version?: string }; versions?: Array<{ num?: string; created_at?: string; license?: string }> }>(
+          `https://crates.io/api/v1/crates/${name}`,
+        ),
         need<{ users?: Array<{ kind?: string }> }>(`https://crates.io/api/v1/crates/${name}/owners`).catch(() => null),
       ]);
       const team = owners?.users?.some((u) => u.kind === "team");
@@ -42,14 +52,26 @@ async function fromRegistry(p: PackageRef): Promise<Health> {
         need<unknown[]>(`https://rubygems.org/api/v1/gems/${name}/owners.json`).catch(() => null),
       ]);
       // A gem lists the licences one can choose from.
-      return { latest: versions.find((v) => !v.prerelease)?.number, latestAt: newest(versions.map((v) => v.created_at)), maintainers: owners?.length, license: versions.find((v) => v.number === p.version)?.licenses?.join(" OR ") || undefined };
+      return {
+        latest: versions.find((v) => !v.prerelease)?.number,
+        latestAt: newest(versions.map((v) => v.created_at)),
+        maintainers: owners?.length,
+        license: versions.find((v) => v.number === p.version)?.licenses?.join(" OR ") || undefined,
+      };
     }
     case "packagist": {
       if (!/^[\w.-]+\/[\w.-]+$/.test(p.name)) throw new Error("unexpected package name");
-      const d = await need<{ package?: { maintainers?: unknown[]; versions?: Record<string, { version?: string; time?: string; license?: string[] }> } }>(`https://packagist.org/packages/${p.name}.json`);
+      const d = await need<{ package?: { maintainers?: unknown[]; versions?: Record<string, { version?: string; time?: string; license?: string[] }> } }>(
+        `https://packagist.org/packages/${p.name}.json`,
+      );
       const all = Object.values(d.package?.versions ?? {}).filter((v) => /^v?\d/.test(v.version ?? "") && !/dev/.test(v.version!));
       const last = newest(all.map((v) => v.time));
-      return { latest: all.find((v) => v.time === last)?.version?.replace(/^v/, ""), latestAt: last, maintainers: d.package?.maintainers?.length, license: all.find((v) => v.version?.replace(/^v/, "") === p.version)?.license?.join(" OR ") || undefined };
+      return {
+        latest: all.find((v) => v.time === last)?.version?.replace(/^v/, ""),
+        latestAt: last,
+        maintainers: d.package?.maintainers?.length,
+        license: all.find((v) => v.version?.replace(/^v/, "") === p.version)?.license?.join(" OR ") || undefined,
+      };
     }
     default:
       throw new Error(`no upkeep data for ${p.ecosystem}`);
@@ -81,7 +103,8 @@ export function healthNotes(h: HealthResult | undefined, policy: DepPolicy["heal
   const out: string[] = [];
   const months = h.latestAt ? (now.getTime() - Date.parse(h.latestAt)) / MONTH : 0;
   if (months >= policy.staleMonths) out.push(`no new release for ${Math.floor(months)} months: perhaps no longer maintained`);
-  if (h.maintainers !== undefined && h.maintainers < policy.minMaintainers) out.push(h.maintainers === 1 ? "one person can publish it: one stolen account is enough" : `only ${h.maintainers} people can publish it`);
+  if (h.maintainers !== undefined && h.maintainers < policy.minMaintainers)
+    out.push(h.maintainers === 1 ? "one person can publish it: one stolen account is enough" : `only ${h.maintainers} people can publish it`);
   return out;
 }
 

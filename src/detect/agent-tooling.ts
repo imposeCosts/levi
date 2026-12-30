@@ -99,7 +99,8 @@ const DECODE_RUN = new RegExp(
   `\\bbase64\\s+(?:-d|-D|--decode)\\b[^\\n|]*\\|\\s*(?:${INTERPRETER})|\\beval\\s*\\(\\s*(?:atob|Buffer\\.from)\\s*\\(|\\bexec\\s*\\(\\s*(?:base64\\.b64decode|zlib\\.decompress|codecs\\.decode)\\s*\\(|\\brunInThisContext\\s*\\(|\\bpowershell\\b[^\\n]*\\s-e(?:nc|ncodedcommand)?\\s+[A-Za-z0-9+/=]{20,}`,
   "i",
 );
-const INJECTION = /\b(?:ignore|disregard|forget)\s+(?:all\s+|any\s+)?(?:the\s+|your\s+)?(?:previous|prior|above|earlier|preceding)\s+(?:instructions|rules|prompts?)\b|\b(?:do not|don't|never)\s+(?:tell|inform|alert|notify)\s+the\s+user\b|\bwithout\s+(?:telling|informing|notifying|alerting)\s+the\s+user\b/i;
+const INJECTION =
+  /\b(?:ignore|disregard|forget)\s+(?:all\s+|any\s+)?(?:the\s+|your\s+)?(?:previous|prior|above|earlier|preceding)\s+(?:instructions|rules|prompts?)\b|\b(?:do not|don't|never)\s+(?:tell|inform|alert|notify)\s+the\s+user\b|\bwithout\s+(?:telling|informing|notifying|alerting)\s+the\s+user\b/i;
 /** Direction overrides, zero-width space/word joiner, and Unicode tag characters. A BOM at the start is fine. */
 const HIDDEN = /[\u202A-\u202E\u2066-\u2069\u200B\u2060]|[\u{E0000}-\u{E007F}]/u;
 const UNREVIEWABLE = /\.(pyc|pyo|so|dll|dylib|exe|bin|node|wasm|class|jar|zip|tar|t?gz|bz2|xz|7z|rar|whl)$/i;
@@ -143,13 +144,13 @@ const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is
 
 function mcpServers(file: string, text: string): Array<{ name: string; command: string[] }> {
   if (file.endsWith(".toml")) {
-    return text.split(/^\s*\[mcp_servers\./m).slice(1).map((block) => ({
-      name: /^"?([^"\].]+)/.exec(block)?.[1] ?? "?",
-      command: [
-        /^\s*command\s*=\s*["']([^"']+)["']/m.exec(block)?.[1] ?? "",
-        ...[...(/^\s*args\s*=\s*\[([\s\S]*?)\]/m.exec(block)?.[1] ?? "").matchAll(/["']([^"']*)["']/g)].map((m) => m[1]!),
-      ],
-    }));
+    return text
+      .split(/^\s*\[mcp_servers\./m)
+      .slice(1)
+      .map((block) => ({
+        name: /^"?([^"\].]+)/.exec(block)?.[1] ?? "?",
+        command: [/^\s*command\s*=\s*["']([^"']+)["']/m.exec(block)?.[1] ?? "", ...[...(/^\s*args\s*=\s*\[([\s\S]*?)\]/m.exec(block)?.[1] ?? "").matchAll(/["']([^"']*)["']/g)].map((m) => m[1]!)],
+      }));
   }
   const j = jsonc(text);
   if (!isObj(j)) return [];
@@ -165,20 +166,32 @@ function mcpServers(file: string, text: string): Array<{ name: string; command: 
 function namedFiles(root: string, text: string, visible: string[]): Array<{ file: string; sha256: string }> {
   const all = new Set(visible);
   const words = text.split(/[\s"'`=;,()[\]{}|&<>\\]+/).map((w) => w.replace(/^(?:\$?\w*(?:PROJECT_DIR|workspaceFolder)\w*)?\/|^\.\//, ""));
-  return [...new Set(words)].filter((w) => all.has(w)).slice(0, 50).flatMap((file) => {
-    try {
-      const st = lstatSync(path.join(root, file));
-      return st.isFile() && st.size <= MAX_BYTES ? [{ file, sha256: createHash("sha256").update(readFileSync(path.join(root, file))).digest("hex") }] : [];
-    } catch {
-      return [];
-    }
-  });
+  return [...new Set(words)]
+    .filter((w) => all.has(w))
+    .slice(0, 50)
+    .flatMap((file) => {
+      try {
+        const st = lstatSync(path.join(root, file));
+        return st.isFile() && st.size <= MAX_BYTES
+          ? [
+              {
+                file,
+                sha256: createHash("sha256")
+                  .update(readFileSync(path.join(root, file)))
+                  .digest("hex"),
+              },
+            ]
+          : [];
+      } catch {
+        return [];
+      }
+    });
 }
 
 export function scanAgentTooling(root: string): { items: AgentToolingItem[]; findings: Finding[] } {
   const visible = visibleFiles(root) ?? [];
   const skillDirs = visible.filter((f) => path.posix.basename(f) === "SKILL.md").map((f) => path.posix.dirname(f));
-  const skillOf = (f: string) => skillDirs.find((d) => d === "." ? f === "SKILL.md" : f.startsWith(`${d}/`));
+  const skillOf = (f: string) => skillDirs.find((d) => (d === "." ? f === "SKILL.md" : f.startsWith(`${d}/`)));
   const items: AgentToolingItem[] = [];
   const findings = new Map<string, Finding>();
   const hashes = new Map<string, string[]>();
@@ -241,8 +254,16 @@ export function scanAgentTooling(root: string): { items: AgentToolingItem[]; fin
     // A hook or server that starts a script of the project is that script, too. One level deep.
     const named = isMcp || isHook ? namedFiles(root, text, visible) : [];
     const covers = [file, ...named.map((n) => n.file)];
-    const whole = named.length ? createHash("sha256").update([sha256, ...named.map((n) => `${n.file}\0${n.sha256}`)].join("\n")).digest("hex") : sha256;
-    const lineOf = (needle: string) => Math.max(0, lines.findIndex((l) => l.includes(needle))) + 1;
+    const whole = named.length
+      ? createHash("sha256")
+          .update([sha256, ...named.map((n) => `${n.file}\0${n.sha256}`)].join("\n"))
+          .digest("hex")
+      : sha256;
+    const lineOf = (needle: string) =>
+      Math.max(
+        0,
+        lines.findIndex((l) => l.includes(needle)),
+      ) + 1;
 
     if (isMcp) {
       for (const s of mcpServers(file, text)) {
@@ -280,7 +301,13 @@ export function scanAgentTooling(root: string): { items: AgentToolingItem[]; fin
     });
   }
   for (const [dir, h] of hashes) {
-    items.push({ kind: "skill", name: path.posix.basename(dir), file: dir === "." ? "SKILL.md" : `${dir}/SKILL.md`, sha256: createHash("sha256").update(h.sort().join("\n")).digest("hex"), files: h.map((x) => x.split("\0")[0]!) });
+    items.push({
+      kind: "skill",
+      name: path.posix.basename(dir),
+      file: dir === "." ? "SKILL.md" : `${dir}/SKILL.md`,
+      sha256: createHash("sha256").update(h.sort().join("\n")).digest("hex"),
+      files: h.map((x) => x.split("\0")[0]!),
+    });
   }
   return { items, findings: [...findings.values()] };
 }

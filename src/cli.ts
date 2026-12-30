@@ -26,7 +26,10 @@ program
   .option("--debug", "show live what levi does and every exchange with the agent (also: LEVI_DEBUG=1)")
   .option("--debug-full", "like --debug, with prompts, replies and tool results in full (also: LEVI_DEBUG=full)")
   .option("--trust-repo-config", "accept commands, hosts and paths set in this repo's .levi/config.yaml without asking")
-  .option("--auto", "never ask: carry on with the default answers; `secure` also carries out its plan, on its own branch. Pushes levi's branch and opens a draft PR (not with --no-pr); never merges. Does not skip the supply-chain gate or the sandbox, or approve this repo's commands")
+  .option(
+    "--auto",
+    "never ask: carry on with the default answers; `secure` also carries out its plan, on its own branch. Pushes levi's branch and opens a draft PR (not with --no-pr); never merges. Does not skip the supply-chain gate or the sandbox, or approve this repo's commands",
+  )
   .option("--no-event-log", "do not write the run's event log to .levi/.work/logs/")
   .hook("preAction", async (_cmd, action) => {
     const o = program.opts();
@@ -59,10 +62,14 @@ program
     // Tool calls made inside `levi mcp` (Claude Code / Codex backends) land in the
     // same file from another process: follow it to show them live.
     if (debug !== false && file) {
-      stopTail = tailEvents(file, (e) => {
-        const line = formatEvent(e, { full });
-        if (line) printLine(line);
-      }, { filter: (e) => e.src === "mcp" });
+      stopTail = tailEvents(
+        file,
+        (e) => {
+          const line = formatEvent(e, { full });
+          if (line) printLine(line);
+        },
+        { filter: (e) => e.src === "mcp" },
+      );
     }
     // Commands, hosts and paths that only the repo's committed config sets need your OK first.
     if (TRUST_CHECKED.has(name)) {
@@ -85,7 +92,27 @@ let endRun: ((exit: number) => void) | null = null;
 
 let finishTariffCheck: (() => Promise<void>) | null = null;
 
-const TRUST_CHECKED = new Set(["init", "context", "upgrade", "secure", "scan", "fix", "deps", "check", "install", "go", "report", "doctor", "chat", "dependabot", "approve", "review", "watch", "incident", "add"]);
+const TRUST_CHECKED = new Set([
+  "init",
+  "context",
+  "upgrade",
+  "secure",
+  "scan",
+  "fix",
+  "deps",
+  "check",
+  "install",
+  "go",
+  "report",
+  "doctor",
+  "chat",
+  "dependabot",
+  "approve",
+  "review",
+  "watch",
+  "incident",
+  "add",
+]);
 
 const WRITES_FINDINGS = new Set(["init", "scan", "secure", "go", "fix", "deps", "upgrade"]);
 
@@ -197,7 +224,11 @@ program
   .addOption(new Option("--fresh", "with --apply: run all checks again even if there is a recent plan").conflicts(["plan", "resume"]))
   .option("--repo <dir...>", "in a folder that holds several repositories: only these (default: ask)")
   .option("--resume", "continue the last --apply run that stopped early")
-  .action((o) => main(async () => (await import("./commands/secure.js")).secure(root(), { ...o, ...(program.opts().auto ? { apply: true, yes: true } : {}), ...autoPr(o), trustAll: !!program.opts().trustRepoConfig })));
+  .action((o) =>
+    main(async () =>
+      (await import("./commands/secure.js")).secure(root(), { ...o, ...(program.opts().auto ? { apply: true, yes: true } : {}), ...autoPr(o), trustAll: !!program.opts().trustRepoConfig }),
+    ),
+  );
 
 program
   .command("upgrade")
@@ -247,7 +278,10 @@ const contextCmd = program
 contextCmd
   .command("add")
   .description("read pentest and bug bounty reports, audits, design documents and other files into levi's picture of this project, and add what is new to the threat model")
-  .argument("<[kind:]path-or-link...>", "files, folders or links; kinds: pentest, bug-bounty, agentic, audit, doc (found out from the text when left out); PDF, Word (.docx), Markdown, text, HTML, SARIF or CSV")
+  .argument(
+    "<[kind:]path-or-link...>",
+    "files, folders or links; kinds: pentest, bug-bounty, agentic, audit, doc (found out from the text when left out); PDF, Word (.docx), Markdown, text, HTML, SARIF or CSV",
+  )
   .addOption(backendOpt())
   .option("--no-update", "do not add to the threat model")
   .action((files: string[], o) => main(async () => (await import("./commands/context-add.js")).contextAdd(root(), files, o)));
@@ -273,7 +307,14 @@ program
   .option("--history", "also look for secrets in every commit, including deleted files (slow on large repositories)")
   .option("--image <ref...>", "also scan built container images with trivy: a name, or a file made by docker save")
   .option("--json", "print open findings as JSON")
-  .addOption(new Option("--since <base>", "for pull requests: report and fail only on what was added since this branch or commit; reads settings from there, runs no agent, keeps no record").conflicts(["baseline", "includeBaseline", "history", "image"]))
+  .addOption(
+    new Option("--since <base>", "for pull requests: report and fail only on what was added since this branch or commit; reads settings from there, runs no agent, keeps no record").conflicts([
+      "baseline",
+      "includeBaseline",
+      "history",
+      "image",
+    ]),
+  )
   .option("--sarif <file>", "also write the findings that count to this file, e.g. for GitHub's Security tab")
   .option("--baseline", "record every open finding as known debt: later scans fail only on new findings (for legacy projects)")
   .option("--include-baseline", "count baseline findings in the exit code too")
@@ -323,7 +364,7 @@ hook
 
 program
   .command("editor")
-  .description("teach Claude Code, Codex, opencode and Cursor to run levi for you in this project: ask \"is this safe to ship?\" or \"check and fix this with levi\"")
+  .description('teach Claude Code, Codex, opencode and Cursor to run levi for you in this project: ask "is this safe to ship?" or "check and fix this with levi"')
   .addOption(new Option("--only <editor>", "only this one").choices(["claude", "codex", "cursor"]))
   .option("--force", "replace files that are different")
   .option("-y, --yes", "do not ask")
@@ -331,7 +372,7 @@ program
 
 program
   .command("incident")
-  .description("a package turned out to be bad: is or was it here, since when, which CI secrets could it read, and what to do; exits 2 when it is or was here, 1 when a \"no\" is not certain")
+  .description('a package turned out to be bad: is or was it here, since when, which CI secrets could it read, and what to do; exits 2 when it is or was here, 1 when a "no" is not certain')
   .argument("<advisory-or-package>", "MAL-…, GHSA-… or CVE-…, or a package as for `levi deps search`: name, name@version, 'name@>=1 <2'")
   .option("--repo <dir...>", "look in these directories as well")
   .option("--json", "machine-readable output")
@@ -358,21 +399,24 @@ tooling
   .action((o) => main(async () => (await import("./commands/tooling.js")).toolingApprove(root(), o)));
 
 const ci = program.command("ci").description("run levi in GitHub Actions, and have your pipelines reviewed");
-ci
-  .command("review")
-  .description("an agent follows secrets, tokens and outside input through your pipelines and the scripts they start; writes a report, changes nothing; exits 2 on findings, 1 when it did not cover everything")
+ci.command("review")
+  .description(
+    "an agent follows secrets, tokens and outside input through your pipelines and the scripts they start; writes a report, changes nothing; exits 2 on findings, 1 when it did not cover everything",
+  )
   .addOption(backendOpt())
   .addOption(new Option("--min-severity <level>", "exit non-zero only for findings at or above this").choices(Severity.options).default("medium"))
   .option("--json", "print findings as JSON")
   .action((o) => main(async () => (await import("./commands/ci-review.js")).ciReview(root(), o)));
-ci
-  .command("init")
+ci.command("init")
   .description("write .github/workflows/levi.yml: checks what a pull request adds, without an agent or secrets; shows the file and asks first")
   .option("--source <owner/name[@tag]>", "repository on github.com that the workflow installs levi from; pinned to its commit of today")
   .option("--code-scanning", "also scan the main branch on every push, for GitHub's Security tab")
   .option("--weekly", "also write levi-weekly.yml: an agent fixes what it can and opens a draft PR (costs money; needs the secret ANTHROPIC_API_KEY)")
   .option("--daily", "also write levi-daily.yml: every day, has a package you already use been reported as malware? (`levi watch`; no agent, no secrets)")
-  .option("--harden-runner", "start every job with StepSecurity's Harden-Runner in audit mode: it records which addresses a job contacts and sends that to StepSecurity (free for public repositories on GitHub's runners)")
+  .option(
+    "--harden-runner",
+    "start every job with StepSecurity's Harden-Runner in audit mode: it records which addresses a job contacts and sends that to StepSecurity (free for public repositories on GitHub's runners)",
+  )
   .option("--max-minutes <n>", "with --weekly: start no new fixes after this many minutes (default: 30)", (v) => Number(v))
   .option("--force", "replace workflows that are different")
   .option("-y, --yes", "do not ask")
@@ -419,9 +463,7 @@ const deps = program
   .option("--pr", "push the branch and open a draft PR (gh)")
   .option("--no-pr", "push nothing, also with --auto or output.draftPr")
   .option("--json", "print decisions as JSON")
-  .action((o) =>
-    main(async () => (await import("./commands/deps.js")).deps(root(), { ...o, ...autoPr(o), apply: !o.dryRun, outdated: !!o.outdated, latest: !!o.latest, test: !!o.test })),
-  );
+  .action((o) => main(async () => (await import("./commands/deps.js")).deps(root(), { ...o, ...autoPr(o), apply: !o.dryRun, outdated: !!o.outdated, latest: !!o.latest, test: !!o.test })));
 
 /** `deps` itself takes the options its subcommands share with it (`deps search x --json`): give them back. */
 const shared = <T extends object>(o: T): T => ({ ...o, ...deps.opts() });
@@ -485,7 +527,7 @@ deps
   .command("sbom-verify")
   .description("check who signed an SBOM and that it is unchanged; exits 3 when that does not hold")
   .argument("<file>", "the SBOM; its signature is <file>.sig")
-  .requiredOption("--signers <file>", "who you trust: lines of \"name key-type key\" (ssh-keygen's allowed signers)")
+  .requiredOption("--signers <file>", 'who you trust: lines of "name key-type key" (ssh-keygen\'s allowed signers)')
   .option("--signature <file>", "signature file")
   .action((f: string, o) => main(async () => (await import("./deps/sbom-sign.js")).verifySbom(root(), f, o.signers, shared(o))));
 

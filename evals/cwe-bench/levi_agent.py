@@ -99,6 +99,8 @@ class LeviAgent(BaseAgent):
     @staticmethod
     async def _git(repo: Path, *args: str) -> None:
         conf = ["-c", "user.name=levi-eval", "-c", "user.email=eval@levi.invalid", "-c", "commit.gpgsign=false", "-c", "core.autocrlf=false"]
+        # An argument list, without a shell.
+        # nosemgrep: dangerous-asyncio-create-exec-audit
         p = await asyncio.create_subprocess_exec("git", *conf, *args, cwd=repo, stderr=asyncio.subprocess.PIPE)
         _, err = await p.communicate()
         if p.returncode:
@@ -113,6 +115,8 @@ class LeviAgent(BaseAgent):
         if self.model_name:
             cmd += ["-m", self.model_name]
         with open(self.logs_dir / "levi.log", "wb") as log:
+            # An argument list, without a shell.
+            # nosemgrep: dangerous-asyncio-create-exec-audit
             p = await asyncio.create_subprocess_exec(*cmd, stdout=log, stderr=log)
             try:
                 await p.wait()

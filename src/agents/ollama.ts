@@ -54,9 +54,7 @@ export const ollamaBackend: Backend = {
       if (calls.length === 0) return { text: res.message.content, backend: "ollama" };
       for (const call of calls) {
         const def = defs.find((d) => d.name === call.function.name);
-        const out = def
-          ? await callTool(task.ctx, def, call.function.arguments)
-          : { text: `unknown tool ${call.function.name}`, isError: true };
+        const out = def ? await callTool(task.ctx, def, call.function.arguments) : { text: `unknown tool ${call.function.name}`, isError: true };
         messages.push({ role: "tool", content: out.isError ? `ERROR: ${out.text}` : out.text, tool_name: call.function.name });
       }
     }

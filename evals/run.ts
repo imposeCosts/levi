@@ -138,11 +138,11 @@ const tail = (s: string, n = 12) => s.trim().split("\n").slice(-n).join("\n");
 
 /** The most telling line of a failed test run (assertion or error message). */
 function failureLine(out: string): string {
-  const lines = out.split("\n").map((l) => l.trim()).filter((l) => l && !/^(\d+ *\||\||=|-->|warning|help:|at |node:internal)/.test(l));
-  const ranked = [
-    /AssertionError|panicked|overflowed its stack|stack overflow|spoofed|injected|took more than|unsafe link|passed the check|accepted \d+|was set/i,
-    /exception|error|fail/i,
-  ];
+  const lines = out
+    .split("\n")
+    .map((l) => l.trim())
+    .filter((l) => l && !/^(\d+ *\||\||=|-->|warning|help:|at |node:internal)/.test(l));
+  const ranked = [/AssertionError|panicked|overflowed its stack|stack overflow|spoofed|injected|took more than|unsafe link|passed the check|accepted \d+|was set/i, /exception|error|fail/i];
   for (const re of ranked) {
     const hit = lines.find((l) => re.test(l));
     if (hit) return hit.slice(0, 200);
@@ -223,8 +223,7 @@ interface Result {
 
 // The harness writes each case's .levi/config.yaml itself (test commands included), so those
 // settings are trusted: without this, levi ignores repo-set commands when it has no terminal to ask.
-const levi = (dir: string, args: string[], timeoutSec = 3600) =>
-  runCmd(["node", CLI, "--trust-repo-config", ...args], dir, timeoutSec, { NO_COLOR: "1", FORCE_COLOR: "0" });
+const levi = (dir: string, args: string[], timeoutSec = 3600) => runCmd(["node", CLI, "--trust-repo-config", ...args], dir, timeoutSec, { NO_COLOR: "1", FORCE_COLOR: "0" });
 
 async function evaluate(c: Case, tc: Toolchain, backend: string | undefined): Promise<Result> {
   const t0 = Date.now();
@@ -272,9 +271,7 @@ async function evaluate(c: Case, tc: Toolchain, backend: string | undefined): Pr
     const state = new ProjectState(dir);
     const ledger = state.ledger();
     res.detected.totalFindings = ledger.findings.length;
-    const hit = ledger.findings
-      .filter((f) => findingMatches(upstream, f.file, f.line))
-      .sort((a, b) => sevRank(b.severity) - sevRank(a.severity))[0];
+    const hit = ledger.findings.filter((f) => findingMatches(upstream, f.file, f.line)).sort((a, b) => sevRank(b.severity) - sevRank(a.severity))[0];
     if (opt["detect-only"]) {
       if (hit) res.detected = { matched: true, finding: `${hit.tool} ${hit.ruleId} ${hit.file}:${hit.line}`, totalFindings: ledger.findings.length };
       say(`  ${hit ? green("detected") : yellow("not detected")} ${res.detected.finding ?? `(${ledger.findings.length} other findings)`}`);
@@ -371,7 +368,10 @@ const sevRank = (s: string) => SEV.indexOf(s);
 function lastRunUsage(dir: string): Result["usage"] {
   const logs = path.join(dir, ".levi", ".work", "logs");
   if (!existsSync(logs)) return undefined;
-  const newest = readdirSync(logs).filter((f) => f.endsWith(".jsonl") && f.includes("-fix-")).sort().at(-1);
+  const newest = readdirSync(logs)
+    .filter((f) => f.endsWith(".jsonl") && f.includes("-fix-"))
+    .sort()
+    .at(-1);
   if (!newest) return undefined;
   for (const line of readFileSync(path.join(logs, newest), "utf8").trim().split("\n").reverse()) {
     try {
@@ -558,7 +558,12 @@ async function main(): Promise<number> {
   }
   if (!results.length) return 1;
   const md = save(results);
-  console.log(`\n${md.split("\n").slice(4, 6 + results.length + 2).join("\n")}`);
+  console.log(
+    `\n${md
+      .split("\n")
+      .slice(4, 6 + results.length + 2)
+      .join("\n")}`,
+  );
   say(`\nreport: ${path.relative(process.cwd(), path.join(outDir, `${stamp}.md`))}`);
   return failed ? 1 : 0;
 }

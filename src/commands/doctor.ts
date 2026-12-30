@@ -59,7 +59,9 @@ function routingScores(state: ProjectState, json: boolean): number {
   else {
     console.log(bold("What each model did in this project\n"));
     for (const s of all) {
-      console.log(`${s.role.padEnd(5)} ${s.level.padEnd(7)} ${s.model.padEnd(40)} ${`${s.accepted} of ${s.tries} attempts accepted`.padEnd(32)} ${dim([s.cost !== undefined ? `$${s.cost.toFixed(2)} each` : "", s.stoppedBy ? `most often stopped by: ${s.stoppedBy}` : ""].filter(Boolean).join(", "))}`);
+      console.log(
+        `${s.role.padEnd(5)} ${s.level.padEnd(7)} ${s.model.padEnd(40)} ${`${s.accepted} of ${s.tries} attempts accepted`.padEnd(32)} ${dim([s.cost !== undefined ? `$${s.cost.toFixed(2)} each` : "", s.stoppedBy ? `most often stopped by: ${s.stoppedBy}` : ""].filter(Boolean).join(", "))}`,
+      );
     }
     console.log(all.length ? dim("\nFew attempts say little. Kept in .levi/private/routing.jsonl, on this machine only.") : "nothing recorded yet: it starts with the next `levi fix`");
   }
@@ -97,7 +99,12 @@ export async function doctor(root: string, opts: { json?: boolean; packageSettin
   {
     const { mode } = cfg.agents.sandbox;
     const why = mode === "off" ? 'off (agents.sandbox.mode: "off")' : await sandboxUnavailable();
-    checks.push({ name: "agent sandbox", role: "keeps agents out of your home directory", ok: !why ? true : mode === "require" ? false : "warn", detail: why ? `${why} — agents run without it` : "bubblewrap" });
+    checks.push({
+      name: "agent sandbox",
+      role: "keeps agents out of your home directory",
+      ok: !why ? true : mode === "require" ? false : "warn",
+      detail: why ? `${why} — agents run without it` : "bubblewrap",
+    });
   }
   checks.push({
     name: "SOCKET_API_KEY",
@@ -156,7 +163,9 @@ export async function doctor(root: string, opts: { json?: boolean; packageSettin
     name: ".levi/",
     role: "project state",
     ok: state.exists() ? true : "warn",
-    detail: state.exists() ? `initialised; findings and reports ${state.shared ? "can be committed (`levi findings private` keeps them out of git)" : "stay out of git"}` : "not initialised — run `levi init`",
+    detail: state.exists()
+      ? `initialised; findings and reports ${state.shared ? "can be committed (`levi findings private` keeps them out of git)" : "stay out of git"}`
+      : "not initialised — run `levi init`",
   });
 
   const routes = await routingTable(cfg);
@@ -179,9 +188,13 @@ export async function doctor(root: string, opts: { json?: boolean; packageSettin
       const fb = r.fallbacks.length ? dim(`  then ${r.fallbacks.join(", ")}`) : "";
       console.log(`${green("✓")} ${r.role.padEnd(13)} ${tier} ${agentBadge(r.backend)} ${dim(`(${dest}${r.model ? `, ${r.model}` : ""})`)}${fb}`);
     }
-    console.log(dim(cfg.agents.routing === "on"
-      ? "\nFixes (agents.routing: on): easy findings, such as cookie flags, start on the light model; login, access control,\ncryptography, race conditions, deserialization and critical ones are hard and also get the strong model for their test.\nAn attempt that a check rejects goes to the strong model. Results: levi doctor --routing"
-      : "\nThe role alone decides (agents.routing: off). With `on`, the default, easy fixes start on the light model."));
+    console.log(
+      dim(
+        cfg.agents.routing === "on"
+          ? "\nFixes (agents.routing: on): easy findings, such as cookie flags, start on the light model; login, access control,\ncryptography, race conditions, deserialization and critical ones are hard and also get the strong model for their test.\nAn attempt that a check rejects goes to the strong model. Results: levi doctor --routing"
+          : "\nThe role alone decides (agents.routing: off). With `on`, the default, easy fixes start on the light model.",
+      ),
+    );
   }
   return checks.some((c) => c.ok === false) ? 1 : 0;
 }

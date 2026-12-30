@@ -18,7 +18,12 @@ export function reviewedBy(cfg: Config, wrote: BackendName | undefined, by: Back
 /** "sonnet" and "claude-sonnet-5-6" are one model: a short name stands for the newest of its family. */
 function sameModel(a: string, b: string): boolean {
   if (a === b) return true;
-  const alias = (short: string, long: string) => /^[a-z]+$/i.test(short) && long.toLowerCase().split(/[^a-z]+/).includes(short.toLowerCase());
+  const alias = (short: string, long: string) =>
+    /^[a-z]+$/i.test(short) &&
+    long
+      .toLowerCase()
+      .split(/[^a-z]+/)
+      .includes(short.toLowerCase());
   return alias(a, b) || alias(b, a);
 }
 
@@ -35,7 +40,11 @@ const was = (n: number) => (n === 1 ? "was" : "were");
 export function reviewNote(n: ReviewCount): string {
   return [
     n.other ? `${changes(n.other)} ${was(n.other)} reviewed blind by a second model.` : "",
-    n.same ? `**${changes(n.same)} ${was(n.same)} reviewed by the same model that wrote ${n.same === 1 ? "it" : "them"}**: a separate run that did not see the finding, but not an independent second opinion. Read ${n.same === 1 ? "it" : "them"} yourself before you merge, or set up a second agent (\`levi doctor\`).` : "",
+    n.same
+      ? `**${changes(n.same)} ${was(n.same)} reviewed by the same model that wrote ${n.same === 1 ? "it" : "them"}**: a separate run that did not see the finding, but not an independent second opinion. Read ${n.same === 1 ? "it" : "them"} yourself before you merge, or set up a second agent (\`levi doctor\`).`
+      : "",
     n.none ? `**${changes(n.none)} ${was(n.none)} not reviewed by an agent.**` : "",
-  ].filter(Boolean).join(" ");
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
