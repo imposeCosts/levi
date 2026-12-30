@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentTask } from "../src/agents/backend.js";
@@ -66,16 +66,17 @@ describe("choosing a backend", () => {
       ["cursor", "cursor-agent"],
       ["opencode", "opencode"],
       ["grok", "grok"],
+      ["antigravity", "agy"],
     ] as const) {
       expect(await (await getBackend(name)).unavailable(cfg)).toBe(`\`${bin}\` not on PATH`);
-      programs.set(bin, () => `${bin} 1.0.118`);
+      programs.set(bin, () => (bin === "agy" ? "1.6.6" : `${bin} 1.0.118`));
       expect(await (await getBackend(name)).unavailable(cfg)).toBeNull();
     }
   });
 
-  it("does not use a Codex or Grok whose limits were not checked", async () => {
-    const why = async (name: "codex" | "grok", version: string) => {
-      programs.set(name, () => version);
+  it("does not use a Codex, Grok or Antigravity whose limits were not checked", async () => {
+    const why = async (name: "codex" | "grok" | "antigravity", version: string) => {
+      programs.set(name === "antigravity" ? "agy" : name, () => version);
       return (await getBackend(name)).unavailable(Config.parse({}));
     };
     expect(await why("codex", "codex-cli 0.177.9")).toContain("too old: levi needs 0.178.0");
@@ -85,6 +86,10 @@ describe("choosing a backend", () => {
     expect(await why("grok", "grok 1.4.0 (abc)")).toBeNull();
     expect(await why("grok", "grok 2.0.0")).toContain("not supported yet");
     expect(await why("grok", "?")).toContain("gave no version");
+    expect(await why("antigravity", "1.6.5")).toContain("too old: levi needs 1.6.6");
+    expect(await why("antigravity", "1.7.0")).toBeNull();
+    expect(await why("antigravity", "2.0.0")).toContain("not supported yet");
+    expect(await why("antigravity", "?")).toContain("gave no version");
   });
 
   it("takes the first available one, or the override", async () => {
@@ -143,7 +148,7 @@ describe("Claude Code", () => {
       ),
     );
     const session = {} as { id?: string; contextLeft?: number };
-    const r = await (await getBackend("claude-code")).run(task("verify", { session }, Config.parse({ backends: { claudeCode: { model: "opus" } } })));
+    const r = await (await getBackend("claude-code")).run(task("verify", { session }, Config.parse({ agents: { lockdown: true }, backends: { claudeCode: { model: "opus" } } })));
     delete process.env.ANTHROPIC_API_KEY;
     expect(r).toMatchObject({ text: "the answer", backend: "claude-code" });
     expect(session).toEqual({ id: "s1", contextLeft: 75 });
@@ -223,7 +228,7 @@ describe("Codex", () => {
         { type: "turn.completed", usage: { input_tokens: 100, cached_input_tokens: 40, output_tokens: 7 } },
       ),
     );
-    const r = await (await getBackend("codex")).run(task("fix", {}, Config.parse({ backends: { codex: { model: "gpt" } } })));
+    const r = await (await getBackend("codex")).run(task("fix", {}, Config.parse({ agents: { lockdown: true }, backends: { codex: { model: "gpt" } } })));
     expect(r).toMatchObject({ text: "done", backend: "codex" });
     const { args, set } = flags();
     // Read-only for the fixer too: it edits through levi's tools.
@@ -324,6 +329,65 @@ describe("Grok", () => {
   });
 });
 
+describe("Antigravity", () => {
+  const own = path.join(home, ".gemini", "antigravity-cli");
+  const result = (r: object) => jsonl({ event: "init", init: {} }, "noise", { event: "result", result: r });
+  const usage = { input_tokens: 60, output_tokens: 10, thinking_tokens: 3, cache_read_tokens: 40, total_tokens: 70 };
+
+  it("gets a home without the user's settings, none of its own tools, and only levi's server", async () => {
+    mkdirSync(own, { recursive: true });
+    writeFileSync(path.join(own, "antigravity-oauth-token"), "LOGIN");
+    writeFileSync(path.join(own, "settings.json"), JSON.stringify({ gcp: { project: "p" }, toolPermission: "always-proceed", permissions: { allow: ["command(*)"] } }));
+    const seen: Record<string, string> = {};
+    let dir = "";
+    programs.set("agy", (_, o) => {
+      dir = o.env!.HOME!;
+      const text = (...f: string[]) => readFileSync(path.join(dir, ".gemini", ...f), "utf8");
+      Object.assign(seen, {
+        settings: text("antigravity-cli", "settings.json"),
+        login: text("antigravity-cli", "antigravity-oauth-token"),
+        mcp: text("config", "mcp_config.json"),
+        profile: text("config", "agents", "levi.md"),
+      });
+      return result({ status: "SUCCESS", response: "the answer\n", num_turns: 1, usage });
+    });
+    const r = await (await getBackend("antigravity")).run(task("fix", {}, Config.parse({ backends: { antigravity: { model: "m", passEnv: ["MY_TOKEN"] } } })));
+    expect(r).toMatchObject({ text: "the answer", backend: "antigravity" });
+    const { args, opts } = ran.findLast((x) => x.cmd === "agy")!;
+    expect(dir).not.toBe(home);
+    expect(existsSync(dir)).toBe(false); // gone again
+    expect(readFileSync(path.join(own, "antigravity-oauth-token"), "utf8")).toBe("LOGIN"); // but not the login it links to
+    expect(args.join(" ")).toBe("--no-server --agent levi --input-format stream-json --output-format stream-json --model m");
+    expect(opts.keepEnv).toEqual(["GEMINI_API_KEY", "MY_TOKEN"]);
+    expect(opts.cwd!.startsWith(root)).toBe(false);
+    expect(JSON.parse(opts.input!).message.content).toMatch(/^SYSTEM[\s\S]*---\n\nPROMPT$/);
+    expect(seen.login).toBe("LOGIN");
+    expect(seen.profile).toContain("\nexcludeDefaultComponents: true\nsubagent: false\ntools: []\n");
+    const settings = JSON.parse(seen.settings!);
+    expect(settings).toMatchObject({ gcp: { project: "p" }, agentMode: "", toolPermission: "request-review" });
+    expect(settings.permissions).toEqual({ allow: ["mcp(levi/*)"], deny: ["command(*)", "read_file(*)", "write_file(*)", "read_url(*)", "execute_url(*)"] });
+    const { mcpServers } = JSON.parse(seen.mcp!);
+    expect(Object.keys(mcpServers)).toEqual(["levi"]);
+    expect(mcpServers.levi).toMatchObject({ timeoutSeconds: -1, env: { HOME: home }, tools: { read_file: { eager: true, background: "off" }, edit_file: { eager: true } } });
+    expect(mcpServers.levi.args.join(" ")).toContain("--role fix");
+    expect(events("agent.usage")[0]).toMatchObject({ input_tokens: 60, cache_read_tokens: 40, output_tokens: 10 });
+  });
+
+  it("reports failures, cleans up after them, and says where a login may be", async () => {
+    rmSync(own, { recursive: true, force: true });
+    const b = await getBackend("antigravity");
+    const error = "authentication required";
+    programs.set("agy", () => ({ exitCode: 1, stdout: result({ status: "ERROR", error }) }));
+    await expect(b.run(task())).rejects.toThrow(/antigravity failed \(exit 1\): authentication required\n.*keyring/);
+    mkdirSync(own, { recursive: true });
+    writeFileSync(path.join(own, "settings.json"), '{"modelProvider":"gemini"}');
+    await expect(b.run(task())).rejects.toThrow(/authentication required$/);
+    programs.set("agy", () => ({ exitCode: 3, stderr: "boom" }));
+    await expect(b.run(task())).rejects.toThrow("antigravity failed (exit 3): boom");
+    expect(readdirSync(path.join(root, ".levi", ".work")).filter((f) => f.startsWith("antigravity-"))).toEqual([]);
+  });
+});
+
 describe("Cursor", () => {
   it("locks down its own tools and other MCP servers for the run", async () => {
     mkdirSync(path.join(home, ".cursor"), { recursive: true });
@@ -351,7 +415,7 @@ describe("Cursor", () => {
       );
     });
     // the reviewer has levi tools of its own only when a knowledge source is set; the deps role always has
-    const r = await (await getBackend("cursor")).run(task("deps", {}, Config.parse({ backends: { cursor: { model: "gpt" } } })));
+    const r = await (await getBackend("cursor")).run(task("deps", {}, Config.parse({ agents: { lockdown: true }, backends: { cursor: { model: "gpt" } } })));
     expect(r.text).toBe("final");
     expect(JSON.parse(cli).permissions.deny).toEqual(expect.arrayContaining(["Shell(*)", "Mcp(github:*)", "Write(**)"]));
     expect(ran.filter((x) => x.cmd === "cursor-agent")).toHaveLength(2);
@@ -407,7 +471,7 @@ describe("opencode", () => {
         { type: "step_finish" },
       ),
     );
-    const r = await (await getBackend("opencode")).run(task("verify", {}, Config.parse({ backends: { opencode: { model: "x/y", passEnv: ["MY_TOKEN"] } } })));
+    const r = await (await getBackend("opencode")).run(task("verify", {}, Config.parse({ agents: { lockdown: true }, backends: { opencode: { model: "x/y", passEnv: ["MY_TOKEN"] } } })));
     expect(r.text).toBe("answer");
     const { args, opts } = ran.find((x) => x.cmd === "opencode")!;
     expect(args).toContain("x/y");

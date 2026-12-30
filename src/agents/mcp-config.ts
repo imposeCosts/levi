@@ -7,7 +7,7 @@ import { mcpEventArgs } from "../util/events.js";
  * How to start this same levi binary as an MCP server for a role.
  * Works both for the built CLI and for `tsx src/cli.ts` (execArgv carries the loader).
  */
-export function mcpServerCommand(role: Role, workRoot: string, stateRoot: string, opts: { all?: boolean; maxTurns?: number } = {}): { command: string; args: string[] } {
+export function mcpServerCommand(role: Role, workRoot: string, stateRoot: string, opts: { all?: boolean; maxTurns?: number; ready?: string } = {}): { command: string; args: string[] } {
   const entry = process.argv[1];
   if (!entry) throw new Error("cannot locate the levi entry point");
   return {
@@ -25,6 +25,7 @@ export function mcpServerCommand(role: Role, workRoot: string, stateRoot: string
       stateRoot,
       ...(opts.all ? ["--all"] : []),
       ...(opts.maxTurns ? ["--max-turns", String(opts.maxTurns)] : []),
+      ...(opts.ready ? ["--ready", opts.ready] : []),
       ...mcpEventArgs(),
     ],
   };

@@ -560,12 +560,13 @@ program
 
 program
   .command("mcp")
-  .description("run the levi MCP server for one agent role (used by the claude-code, codex, opencode, cursor and grok backends)")
+  .description("run the levi MCP server for one agent role (used by the claude-code, codex, opencode, cursor, grok and antigravity backends)")
   .addOption(new Option("--role <role>").choices(Role.options).makeOptionMandatory())
   .option("--root <dir>", "directory the agent works in", process.cwd())
   .option("--state <dir>", "repo holding .levi/ (defaults to --root)")
   .option("--all", "also expose read/search/edit tools (for MCP clients without their own)")
   .option("--max-turns <n>", "the agent's turn limit: tool results say when it comes close (set by levi)", (v) => Number(v))
+  .option("--ready <file>", "create this file once the agent has the list of tools (set by levi)")
   .option("--events <file>", "append tool events to this run's event log (set by levi)")
   .option("--run <id>", "run id for --events")
   .option("--agent <n>", "agent id for --events", (v) => Number(v))
@@ -574,7 +575,7 @@ program
     main(async () => {
       if (o.events && o.run) joinEvents({ file: o.events, run: o.run, agent: o.agent, started: o.runStart });
       const { startMcpServer } = await import("./mcp/server.js");
-      await startMcpServer({ role: o.role, root: path.resolve(o.root), stateRoot: path.resolve(o.state ?? o.root), all: o.all, maxTurns: o.maxTurns });
+      await startMcpServer({ role: o.role, root: path.resolve(o.root), stateRoot: path.resolve(o.state ?? o.root), all: o.all, maxTurns: o.maxTurns, ready: o.ready });
       return new Promise<never>(() => {}); // serve until stdin closes
     }),
   );

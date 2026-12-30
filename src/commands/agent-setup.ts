@@ -11,6 +11,7 @@ const MODEL_KEY = {
   opencode: "opencode",
   cursor: "cursor",
   grok: "grok",
+  antigravity: "antigravity",
   ollama: "ollama",
 } as const;
 

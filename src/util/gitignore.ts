@@ -216,6 +216,14 @@ export function materializeVisible(root: string, dest: string, maxBytes = 5 * 10
   return { files: copied, skipped };
 }
 
+/** What git ignores under `root`, as absolute paths; a directory that is ignored as a whole is one entry. */
+export function ignoredEntries(root: string): string[] {
+  if (!isGitRepo(root)) return [];
+  const r = git(root, ["ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z"]);
+  if (r.status !== 0) throw new Error(`git ls-files failed; refusing to guess what is ignored: ${r.stderr.trim().slice(0, 300)}`);
+  return r.stdout.split("\0").flatMap((p) => (p ? [path.join(root, p)] : []));
+}
+
 const isNestedRepo = (root: string, rel: string) => existsSync(path.join(root, rel, ".git")) && isGitRepo(path.join(root, rel));
 
 /** Whether .gitignore rules apply anywhere here: a repository, or a folder that holds some. */

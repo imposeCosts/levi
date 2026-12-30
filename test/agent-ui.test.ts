@@ -11,6 +11,7 @@ describe("agent badges and destinations", () => {
     expect(agentBadge("codex")).toBe("◎ Codex");
     expect(agentBadge("opencode")).toBe("▣ opencode");
     expect(agentBadge("cursor")).toBe("⬢ Cursor");
+    expect(agentBadge("antigravity")).toBe("▲ Antigravity");
     expect(agentBadge("ollama")).toBe("◉ Ollama");
     expect(agentBadge("something-new")).toBe("◆ something-new");
   });
@@ -20,6 +21,7 @@ describe("agent badges and destinations", () => {
     expect(agentTarget("claude-code", cfg)).toMatchObject({ where: "Anthropic", local: false });
     expect(agentTarget("anthropic-api", cfg)).toMatchObject({ where: "Anthropic API", model: "claude-opus-5-5", local: false });
     expect(agentTarget("codex", cfg)).toMatchObject({ where: "OpenAI", local: false });
+    expect(agentTarget("antigravity", cfg)).toMatchObject({ where: "Google", local: false });
     expect(agentTarget("ollama", cfg)).toMatchObject({ where: "this machine", local: true, model: "qwen3-coder" });
   });
 
@@ -43,6 +45,7 @@ describe("live status helpers", () => {
 
   it("describes tool calls briefly", () => {
     expect(describeTool("mcp__levi__read_file", { path: "src/api/auth.py" })).toBe("read_file src/api/auth.py");
+    expect(describeTool("Run mcp_levi_read_file", { path: "a.py", toolSummary: "t" })).toBe("read_file a.py");
     expect(describeTool("Grep", { pattern: "eval\\(" })).toBe("Grep eval\\(");
     expect(describeTool("Bash", { command: "x".repeat(100) })).toHaveLength("Bash ".length + 60);
     expect(describeTool("detect_stack", {})).toBe("detect_stack");

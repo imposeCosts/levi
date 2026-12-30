@@ -8,18 +8,18 @@ Every command writes an **event log** of the run to `.levi/.work/logs/<run>.json
 |---|---|
 | `run.start` / `run.end` | command, arguments, exit code, duration |
 | `log` | every progress line the command printed |
-| `exec.start` / `exec.end` | each program levi ran (scanners, git, package managers, `claude`, `codex`, `opencode`, `cursor-agent`, `grok`): arguments, exit code, duration, stderr tail on failure |
+| `exec.start` / `exec.end` | each program levi ran (scanners, git, package managers, `claude`, `codex`, `opencode`, `cursor-agent`, `grok`, `agy`): arguments, exit code, duration, stderr tail on failure |
 | `agent.start` / `agent.end` / `agent.error` | one span per agent invocation: role, backend, label (e.g. the finding), full system prompt and task, final answer, duration |
 | `agent.init` | model, plus tool count and MCP server status (Claude Code; Cursor reports the model only). `mcp levi: failed` means the agent cannot reach levi's tools |
 | `agent.text` / `agent.thinking` | what the agent says between tool calls (thinking only where the backend returns it) |
-| `tool.call` / `tool.result` | every tool call with its input, result, size, duration and errors (refused paths, invalid input), including calls made through the MCP server that Claude Code, Codex, opencode, Cursor and Grok start |
+| `tool.call` / `tool.result` | every tool call with its input, result, size, duration and errors (refused paths, invalid input), including calls made through the MCP server that Claude Code, Codex, opencode, Cursor, Grok and Antigravity start |
 | `agent.usage` | turns, input / cached / output tokens, cost (Claude Code), stop reason; `agent.end` and `run.end` carry the totals |
 
 Each event carries the run id, a sequence number, `ms` since the run started, and the agent number (`a1`, `a2`, ...), so parallel agents (e.g. verifier votes) stay apart. Known secret formats (API keys, GitHub/GitLab/Slack/npm tokens, AWS keys, private keys, JWTs) are masked before anything is written or printed. Turn file logging off with `--no-event-log`.
 
-**Every agent call is announced**, with or without `--debug`. Each backend has its own icon: ✻ Claude Code, ✻ Claude API, ◎ Codex, ▣ opencode, ⬢ Cursor, ◇ Grok, ◉ Ollama. The "calling" line says where the code goes: the provider (Anthropic, OpenAI, Cursor, xAI, the opencode provider) or "on this machine" for a local model. While the agent works, a status line at the bottom shows the elapsed time, the number of tool calls and what the agent is doing now (with several agents in parallel, it counts them by backend). It is shown only in a terminal, not in CI or with `--debug`.
+**Every agent call is announced**, with or without `--debug`. Each backend has its own icon: ✻ Claude Code, ✻ Claude API, ◎ Codex, ▣ opencode, ⬢ Cursor, ◇ Grok, ▲ Antigravity, ◉ Ollama. The "calling" line says where the code goes: the provider (Anthropic, OpenAI, Cursor, xAI, Google, the opencode provider) or "on this machine" for a local model. While the agent works, a status line at the bottom shows the elapsed time, the number of tool calls and what the agent is doing now (with several agents in parallel, it counts them by backend). It is shown only in a terminal, not in CI or with `--debug`.
 
-When the agent finishes, a line gives its time and **token usage**, and the command ends with a total. Claude Code reports cost; opencode reports tokens, and cost when the provider gives one; the API and Ollama report tokens; Cursor reports whatever its CLI returns; Codex reports tokens; Grok reports tokens, and cost when it knows all of it:
+When the agent finishes, a line gives its time and **token usage**, and the command ends with a total. Claude Code reports cost; opencode reports tokens, and cost when the provider gives one; the API and Ollama report tokens; Cursor reports whatever its CLI returns; Codex and Antigravity report tokens; Grok reports tokens, and cost when it knows all of it:
 
 ```
 ↗ calling ✻ Claude Code · verify agent · vote opengrep:11626e9 levi.js.sql-string-building (→ Anthropic)

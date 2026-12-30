@@ -1,6 +1,6 @@
 // A scripted ACP agent, run as a real process. The scenario is the first argument; what it was
 // sent goes, one JSON message per line, to the file in the second.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 
 const [scenario, record] = process.argv.slice(2);
@@ -10,7 +10,7 @@ const update = (u, sessionId = "s1") => send({ method: "session/update", params:
 const say = (text, sessionId) => update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } }, sessionId);
 const fail = (id, code, message, data) => send({ id, error: { code, message, data } });
 const state = {
-  modes: { currentModeId: "agent", availableModes: [{ id: "agent", name: "Agent" }, { id: "ask", name: "Ask" }] },
+  modes: { currentModeId: "agent", availableModes: [{ id: "agent", name: "Agent" }, { id: "ask", name: "Ask" }, ...(has("default-mode") ? [{ id: "default", name: "Default" }] : [])] },
   // As opencode does it: modes only as a config option.
   configOptions: [...(has("levi") ? [{ id: "how", name: "Mode", category: "mode", type: "select", currentValue: "build", options: [{ value: "build", name: "Build" }, { value: "levi", name: "levi" }] }] : []), { id: "llm", name: "Model", category: "model", type: "select", currentValue: "a", options: [{ value: "a", name: "A" }, { value: "b", name: "B" }] }],
 };
@@ -25,6 +25,10 @@ const on = {
     const status = (name, s) => send({ method: "_x.ai/mcp/server_status", params: { name, status: s } });
     if (has("mcp-late") || has("mcp-never")) status("other", "ready");
     if (has("mcp-late")) setTimeout(() => ((ready = true), status("levi", "ready")), 150);
+    // As opencode does it: it starts the server from its config, and says nothing about it.
+    const command = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT ?? "{}").mcp?.servers?.levi?.command ?? [];
+    const file = command[command.indexOf("--ready") + 1];
+    if (command.includes("--ready")) setTimeout(() => ((ready = true), writeFileSync(file, "")), has("slow-tools") ? 150 : 0);
     on.new(id);
   },
   new: (id) => (has("auth") ? fail(id, -32000, "Authentication required") : has("hang-start") ? undefined : send({ id, result: { sessionId: "s1", ...(has("bare") ? {} : state) } })),
@@ -44,7 +48,7 @@ const on = {
   },
   "session/prompt": (id) => {
     prompting = id;
-    if (has("mcp-late") && !ready) return fail(id, -32603, "prompted before levi's tools were there");
+    if ((has("mcp-late") || has("slow-tools")) && !ready) return fail(id, -32603, "prompted before levi's tools were there");
     if (has("hang")) return;
     if (has("crash")) {
       process.stderr.write("boom: out of cheese\n");
@@ -74,7 +78,7 @@ const on = {
     say("answer");
     if (!has("silent")) update({ sessionUpdate: "usage_update", used: 250, size: 1000, cost: { amount: 0.5, currency: "USD" } });
     if (has("grok-usage")) return send({ id, result: { stopReason: "end_turn", _meta: { usage: { inputTokens: 100, cachedReadTokens: 40, outputTokens: 7, numTurns: 3, costUsdTicks: 25_000_000_000, ...(has("partial") ? { costIsPartial: true } : {}) } } } });
-    send({ id, result: { stopReason: "end_turn", ...(has("silent") ? {} : { usage: { totalTokens: 21, inputTokens: 10, outputTokens: 5, cachedReadTokens: 4, cachedWriteTokens: 2 } }) } });
+    send({ id, result: { stopReason: "end_turn", ...(has("silent") ? {} : { usage: { totalTokens: 21, inputTokens: 10, outputTokens: 5, cachedReadTokens: 4, cachedWriteTokens: 2, ...(has("thoughts") ? { thoughtTokens: 3 } : {}) } }) } });
   },
 };
 

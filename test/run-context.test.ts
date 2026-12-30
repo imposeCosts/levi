@@ -79,7 +79,7 @@ describe("runContext", () => {
 
   it("lists only the tools the backend gets from levi, and only budgets that exist", () => {
     expect(gatherRunInfo(task("verify", repo), "claude-code").tools).toContain("read_file");
-    for (const b of ["codex", "opencode", "grok"] as const) expect(gatherRunInfo(task("verify", repo), b).tools).toContain("read_file");
+    for (const b of ["codex", "opencode", "grok", "antigravity"] as const) expect(gatherRunInfo(task("verify", repo), b).tools).toContain("read_file");
     expect(gatherRunInfo(task("verify", repo), "cursor").tools).not.toContain("read_file"); // it has its own
     expect(turnBudget(cfg, "codex")).toBeUndefined();
     expect(turnBudget(cfg, "ollama")).toBe(cfg.backends.ollama.maxIterations);

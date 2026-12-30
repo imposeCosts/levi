@@ -4,6 +4,7 @@ import { emit } from "../util/events.js";
 import { which } from "../util/exec.js";
 import { log } from "../util/log.js";
 import type { AgentResult, AgentTask, Backend } from "./backend.js";
+import { lockedDown, mayEdit, mountsFor } from "./lockdown.js";
 import { mcpServerCommand } from "./mcp-config.js";
 import { classifyFailure } from "./router.js";
 import { acpFirst } from "./acp/first.js";
@@ -28,6 +29,9 @@ import { openAgentBox } from "./sandbox.js";
  *   opencode.json or .opencode/ plugins could otherwise loosen permissions or
  *   run code), and `--standalone` gives the run a private server instead of the
  *   user's background service.
+ *
+ * That is the lockdown (`agents.lockdown`). Without it opencode's own defaults and the user's
+ * settings decide about its own tools, and what it would ask is refused.
  */
 export const opencodeBackend: Backend = {
   name: "opencode",
@@ -51,8 +55,8 @@ export const opencodeBackend: Backend = {
 async function runCli(task: AgentTask): Promise<AgentResult> {
   const { cfg } = task.ctx;
   const oc = cfg.backends.opencode;
-  const box = await openAgentBox(cfg, "opencode", mcpServerCommand(task.role, task.ctx.root, task.stateRoot, { all: true, maxTurns: oc.maxSteps }));
-  const config = opencodeConfig(task.role, task.system, box.mcp, oc.maxSteps, cfg);
+  const box = await openAgentBox(cfg, "opencode", mcpServerCommand(task.role, task.ctx.root, task.stateRoot, { all: true, maxTurns: oc.maxSteps }), lockedDown(task));
+  const config = opencodeConfig(task.role, task.system, box.mcp, oc.maxSteps, cfg, lockedDown(task));
   const args = ["run", "--standalone", "--format", "json", "--agent", "levi", "--archived", "--title", `levi ${task.role}`];
   if (oc.model) args.push("--model", oc.model);
   args.push(task.prompt);
@@ -67,9 +71,8 @@ async function runCli(task: AgentTask): Promise<AgentResult> {
         keepEnv: [...Object.keys(process.env).filter((k) => k.startsWith("OPENCODE_")), ...oc.passEnv],
         env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(config), OPENCODE_DISABLE_PROJECT_CONFIG: "1" },
         onStdoutLine: (line) => handleOpencodeLine(line, st),
-        // Its own tools are off, so it needs no files: the project is reached through levi's tools.
       },
-      { cwd: task.ctx.root, access: "hidden" },
+      mountsFor(task, task.ctx.root),
     )
     .finally(() => box.close());
   if (!st.seen) for (const line of r.stdout.split("\n")) handleOpencodeLine(line, st);
@@ -86,8 +89,10 @@ async function runCli(task: AgentTask): Promise<AgentResult> {
   return { text, backend: "opencode" };
 }
 
-export function opencodeConfig(role: Parameters<typeof toolsFor>[0], system: string, mcp: { command: string; args: string[] }, maxSteps: number, cfg?: Config) {
+export function opencodeConfig(role: Parameters<typeof toolsFor>[0], system: string, mcp: { command: string; args: string[] }, maxSteps: number, cfg?: Config, locked = true) {
   const tools = toolsFor(role, { cfg }).map((t) => `levi_${t.name}`);
+  // Nobody is there to answer a question, and a role that only reads gets no tool to edit.
+  const denied = locked ? ["*"] : ["question", ...(mayEdit(role) ? [] : ["edit"])];
   return {
     $schema: "https://opencode.ai/config.json",
     mcp: { servers: { levi: { type: "local", command: [mcp.command, ...mcp.args], codemode: false } } },
@@ -95,7 +100,7 @@ export function opencodeConfig(role: Parameters<typeof toolsFor>[0], system: str
     policies: [
       { action: "mcp.use", resource: "*", effect: "deny" },
       { action: "mcp.use", resource: "levi", effect: "allow" },
-      { action: "websearch.use", resource: "*", effect: "deny" },
+      ...(locked ? [{ action: "websearch.use", resource: "*", effect: "deny" }] : []),
     ],
     agents: {
       levi: {
@@ -103,7 +108,7 @@ export function opencodeConfig(role: Parameters<typeof toolsFor>[0], system: str
         description: `levi ${role} agent`,
         system,
         steps: maxSteps,
-        permissions: [{ action: "*", resource: "*", effect: "deny" }, ...tools.map((t) => ({ action: t, resource: "*", effect: "allow" }))],
+        permissions: [...denied.map((action) => ({ action, resource: "*", effect: "deny" })), ...tools.map((t) => ({ action: t, resource: "*", effect: "allow" }))],
       },
     },
   };

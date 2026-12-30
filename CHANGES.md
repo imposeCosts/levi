@@ -2,15 +2,25 @@
 
 Newest first. Versions follow [semantic versioning](https://semver.org); before 1.0, a minor version may change behaviour, and such changes are listed under "Changed".
 
-## Unreleased
+## 0.4.0 (2026-12-30)
+
+### Added
+
+- **Google Antigravity as a backend** (`-b antigravity`, `backends.antigravity`), over the Agent Client Protocol (`agy acp`) with its print mode as the backup. It has none of its own tools for files, commands or the web, and gets a temporary home directory, because Antigravity otherwise starts the MCP servers and hooks from your own settings. It needs Antigravity CLI 1.6.6, and levi uses it only when you choose it.
+- `agents.lockdown`, and a line about it in `levi doctor`.
 
 ### Changed
 
+- **Agents keep their own tools by default.** Claude Code, Codex, opencode and Cursor now have their file, shell and web tools next to levi's, but only in the sandbox: ignored files such as `.env`, `.git`, `~/.ssh`, `~/.aws` and the keys of your MCP servers are not there. Without a sandbox they get only levi's tools, as before. `agents.lockdown: true` brings the old behaviour back; set it for code you do not trust. See [Agent lockdown](README.md#agent-lockdown).
 - The anonymous usage report to a configured Tariff now has a random hash, made new each time levi starts and never stored. It tells runs apart, but cannot link them to each other or to you.
 - When Tariff is over its rate limit or busy, levi waits as it asks and tries again, and no longer treats it as down.
 - `tariff_get` can read one section of a long document, such as an OWASP Cheat Sheet.
 - The fix and review agents look up the finding's OWASP Cheat Sheet when a Tariff is configured.
 - Agents look harder at filters that take out characters, and read files with one earlier.
+
+### Fixed
+
+- opencode sometimes got its task before levi's tools were there, and answered without having read anything. levi now waits for them.
 
 ## 0.3.0 (2026-12-28)
 

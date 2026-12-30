@@ -2,20 +2,27 @@ import { toolsFor } from "../tools/registry.js";
 import { emit } from "../util/events.js";
 import { which } from "../util/exec.js";
 import { acpFirst } from "./acp/first.js";
+import { claudeSessions } from "./acp/session-dir.js";
 import type { AgentResult, AgentTask, Backend } from "./backend.js";
+import { lockedDown, mayEdit, mountsFor } from "./lockdown.js";
 import { mcpServerCommand, writeMcpConfig } from "./mcp-config.js";
 import { openAgentBox } from "./sandbox.js";
 import { limitNotice } from "./usage-limit.js";
 
 // Belt and braces: `--tools ""` already removes every built-in tool.
 export const DENIED = ["Bash", "Read", "Grep", "Glob", "LS", "Edit", "Write", "MultiEdit", "NotebookEdit", "WebFetch", "WebSearch", "Task", "Agent"];
+/** Without the lockdown: what a role that only reads still does not get. */
+const EDIT_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit"];
+export const deniedTools = (locked: boolean, edits: boolean) => (locked ? DENIED : edits ? [] : EDIT_TOOLS);
 
 /**
  * Arguments for `claude -p`. `--setting-sources user` keeps the user's own
  * settings and login but ignores the repo's `.claude/settings*.json`: project
  * settings can define hooks, which run shell commands whatever tools are allowed.
+ * Without the lockdown it has its own tools, under the user's permission rules.
  */
-export function claudeCodeArgs(o: { prompt: string; system: string; mcpFile: string; tools: string[]; maxTurns: number; model?: string; resume?: string }): string[] {
+export function claudeCodeArgs(o: { prompt: string; system: string; mcpFile: string; tools: string[]; maxTurns: number; model?: string; resume?: string; locked: boolean; edits: boolean }): string[] {
+  const denied = deniedTools(o.locked, o.edits);
   const args = [
     "-p",
     o.prompt,
@@ -30,13 +37,12 @@ export function claudeCodeArgs(o: { prompt: string; system: string; mcpFile: str
     "user",
     "--mcp-config",
     o.mcpFile,
+    // Always: the user's own servers may reach their mail or bank, and the code being read is not trusted.
     "--strict-mcp-config",
-    "--tools",
-    "",
+    ...(o.locked ? ["--tools", ""] : o.edits ? ["--permission-mode", "acceptEdits"] : []),
     "--allowedTools",
     o.tools.join(","),
-    "--disallowedTools",
-    DENIED.join(","),
+    ...(denied.length ? ["--disallowedTools", denied.join(",")] : []),
     "--max-turns",
     String(o.maxTurns),
   ];
@@ -71,6 +77,7 @@ export function endSession(task: AgentTask, id: string | undefined, result: Stre
  * search and edit goes through the levi MCP server for the role, which
  * confines paths to the project and refuses anything inside .git or excluded
  * by .gitignore. Claude Code's own Read would otherwise open any file.
+ * That is the lockdown (`agents.lockdown`); without it, it also has its own tools.
  */
 export const claudeCodeBackend: Backend = {
   name: "claude-code",
@@ -94,7 +101,8 @@ async function runCli(task: AgentTask): Promise<AgentResult> {
   const resume = task.session?.id;
   let used = 0;
   let result: StreamEvent | null = null;
-  const box = await openAgentBox(cfg, "claude", mcpServerCommand(task.role, task.ctx.root, task.stateRoot, { all: true, maxTurns: cfg.backends.claudeCode.maxTurns }));
+  const locked = lockedDown(task);
+  const box = await openAgentBox(cfg, "claude", mcpServerCommand(task.role, task.ctx.root, task.stateRoot, { all: true, maxTurns: cfg.backends.claudeCode.maxTurns }), locked);
   const mcp = writeMcpConfig(task.ctx.workDir, box.mcp);
   try {
     const args = claudeCodeArgs({
@@ -105,6 +113,8 @@ async function runCli(task: AgentTask): Promise<AgentResult> {
       tools: claudeTools(task),
       maxTurns: cfg.backends.claudeCode.maxTurns,
       model: cfg.backends.claudeCode.model,
+      locked,
+      edits: mayEdit(task.role),
     });
     const r = await box.run(
       args,
@@ -120,9 +130,8 @@ async function runCli(task: AgentTask): Promise<AgentResult> {
             logStreamEvent(ev);
           }
         },
-        // Its own tools are off, so it needs no files: the project is reached through levi's tools.
       },
-      { cwd: task.ctx.root, access: "hidden", scratch: [mcp.dir] },
+      { ...mountsFor(task, task.ctx.root, [mcp.dir]), swap: locked ? [] : [claudeSessions()] },
     );
     if (!result) {
       // Older claude versions, or a crash before the result line: look for it in the buffered output.

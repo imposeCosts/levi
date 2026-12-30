@@ -4,7 +4,7 @@ import { ROLE_TIER, routingTable } from "../agents/router.js";
 import { agentBadge } from "../util/agent-ui.js";
 import { ProjectState } from "../config/state.js";
 import { getBackend } from "../agents/backend.js";
-import { sandboxUnavailable } from "../agents/sandbox.js";
+import { noSandbox, sandboxUnavailable } from "../agents/sandbox.js";
 import { GH_SECURE_REPO, ghSecureVersion } from "../scanners/gh-secure.js";
 import { run, versionOf, which } from "../util/exec.js";
 import { homePackageSettings } from "../detect/home-packages.js";
@@ -97,6 +97,17 @@ export async function doctor(root: string, opts: { json?: boolean; packageSettin
   }
 
   {
+    const { lockdown } = cfg.agents;
+    checks.push({
+      name: "agent lockdown",
+      role: "agents get levi's tools only",
+      ok: lockdown ? true : "warn",
+      detail: lockdown
+        ? "on"
+        : (await noSandbox(cfg))
+          ? "off, but in force: agents keep their own tools only in a sandbox"
+          : "off: agents keep their own tools, in the sandbox (agents.lockdown: true takes them away)",
+    });
     const { mode } = cfg.agents.sandbox;
     const why = mode === "off" ? 'off (agents.sandbox.mode: "off")' : await sandboxUnavailable();
     checks.push({

@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { ProjectState } from "../config/state.js";
@@ -13,7 +14,7 @@ import { VERSION } from "../util/version.js";
  * read/edit tools cover the rest, so those are not duplicated here unless
  * --all is passed (e.g. when you plug levi into another MCP client).
  */
-export async function startMcpServer(opts: { role: Role; root: string; stateRoot: string; all?: boolean; maxTurns?: number }): Promise<void> {
+export async function startMcpServer(opts: { role: Role; root: string; stateRoot: string; all?: boolean; maxTurns?: number; ready?: string }): Promise<void> {
   const state = new ProjectState(opts.stateRoot);
   state.ensure();
   const cfg = state.config();
@@ -36,5 +37,15 @@ export async function startMcpServer(opts: { role: Role; root: string; stateRoot
   }
   // A cve-mcp-server started for this client must not keep this process running after it.
   process.stdin.once("end", () => void closeCveMcp());
-  await server.connect(new StdioServerTransport());
+  const transport = new StdioServerTransport();
+  const { ready } = opts;
+  if (ready) {
+    // Tells levi that the agent has the list of tools.
+    const send = transport.send.bind(transport);
+    transport.send = async (m) => {
+      await send(m);
+      if ("result" in m && Array.isArray(m.result.tools)) writeFileSync(ready, "");
+    };
+  }
+  await server.connect(transport);
 }

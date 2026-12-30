@@ -20,6 +20,7 @@ const LOOKS: Record<string, Look> = {
   opencode: { icon: "▣", name: "opencode", paint: magenta },
   cursor: { icon: "⬢", name: "Cursor", paint: blue },
   grok: { icon: "◇", name: "Grok", paint: blue },
+  antigravity: { icon: "▲", name: "Antigravity", paint: blue },
   ollama: { icon: "◉", name: "Ollama", paint: green },
 };
 
@@ -48,6 +49,8 @@ export function agentTarget(backend: string, cfg?: Config): { model?: string; wh
       return { model: b?.cursor.model, where: "Cursor", local: false };
     case "grok":
       return { model: b?.grok.model, where: "xAI", local: false };
+    case "antigravity":
+      return { model: b?.antigravity.model, where: "Google", local: false };
     case "ollama": {
       const host = b?.ollama.host ?? "";
       const local = !host || LOCAL_HOST.test(host);
@@ -108,7 +111,7 @@ const short = (s: string, max: number) => {
 
 /** "read_file src/api/auth.py" from a tool call. MCP prefixes are dropped. */
 export function describeTool(tool: unknown, input: unknown): string {
-  const name = String(tool ?? "tool").replace(/^mcp__[^_]+(?:_[^_]+)*?__/, "");
+  const name = String(tool ?? "tool").replace(/^(?:mcp__[^_]+(?:_[^_]+)*?__|Run mcp_levi_)/, "");
   let arg = "";
   if (input && typeof input === "object") {
     const o = input as Record<string, unknown>;

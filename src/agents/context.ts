@@ -7,6 +7,7 @@ import { toolsFor } from "../tools/registry.js";
 import { strippedEnv } from "../util/exec.js";
 import { ignoredPaths, isGitRepo } from "../util/gitignore.js";
 import type { AgentTask } from "./backend.js";
+import { lockedDown } from "./lockdown.js";
 import { type RunInfo, runContext } from "./prompts.js";
 
 /**
@@ -22,6 +23,8 @@ import { type RunInfo, runContext } from "./prompts.js";
 
 /** Backends whose own read/search tools stay on: levi serves them only the tools they lack. */
 const OWN_TOOLS: BackendName[] = ["cursor"];
+/** Backends that keep their own tools without the lockdown. Grok and Antigravity are always locked down; the others have none. */
+export const UNLOCKS: BackendName[] = ["claude-code", "codex", "opencode", "cursor"];
 
 export function safe(s: string, max = 40): string {
   return s
@@ -135,6 +138,7 @@ export function gatherRunInfo(task: Pick<AgentTask, "role" | "ctx" | "stateRoot"
     git: gitPosition(ctx.root, task.stateRoot),
     maxTurns: turnBudget(ctx.cfg, backend),
     tools,
+    ownTools: UNLOCKS.includes(backend) && !lockedDown(task),
   };
 }
 

@@ -1,4 +1,4 @@
-import { chmodSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetAcp } from "../src/agents/acp/first.js";
@@ -40,7 +40,7 @@ const sent = () =>
     .filter((m) => m.method);
 const run = async (scenario: string, o: Partial<AgentTask> = {}) => {
   process.env.OPENCODE_SCENARIO = scenario;
-  const cfg = Config.parse({ backends: { opencode: { model: "b" } }, agents: { sandbox: { mode: "off" } } });
+  const cfg = Config.parse({ backends: { opencode: { model: "b" } }, agents: { lockdown: true, sandbox: { mode: "off" } } });
   return (await getBackend("opencode")).run({
     role: "verify",
     system: "SYSTEM",
@@ -79,6 +79,11 @@ describe("opencode over ACP", () => {
     expect((await run("levi,deaf")).text).toBe("from the command line");
     expect(sent().filter((m) => m.method === "initialize")).toHaveLength(2);
     expect(sent().map((m) => m.method)).not.toContain("session/prompt");
+  });
+
+  it("sends the prompt only when opencode has levi's tools", async () => {
+    expect((await run("levi,slow-tools")).text).toBe("the answer");
+    expect(readdirSync(path.join(root, ".levi", ".work")).filter((f) => f.startsWith("ready-"))).toEqual([]);
   });
 
   it("uses the command line when it cannot log in over ACP", async () => {

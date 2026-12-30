@@ -80,9 +80,9 @@ levi is a deterministic pipeline that calls an LLM only at specific steps. Scann
 | `src/index/` | the code index for agents: structure search with opengrep, CodeGraph, and optionally Joern, in a sandbox without network |
 | `src/decisions/` | optional estimates from a decision model on this machine: client, questions, use in a scan |
 | `src/triage/ledger.ts` | merges scans into the ledger: lifecycle, exposure-aware severity, SLA due dates, suppressions, owner hints |
-| `src/agents/` | the seven backends behind one `Backend` interface, the prompts per role, and output parsing (tags, fields, JSON) |
+| `src/agents/` | the eight backends behind one `Backend` interface, the prompts per role, and output parsing (tags, fields, JSON) |
 | `src/tools/registry.ts` | every tool an agent can call, with zod-validated input and the roles allowed to use it |
-| `src/mcp/server.ts` | serves one role's tools over stdio MCP, for the `claude -p`, `codex exec`, `opencode run`, `grok` and `cursor-agent` backends, over ACP or not |
+| `src/mcp/server.ts` | serves one role's tools over stdio MCP, for the `claude -p`, `codex exec`, `opencode run`, `grok`, `agy` and `cursor-agent` backends, over ACP or not |
 | `src/deps/` | `candidates` (what to update), `outdated` (registry lookups for PyPI, crates.io, RubyGems, Packagist), `sources` (OSV, GHSA, Socket, deps.dev, registries), `evidence` (parallel, cached collection), `gate` (rules), `apply` (per-package-manager updates, no scripts), `lockfile` (parsers and diff), `ecosystems` (purl and naming) |
 | `src/testgen/` | the regression-test sub-module: `paths` (what counts as a test file, per ecosystem; spotting load/compile failures), `run` (per-file or whole-suite test command), `writer` (runs the test agent, enforces test-only writes, proves fail-before / pass-after) |
 | `src/git/pr.ts` | the short pull request description |
@@ -117,7 +117,7 @@ Four roles guard the supply chain (the last column). None can write, run a comma
 | `reachability` | does your code reach this vulnerability? | `levi scan` |
 | `pipeline` | can an outsider get at secrets or a release through CI? | `levi ci review` |
 
-The `hunt` role reads your own code and looks for vulnerabilities during `levi scan`. It has the reading tools and the knowledge lookups of `verify`, and cannot write or run anything.
+The `hunt` role reads your own code and looks for vulnerabilities during `levi scan`. It has the reading tools and the knowledge lookups of `verify`, and levi's tools cannot write or run anything. Without `agents.lockdown` the agent program's own shell can.
 
 Every tool resolves paths inside the project (symlinks included) and **refuses anything inside `.git` or excluded by `.gitignore`**. Writes also refuse any symlink on the way to the file, since a committed link can point outside the project; see [.gitignore is a boundary](../README.md#gitignore-is-a-boundary). Claude Code runs with **no built-in tools** (`--tools ""`), so it reads, searches and edits only through these. It also runs with `--setting-sources user`, so a repo's own `.claude/settings.json` (whose hooks run shell commands) is never loaded. The repo's `CLAUDE.md` is still read as context, so treat it like any other repo text. Codex, opencode and Grok have their own tools switched off too, and work in an empty directory. Cursor keeps its own. The test role has no built-in write tool on any of these: it writes only through `write_test_file`, which refuses any path that isn't a test file. Afterwards levi still discards anything it finds outside test paths.
 
@@ -134,11 +134,14 @@ The blind reviewer gets no project facts. Values that come from the repository a
 
 ## Backends
 
+The table shows the limits with `agents.lockdown: true`. By default it is off (`src/agents/lockdown.ts`): `claude-code`, `codex`, `opencode` and `cursor` then keep their own tools, and the first three work in the project directory instead of an empty one.
+
 | backend | how it runs | how tools reach it |
 |---|---|---|
 | `claude-code` | `claude -p --output-format json --tools ""` (no built-in tools) with an appended system prompt, `--max-turns` and an allow-list of the role's MCP tools | `levi mcp --role <role> --all` via `--mcp-config --strict-mcp-config`: every read, search and edit |
 | `codex` | over ACP through `codex-acp`; backup `codex exec --json --ephemeral`. Both with its own tools (`features.*`), web search and your MCP servers switched off, `read-only`, in an empty directory | the same MCP server, passed as Codex configuration |
 | `grok` | over ACP (`grok agent stdio`); backup `grok -p`. Both with a temporary home, an agent profile without built-in tools, and deny rules | the same MCP server, in that home's `config.toml` |
+| `antigravity` | over ACP (`agy acp`); backup print mode (`agy --input-format stream-json`). Both with a temporary home, an agent profile without built-in tools, and deny rules | the same MCP server, in that home's `mcp_config.json` |
 | `opencode` | `opencode run --standalone --format json --agent levi`, with a config passed inline (`OPENCODE_CONFIG_CONTENT`) and project config disabled: one agent whose permission rules deny every tool except the role's `levi_*` tools | `levi mcp --role <role> --all` as the only MCP server (`mcp.use` policies switch off the servers in your own opencode config) |
 | `cursor` | `cursor-agent -p --output-format stream-json --trust`, `--mode ask` for read-only roles, never `--force` or `--approve-mcps`; runs in a copy with only non-ignored files (except `fix`, which runs in the worktree) | the same MCP server via a `.cursor/mcp.json` that levi puts in place for the run, approved for that workspace only (`cursor-agent mcp enable levi`) |
 | `anthropic-api` | `@anthropic-ai/sdk` tool runner: `claude-opus-5-5`, adaptive thinking, `effort`, cached system prompt, server-side refusal fallback | in-process tool calls |

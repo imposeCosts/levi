@@ -1,11 +1,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { existsSync, lstatSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import type { Config } from "../config/schema.js";
 import { open, type OpenProcess, run, type RunOptions, type RunResult, strippedEnv, which } from "../util/exec.js";
 import { log } from "../util/log.js";
+import { cleanSettings } from "./clean-settings.js";
 
 /**
  * Runs an agent's own CLI in a bubblewrap sandbox (Linux). The file system starts empty: the agent
@@ -27,6 +28,16 @@ const AGENT_HOME: Record<string, string[]> = {
   opencode: [".config/opencode", ".local/share/opencode", ".local/state/opencode", ".cache/opencode"],
   "cursor-agent": [".cursor", ".config/cursor"],
   grok: [".grok"],
+  // Only the login: the rest comes from a home directory that levi makes.
+  agy: [".gemini/antigravity-cli/antigravity-oauth-token", ".gemini/antigravity-cli/antigravity-oauth-token-unified-session"],
+};
+/** What in there is about other projects, such as earlier conversations. Hidden from an agent that has its own tools. */
+const AGENT_PAST: Record<string, string[]> = {
+  claude: ["backups", "daemon", "debug", "file-history", "history.jsonl", "jobs", "paste-cache", "plans", "projects", "session-env", "sessions", "shell-snapshots", "state", "tmp"].map(
+    (f) => `.claude/${f}`,
+  ),
+  codex: ["archived_sessions", "history.jsonl", "log", "memories", "sessions", "shell_snapshots"].map((f) => `.codex/${f}`),
+  "cursor-agent": ["ai-tracking", "browser-logs", "chats", "plans", "projects", "snapshots"].map((f) => `.cursor/${f}`),
 };
 /** Variables that move those directories. */
 const AGENT_HOME_ENV = ["CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME"];
@@ -56,6 +67,12 @@ export interface SandboxMounts {
   access: "write" | "read" | "hidden";
   /** Directories levi made for this run (configuration in, answer out). */
   scratch?: string[];
+  /** Shown in place of the working directory. */
+  from?: string;
+  /** Files and directories that are there but empty. */
+  hide?: string[];
+  /** Directories shown in place of others: [real, shown as]. */
+  swap?: Array<[string, string]>;
 }
 
 export interface McpCommand {
@@ -176,12 +193,35 @@ export function bwrapArgs(bin: string, program: string, m: SandboxMounts, o: { s
   }
   // These come last, so that nothing above covers them, and outer directories before inner ones:
   // a scratch directory that holds a read-only working directory must not make it writable.
-  const cwd = m.access === "hidden" ? ["--tmpfs", m.cwd] : [m.access === "write" ? "--bind" : "--ro-bind", m.cwd, m.cwd];
-  const last = [{ dir: m.cwd, args: cwd }, ...(m.scratch ?? []).map((d) => ({ dir: d, args: ["--bind", d, d] }))];
+  const cwd = m.access === "hidden" ? ["--tmpfs", m.cwd] : [m.access === "write" ? "--bind" : "--ro-bind", m.from ?? m.cwd, m.cwd];
+  const last = [
+    { dir: m.cwd, args: cwd },
+    ...(m.scratch ?? []).map((d) => ({ dir: d, args: ["--bind", d, d] })),
+    ...(m.hide ?? []).flatMap((p) => {
+      const st = lstatSync(p, { throwIfNoEntry: false });
+      return !st || st.isSymbolicLink() ? [] : [{ dir: p, args: st.isDirectory() ? ["--tmpfs", p] : ["--ro-bind", "/dev/null", p] }];
+    }),
+    ...(m.swap ?? []).map(([real, as]) => ({ dir: as, args: ["--bind", real, as] })),
+  ];
   for (const x of last.sort((p, q) => p.dir.length - q.dir.length)) a.push(...x.args);
   if (o.socketDir) a.push("--ro-bind", o.socketDir, o.socketDir);
   a.push("--chdir", m.cwd, "--", program);
   return a;
+}
+
+/** The directories and files of AGENT_PAST that exist, each with an empty one in `blank` that lasts as long as the box. */
+function blankPast(login: string, blank: string): Array<[string, string]> {
+  const home = os.homedir();
+  const moved = { claude: process.env.CLAUDE_CONFIG_DIR, codex: process.env.CODEX_HOME }[login];
+  return (AGENT_PAST[login] ?? []).flatMap((rel, i): Array<[string, string]> => {
+    const real = moved && path.isAbsolute(moved) ? path.join(moved, rel.split("/").slice(1).join("/")) : path.join(home, rel);
+    const st = lstatSync(real, { throwIfNoEntry: false });
+    if (!st || st.isSymbolicLink()) return [];
+    const empty = path.join(blank, String(i));
+    if (st.isDirectory()) mkdirSync(empty);
+    else writeFileSync(empty, "");
+    return [[empty, real]];
+  });
 }
 
 /** Runs in the sandbox instead of the MCP server: passes standard input and output on to the socket, and ends when the server does. */
@@ -232,8 +272,14 @@ async function serve(mcp: McpCommand): Promise<{ dir: string; socket: string; cl
   return { dir, socket, close };
 }
 
-/** Prepare to run `bin` for one agent task, sandboxed as the configuration asks. Always close() it. */
-export async function openAgentBox(cfg: Config, agent: string | AgentProgram, mcp: McpCommand): Promise<AgentBox> {
+/** Why agents run without a sandbox here, or null when they have one. */
+export const noSandbox = async (cfg: Config): Promise<string | null> => (cfg.agents.sandbox.mode === "off" ? 'agents.sandbox.mode is "off"' : sandboxUnavailable());
+
+/**
+ * Prepare to run `bin` for one agent task, sandboxed as the configuration asks. Always close() it.
+ * An agent with its own tools (`locked` false) never runs outside the sandbox.
+ */
+export async function openAgentBox(cfg: Config, agent: string | AgentProgram, mcp: McpCommand, locked = true): Promise<AgentBox> {
   const { mode, allowRead } = cfg.agents.sandbox;
   const { login, file: bin, args: first = [], needs }: AgentProgram = typeof agent === "string" ? { login: agent, file: agent } : agent;
   const plain: AgentBox = {
@@ -243,22 +289,35 @@ export async function openAgentBox(cfg: Config, agent: string | AgentProgram, mc
     open: (args, opts) => open(bin, [...first, ...args], opts),
     close: () => {},
   };
-  if (mode === "off") return plain;
-  const why = await sandboxUnavailable();
+  if (mode === "off" && locked) return plain;
+  const why = await noSandbox(cfg);
   const program = why ? null : path.isAbsolute(bin) ? bin : await which(bin);
   if (why || !program) {
+    if (!locked) throw new Error(`${login} is not available: with its own tools it only runs in a sandbox, but ${why ?? `${bin} was not found`}`);
     if (mode === "require") throw new Error(`agents.sandbox.mode is "require", but ${why ?? `${bin} was not found`}`);
     if (!warned) log.warn(`agents run without a sandbox: ${why ?? `${bin} was not found`}. They could read files outside the project (see "Agent sandbox" in the README)`);
     warned = true;
     return plain;
   }
   const server = await serve(mcp);
-  const boxed = (args: string[], mounts: SandboxMounts) => [...bwrapArgs(login, program, mounts, { socketDir: server.dir, allowRead, needs }), ...first, ...args];
+  const blank = locked ? undefined : mkdtempSync(path.join(os.tmpdir(), "levi-blank-"));
+  let past: Array<[string, string]> = [];
+  try {
+    if (blank) past = [...blankPast(login, blank), ...cleanSettings(login, path.join(blank, "settings"))];
+  } catch (e) {
+    server.close();
+    rmSync(blank!, { recursive: true, force: true });
+    throw e;
+  }
+  const boxed = (args: string[], m: SandboxMounts) => [...bwrapArgs(login, program, { ...m, swap: [...past, ...(m.swap ?? [])] }, { socketDir: server.dir, allowRead, needs }), ...first, ...args];
   return {
     mcp: { command: process.execPath, args: ["-e", BRIDGE, server.socket] },
     sandboxed: true,
     run: (args, opts, mounts) => run("bwrap", boxed(args, mounts), opts),
     open: (args, opts, mounts) => open("bwrap", boxed(args, mounts), opts),
-    close: server.close,
+    close: () => {
+      server.close();
+      if (blank) rmSync(blank, { recursive: true, force: true });
+    },
   };
 }

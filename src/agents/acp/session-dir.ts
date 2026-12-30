@@ -13,3 +13,12 @@ export function sessionDir(): string {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   return dir;
 }
+
+/** Where Claude Code finds its conversations, with one of levi's own shown there: yours, of every project, stay out of sight. */
+export function claudeSessions(): [string, string] {
+  const dir = path.join(path.dirname(sessionDir()), "claude-projects");
+  const own = process.env.CLAUDE_CONFIG_DIR;
+  const shown = path.join(own && path.isAbsolute(own) ? own : path.join(os.homedir(), ".claude"), "projects");
+  for (const d of [dir, shown]) mkdirSync(d, { recursive: true, mode: 0o700 });
+  return [dir, shown];
+}

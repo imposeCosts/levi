@@ -6,7 +6,7 @@ Part of the [levi README](../README.md).
 
 | tier | roles | picks |
 |---|---|---|
-| deep | fix, review, threat-model, plan, upgrade | the first available in `agents.deep` (default: claude-code, codex, anthropic-api, cursor, opencode, ollama; `grok` only when you add it) |
+| deep | fix, review, threat-model, plan, upgrade | the first available in `agents.deep` (default: claude-code, codex, anthropic-api, cursor, opencode, ollama; `grok` and `antigravity` only when you add them) |
 | light | verify, deps, test | a local model first when one is available (`agents.preferLocal`), then the deep backend's cheaper `lightModel` (Claude Code `sonnet`, API `claude-sonnet-5-6`) |
 
 On top of that:
@@ -63,11 +63,13 @@ These are few and small cases, a first indication and not a promise. `levi docto
 
 levi says why it chose a model, and keeps the result of every fix and test attempt, with routing on or off, in `.levi/private/routing.jsonl`: weakness type, language, model, which check rejected it, cost and time. No code, paths or finding text, and nothing is sent. `levi doctor --routing` sums it up.
 
-## The seven backends
+## The eight backends
 
-Every agent step can run on any of seven backends. They differ in who hosts the model, how you pay, and where your code goes.
+**This page describes the limits with `agents.lockdown: true`.** By default it is off, and Claude Code, Codex, opencode and Cursor keep their own tools: see [Agent lockdown](../README.md#agent-lockdown).
 
-| | **Existing agent CLI**: `claude-code`, `codex` (and `opencode`, `cursor`, `grok`: see [opencode and Cursor](#opencode-and-cursor) and [Grok](#grok)) | **API key / sign-in**: `anthropic-api` | **Local model**: `ollama` |
+Every agent step can run on any of eight backends. They differ in who hosts the model, how you pay, and where your code goes.
+
+| | **Existing agent CLI**: `claude-code`, `codex` (and `opencode`, `cursor`, `grok`, `antigravity`: see [opencode and Cursor](#opencode-and-cursor), [Grok](#grok) and [Antigravity](#antigravity)) | **API key / sign-in**: `anthropic-api` | **Local model**: `ollama` |
 |---|---|---|---|
 | Model | whatever your CLI uses (`backends.claudeCode.model` / `backends.codex.model` to override) | `claude-opus-5-5` by default (`backends.anthropic.model`, `.effort`) | any tool-calling model you pulled (`backends.ollama.model`, `.host`) |
 | Auth | your existing `claude` / `codex` login; levi never sees a key | `ant auth login` profile or `ANTHROPIC_API_KEY` | none |
@@ -110,11 +112,11 @@ claude                            # once: log in
 levi fix -b claude-code         # or leave -b out: claude-code is first in backends.order
 ```
 
-For each agent step, levi runs `claude -p` with a role-specific system prompt, `--tools ""` (no built-in Read, Grep, Edit or Bash), `--strict-mcp-config` pointing at `levi mcp --role <role> --all`, an allow-list of that role's tools, and `--max-turns`. Every file the agent touches goes through levi's tools, which honour `.gitignore`. Set `backends.claudeCode.model` to pin a model.
+For each agent step, levi runs `claude -p` with a role-specific system prompt, with the lockdown `--tools ""` (no built-in Read, Grep, Edit or Bash), `--strict-mcp-config` pointing at `levi mcp --role <role> --all`, an allow-list of that role's tools, and `--max-turns`. Every file the agent touches goes through levi's tools, which honour `.gitignore`. Set `backends.claudeCode.model` to pin a model.
 
-**ACP first, the command line as backup.** levi talks to Claude Code, Codex, opencode and Grok over the [Agent Client Protocol](https://agentclientprotocol.com): to opencode and Grok directly (`opencode acp`, `grok agent stdio`), to Claude Code and Codex through the pinned adapters `@agentclientprotocol/claude-agent-acp` and `@agentclientprotocol/codex-acp`, which start your own `claude` (2.1.327 or newer) and `codex` (0.178.0 or newer). When ACP cannot start, for example because the program is too old, levi says so and uses the command line (`claude -p`, `codex exec`, `opencode run`, `grok -p`) for the rest of the run. Once the agent has been given its task, a failure is not repeated that way: it may have changed files already, so it is treated like any other failure of an agent (see the top of this page).
+**ACP first, the command line as backup.** levi talks to Claude Code, Codex, opencode, Grok and Antigravity over the [Agent Client Protocol](https://agentclientprotocol.com): to opencode, Grok and Antigravity directly (`opencode acp`, `grok agent stdio`, `agy acp`), to Claude Code and Codex through the pinned adapters `@agentclientprotocol/claude-agent-acp` and `@agentclientprotocol/codex-acp`, which start your own `claude` (2.1.327 or newer) and `codex` (0.178.0 or newer). When ACP cannot start, for example because the program is too old, levi says so and uses the command line (`claude -p`, `codex exec`, `opencode run`, `grok -p`, `agy` in print mode) for the rest of the run. Once the agent has been given its task, a failure is not repeated that way: it may have changed files already, so it is treated like any other failure of an agent (see the top of this page).
 
-The limits are the same both ways: no built-in tools, only levi's MCP server, none of the project's settings, the same sandbox. Over ACP levi also refuses every permission request and offers the agent no file access or terminal. Cursor always uses its command line. levi deletes the sessions it made in opencode and Codex. Neither reports the number of turns. To use only the command line, in `~/.config/levi/config.yaml`:
+The limits are the same both ways. With the lockdown: no built-in tools, only levi's MCP server, none of the project's settings, the same sandbox. Over ACP levi also refuses every permission request and offers the agent no file access or terminal. Cursor always uses its command line. levi deletes the sessions it made in opencode and Codex. Neither reports the number of turns. To use only the command line, in `~/.config/levi/config.yaml`:
 
 ```yaml
 backends:
@@ -161,6 +163,26 @@ levi fix -b grok
 `grok` is the command-line tool of Grok Build, the new name of the Cursor desktop app. It is a separate backend: `cursor` still means `cursor-agent`, with your Cursor login. levi uses Grok only when you choose it with `-b grok` or add it to `agents.deep` or `backends.order`. Your code goes to xAI. It needs version 1.0.118 or a later 1.x.
 
 Grok normally reads your whole Claude Code and Cursor setup, starts the MCP servers in it and runs its hooks. So levi gives it a temporary home directory with levi's settings only, and of your own files just the login (`~/.grok/auth.json`). The consequence is that custom models and other settings in your `~/.grok/config.toml` are not used; set the model with `backends.grok.model`. If your login needs an environment variable other than `XAI_API_KEY`, list it in `backends.grok.passEnv`. Grok gets no tools of its own, only levi's. levi also switches off Grok's telemetry and the upload of session traces. Grok still makes one or two small calls to its own model to name the session.
+
+## Antigravity
+
+```bash
+curl -fsSL https://antigravity.google/cli/install.sh | bash
+agy login
+levi fix -b antigravity
+```
+
+`agy` is the command line of [Google Antigravity](https://antigravity.google/docs/ide/extensions/acp). levi uses it only when you choose it with `-b antigravity` or add it to `agents.deep` or `backends.order`. Your code goes to Google. It needs version 1.6.6 or a later 1.x: `agy acp` ignored permission rules before 1.5.30, and 1.6.6 is the version levi's limits were checked with.
+
+**Limits.** Antigravity gets no tools of its own for files, commands, the web or subagents, only levi's. It normally reads your MCP servers, plugins, hooks, rules and permissions from `~/.gemini`, so levi gives it a temporary home directory with levi's settings only. Of your own files it gets the login, and from your `settings.json` just `modelProvider` and `gcp`, which say what account you use. Custom models and other settings are not used; set the model with `backends.antigravity.model` (`agy models` lists them). Over ACP levi first asks `agy agents` whether it finds levi's limited agent, because `agy acp` silently uses its normal one, with a shell, when it does not. It also makes one small extra call to a Gemini Flash model, and levi switches telemetry off with `--disable-telemetry`; the command line has no such option, so there your account's own setting applies.
+
+**Login.** On a desktop `agy login` can put the login in the system's keyring, which levi's sandbox does not let agents reach. levi needs it in the file `~/.gemini/antigravity-cli/antigravity-oauth-token`. Antigravity uses that file when there is no keyring, for example over SSH. Its program also knows a variable `AGY_CLI_FORCE_FILE_TOKEN_STORAGE`, which Google does not document and which was not tried with a login:
+
+```bash
+AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1 agy login
+```
+
+**Gemini API key.** Set `"modelProvider": "gemini"` in `~/.gemini/antigravity-cli/settings.json` and export `GEMINI_API_KEY`. The key alone has no effect, as in Antigravity itself. Other variables go in `backends.antigravity.passEnv`. Google Cloud's application default credentials were not tried.
 
 ## Ollama
 

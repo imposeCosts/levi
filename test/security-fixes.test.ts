@@ -71,9 +71,11 @@ describe("H-1: agent writes never follow a symlink", () => {
 
 describe("H-4: Claude Code ignores the repository's own settings", () => {
   it("loads user settings only, so repo hooks never run", () => {
-    const args = claudeCodeArgs({ prompt: "p", system: "s", mcpFile: "/m.json", tools: ["mcp__levi__read_file"], maxTurns: 5 });
-    expect(args[args.indexOf("--setting-sources") + 1]).toBe("user");
-    expect(args).toContain("--strict-mcp-config");
+    for (const locked of [true, false]) {
+      const args = claudeCodeArgs({ prompt: "p", system: "s", mcpFile: "/m.json", tools: ["mcp__levi__read_file"], maxTurns: 5, locked, edits: false });
+      expect(args[args.indexOf("--setting-sources") + 1]).toBe("user");
+      expect(args).toContain("--strict-mcp-config");
+    }
   });
 });
 

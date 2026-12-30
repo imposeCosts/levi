@@ -544,6 +544,8 @@ export interface RunInfo {
   maxTurns?: number;
   /** Names of the tools this role has. */
   tools: string[];
+  /** The agent program's own tools are on too. */
+  ownTools?: boolean;
 }
 
 function locationLine(i: RunInfo): string {
@@ -575,6 +577,10 @@ export function runContext(i: RunInfo): string {
   if (i.maxTurns) lines.push(`You have at most ${i.maxTurns} turns. Leave room to finish: give your final answer in the required format before you run out.`);
   const tips: string[] = [];
   if (i.tools.length) tips.push(`Your tools: ${i.tools.join(", ")}.`);
+  if (i.ownTools)
+    tips.push(
+      "You also have your own tools, such as reading, searching and shell commands. Do not run the project's code or install anything, stay inside the project directory, and change files only when your task is to edit them.",
+    );
   tips.push("When calls do not depend on each other (e.g. reading several files), make them in the same turn.");
   if (i.tools.includes("read_file")) tips.push("read_file returns at most 400 lines per call: use start_line/end_line for long files.");
   if (i.tools.includes("search_code")) tips.push("search_code takes an extended regular expression and returns at most 200 matches: narrow it with path.");

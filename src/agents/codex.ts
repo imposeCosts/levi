@@ -5,6 +5,7 @@ import { log } from "../util/log.js";
 import { acpFirst } from "./acp/first.js";
 import { sessionDir } from "./acp/session-dir.js";
 import type { AgentResult, AgentTask, Backend } from "./backend.js";
+import { lockedDown, mayEdit, mountsFor } from "./lockdown.js";
 import { mcpServerCommand } from "./mcp-config.js";
 import { type McpCommand, openAgentBox } from "./sandbox.js";
 import { limitNotice } from "./usage-limit.js";
@@ -47,16 +48,29 @@ export async function deleteCodexSession(id: string, cwd: string): Promise<void>
 /**
  * Codex settings for one run, over the user's own: none of its tools, and only levi's MCP server.
  * That server decides per role what may be read or changed, so its tools need no approval.
+ * Without the lockdown it keeps its tools, in Codex's own sandbox; the
+ * hooks and instructions of the repository stay out.
  */
-export function codexConfig(mcp: McpCommand, others: string[]) {
+export function codexConfig(mcp: McpCommand, others: string[], locked = true) {
   return {
     approval_policy: "never",
-    web_search: "disabled",
-    features: Object.fromEntries(OFF.map((f) => [f, false])),
+    ...(locked ? { web_search: "disabled", features: Object.fromEntries(OFF.map((f) => [f, false])) } : { features: { hooks: false }, project_doc_max_bytes: 0 }),
     mcp_servers: {
       ...Object.fromEntries(others.map((n) => [n, { enabled: false }])),
       levi: { enabled: true, command: mcp.command, args: mcp.args, default_tools_approval_mode: "approve" },
     },
+  };
+}
+
+/** Where the run happens, what it may write there, and the settings for it. */
+export async function codexRun(task: AgentTask) {
+  const locked = lockedDown(task);
+  const cwd = locked ? sessionDir() : task.ctx.root;
+  return {
+    locked,
+    cwd,
+    sandbox: !locked && mayEdit(task.role) ? "workspace-write" : "read-only", // Without the lockdown its settings are shown without them.
+    others: locked ? await otherMcpServers(cwd) : [],
   };
 }
 
@@ -69,6 +83,7 @@ export function configFlags(o: object, prefix = ""): string[] {
  * The user's own Codex, with none of its own tools: every file access goes through the levi MCP
  * server for the role, as with Claude Code. It runs in an empty directory, so the repository's
  * `.codex/` and `AGENTS.md` are not read, and in Codex's read-only sandbox as a second layer.
+ * That is the lockdown (`agents.lockdown`); without it, it works in the project with its own tools.
  */
 export const codexBackend: Backend = {
   name: "codex",
@@ -92,14 +107,13 @@ export const codexBackend: Backend = {
 /** `codex exec`, for when ACP cannot be used or `backends.transport` is `cli`. */
 async function runCli(task: AgentTask): Promise<AgentResult> {
   const { cfg } = task.ctx;
-  const cwd = sessionDir();
-  const others = await otherMcpServers(cwd);
-  const box = await openAgentBox(cfg, "codex", mcpServerCommand(task.role, task.ctx.root, task.stateRoot, { all: true }));
+  const { locked, cwd, sandbox, others } = await codexRun(task);
+  const box = await openAgentBox(cfg, "codex", mcpServerCommand(task.role, task.ctx.root, task.stateRoot, { all: true }), locked);
   try {
-    const args = ["exec", "--json", "--ephemeral", "--sandbox", "read-only", "--skip-git-repo-check", "--cd", cwd, ...configFlags(codexConfig(box.mcp, others))];
+    const args = ["exec", "--json", "--ephemeral", "--sandbox", sandbox, "--skip-git-repo-check", "--cd", cwd, ...configFlags(codexConfig(box.mcp, others, locked))];
     if (cfg.backends.codex.model) args.push("--model", cfg.backends.codex.model);
     const st: CodexState = { text: "" };
-    const r = await box.run([...args, "-"], { cwd, timeoutMs: 45 * 60_000, keepEnv: codexEnv(), input: codexPrompt(task), onStdoutLine: (l) => handleCodexLine(l, st) }, { cwd, access: "hidden" });
+    const r = await box.run([...args, "-"], { cwd, timeoutMs: 45 * 60_000, keepEnv: codexEnv(), input: codexPrompt(task), onStdoutLine: (l) => handleCodexLine(l, st) }, mountsFor(task, cwd));
     const text = st.text.trim();
     const notice = limitNotice(text);
     if (notice) throw new Error(notice);

@@ -99,6 +99,7 @@ export const SINKS: Sink[] = [
   { key: "backends.ollama.host", does: "sends your code to this Ollama host", risky: (v) => typeof v === "string" && !LOCAL_HOST.test(v) },
   { key: "backends.opencode.passEnv", does: "passes these environment variables (possibly secrets) to opencode", risky: (v) => Array.isArray(v) && v.length > 0 },
   { key: "backends.grok.passEnv", does: "passes these environment variables (possibly secrets) to Grok", risky: (v) => Array.isArray(v) && v.length > 0 },
+  { key: "backends.antigravity.passEnv", does: "passes these environment variables (possibly secrets) to Antigravity", risky: (v) => Array.isArray(v) && v.length > 0 },
   { key: "backends.cursor.passEnv", does: "passes these environment variables (possibly secrets) to Cursor", risky: (v) => Array.isArray(v) && v.length > 0 },
   {
     key: "scanners.cryptogrep.policies",

@@ -59,8 +59,11 @@ export interface AcpTask {
   cancelMs?: number;
   /** Messages in the agent's own format. When set, they are logged in place of the ACP updates. */
   raw?: { method: string; on: (params: unknown) => void };
-  /** Wait for this notification before the prompt: some agents answer while levi's MCP server is still starting. */
-  ready?: { method: string; when: (params: unknown) => boolean; timeoutMs?: number };
+  /**
+   * Wait for this before the prompt: some agents answer while levi's MCP server is still starting.
+   * A notification from the agent, or a check to repeat when it sends none.
+   */
+  ready?: ({ method: string; when: (params: unknown) => boolean } | { poll: () => boolean }) & { timeoutMs?: number };
   /** Where the agent reports usage, when that is not in the usual place. */
   usage?: (result: PromptResponse) => TurnUsage | undefined;
 }
@@ -75,6 +78,7 @@ export interface AcpResult {
 /** Starting an agent and its MCP servers. */
 const SETUP_MS = 2 * 60_000;
 const READY_MS = 60_000;
+const POLL_MS = 50;
 const CANCEL_MS = 10_000;
 const DISCARD_MS = 5_000;
 const AUTH_REQUIRED = -32000;
@@ -126,9 +130,10 @@ export async function runAcp(t: AcpTask): Promise<AcpResult> {
       ({ params }) => on(params),
     );
   }
+  let polling: NodeJS.Timeout | undefined;
   let isReady = () => {};
   const ready = new Promise<void>((r) => (isReady = r));
-  if (t.ready) {
+  if (t.ready && "method" in t.ready) {
     const { method, when } = t.ready;
     app.onNotification(
       method,
@@ -150,7 +155,11 @@ export async function runAcp(t: AcpTask): Promise<AcpResult> {
         discard = !!t.discard && canDelete;
       }),
     );
-    if (t.ready) await within(t.ready.timeoutMs ?? READY_MS, `${t.name} is not available: it did not start levi's tools`, ready);
+    if (t.ready) {
+      const { ready: r } = t;
+      if ("poll" in r) polling = setInterval(() => r.poll() && isReady(), POLL_MS);
+      await within(r.timeoutMs ?? READY_MS, `${t.name} is not available: it did not start levi's tools`, ready).finally(() => clearInterval(polling));
+    }
     listening = true;
     t.onPrompt?.();
     const answer = agent.request(methods.agent.session.prompt, { sessionId: id, prompt: [{ type: "text", text: resumed ? t.resume!.prompt : t.prompt }] });

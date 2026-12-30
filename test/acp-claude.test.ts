@@ -45,7 +45,10 @@ const requests = (subtype: string) =>
     .filter((x) => x.got?.request?.subtype === subtype)
     .map((x) => x.got.request);
 const cfg = (sandbox = "off") =>
-  Config.parse({ backends: { transport: "acp", claudeCode: { model: "sonnet", maxTurns: 7 } }, agents: { sandbox: { mode: sandbox, allowRead: [path.resolve("test/fixtures"), bin] } } });
+  Config.parse({
+    backends: { transport: "acp", claudeCode: { model: "sonnet", maxTurns: 7 } },
+    agents: { lockdown: true, sandbox: { mode: sandbox, allowRead: [path.resolve("test/fixtures"), bin] } },
+  });
 const run = async (o: Partial<AgentTask> = {}, c = cfg()) =>
   (await getBackend("claude-code")).run({
     role: "verify",

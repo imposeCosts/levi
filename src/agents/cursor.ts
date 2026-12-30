@@ -8,6 +8,7 @@ import { which } from "../util/exec.js";
 import { hasIgnoreRules, materializeVisible } from "../util/gitignore.js";
 import { log } from "../util/log.js";
 import type { Backend } from "./backend.js";
+import { lockedDown, mountsFor } from "./lockdown.js";
 import { mcpServerCommand } from "./mcp-config.js";
 import { openAgentBox, type SandboxMounts } from "./sandbox.js";
 import { limitNotice } from "./usage-limit.js";
@@ -33,6 +34,9 @@ const READ_ONLY: Role[] = ["verify", "review", "plan", "chat", "malware", "tooli
  *   moved aside for the run (its hooks.json could run commands, its cli.json
  *   could allow them) and put back afterwards.
  *
+ * Without the lockdown (`agents.lockdown`) the shell and the web are not denied: Cursor's own rules
+ * decide. The rest stays.
+ *
  * Cursor's permission files are a second layer, not the wall: the wall is the
  * filtered copy, ask mode and the missing --force.
  */
@@ -53,10 +57,10 @@ export const cursorBackend: Backend = {
       const v = materializeVisible(task.ctx.root, ws);
       log.debug(`cursor view: ${v.files} visible files (${v.skipped} skipped)`);
     }
-    const box = await openAgentBox(cfg, "cursor-agent", mcpServerCommand(task.role, task.ctx.root, task.stateRoot));
-    const restore = installCursorConfig(ws, tmp, task.role, box.mcp, otherMcpServers());
+    const box = await openAgentBox(cfg, "cursor-agent", mcpServerCommand(task.role, task.ctx.root, task.stateRoot), lockedDown(task));
+    const restore = installCursorConfig(ws, tmp, task.role, box.mcp, otherMcpServers(), lockedDown(task));
     // Only `fix` edits its working directory; elsewhere it is a copy, which Cursor must not change either.
-    const mounts: SandboxMounts = { cwd: ws, access: task.role === "fix" ? "write" : "read" };
+    const mounts: SandboxMounts = !lockedDown(task) && task.role === "fix" ? mountsFor(task, ws) : { cwd: ws, access: task.role === "fix" ? "write" : "read" };
     try {
       const env = { keepEnv: [...Object.keys(process.env).filter((k) => k.startsWith("CURSOR_")), ...cur.passEnv] };
       if (toolsFor(task.role, { excludeBuiltinEquivalents: true, cfg }).length) {
@@ -99,20 +103,20 @@ function otherMcpServers(): string[] {
   }
 }
 
-export function cursorPermissions(role: Role, otherServers: string[]): { permissions: { allow: string[]; deny: string[] } } {
-  const deny = ["Shell(*)", "WebFetch(*)", ...otherServers.map((n) => `Mcp(${n}:*)`)];
+export function cursorPermissions(role: Role, otherServers: string[], locked = true): { permissions: { allow: string[]; deny: string[] } } {
+  const deny = [...(locked ? ["Shell(*)", "WebFetch(*)"] : []), ...otherServers.map((n) => `Mcp(${n}:*)`)];
   if (role !== "fix") deny.push("Write(**)");
   return { permissions: { allow: ["Read(**)", "Mcp(levi:*)", ...(role === "fix" ? ["Write(**)"] : [])], deny } };
 }
 
 /** Put levi's .cursor/ in place (moving the workspace's own aside); returns the undo. */
-export function installCursorConfig(ws: string, tmp: string, role: Role, mcp: { command: string; args: string[] }, otherServers: string[]): () => void {
+export function installCursorConfig(ws: string, tmp: string, role: Role, mcp: { command: string; args: string[] }, otherServers: string[], locked = true): () => void {
   const dir = path.join(ws, ".cursor");
   const aside = path.join(tmp, "dot-cursor-original");
   const had = existsSync(dir);
   if (had) renameSync(dir, aside);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(path.join(dir, "cli.json"), `${JSON.stringify(cursorPermissions(role, otherServers), null, 2)}\n`);
+  writeFileSync(path.join(dir, "cli.json"), `${JSON.stringify(cursorPermissions(role, otherServers, locked), null, 2)}\n`);
   if (toolsFor(role, { excludeBuiltinEquivalents: true }).length) {
     writeFileSync(path.join(dir, "mcp.json"), `${JSON.stringify({ mcpServers: { levi: { command: mcp.command, args: mcp.args } } }, null, 2)}\n`);
   }

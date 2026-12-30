@@ -3,12 +3,13 @@ import { fileURLToPath } from "node:url";
 import { compareVersions } from "../../deps/candidates.js";
 import { versionOf, which } from "../../util/exec.js";
 import type { AgentResult, AgentTask } from "../backend.js";
-import { claudeEnv, claudeTools, DENIED, endSession, logStreamEvent, type StreamEvent, tokensUsed } from "../claude-code.js";
+import { claudeEnv, claudeTools, deniedTools, endSession, logStreamEvent, type StreamEvent, tokensUsed } from "../claude-code.js";
+import { lockedDown, mayEdit, mountsFor } from "../lockdown.js";
 import { mcpServerCommand } from "../mcp-config.js";
 import { openAgentBox } from "../sandbox.js";
 import { limitNotice } from "../usage-limit.js";
 import { runAcp } from "./client.js";
-import { sessionDir } from "./session-dir.js";
+import { claudeSessions, sessionDir } from "./session-dir.js";
 
 /** minimumClaudeCodeVersion of the pinned adapter: older ones do not take its settings. */
 export const MIN_CLAUDE = "2.1.327";
@@ -22,17 +23,17 @@ async function tooOld(): Promise<string | null> {
 }
 
 /** The same limits as claudeCodeArgs(), as Agent SDK options. The adapter applies them over its own defaults. */
-export function claudeMeta(o: { system: string; tools: string[]; maxTurns: number; model?: string }) {
+export function claudeMeta(o: { system: string; tools: string[]; maxTurns: number; model?: string; locked: boolean; edits: boolean }) {
   return {
     systemPrompt: { append: o.system },
     claudeCode: {
       options: {
-        // No built-in tools, no settings of the project, no other MCP servers.
-        tools: [],
+        // Never the settings of the project or other MCP servers. With the lockdown no built-in tools either.
         settingSources: ["user"],
         strictMcpConfig: true,
+        ...(o.locked ? { tools: [] } : {}),
         allowedTools: o.tools,
-        disallowedTools: DENIED,
+        disallowedTools: deniedTools(o.locked, o.edits),
         allowDangerouslySkipPermissions: false,
         maxTurns: o.maxTurns,
         ...(o.model ? { model: o.model } : {}),
@@ -51,13 +52,17 @@ export async function runClaudeAcp(task: AgentTask, onPrompt?: () => void): Prom
   const old = await tooOld();
   if (old) throw new Error(old);
   const script = adapter();
-  const cwd = sessionDir();
+  const locked = lockedDown(task);
+  const edits = mayEdit(task.role);
+  // Its own tools work in its working directory.
+  const cwd = locked ? sessionDir() : task.ctx.root;
   let used = 0;
   let result: StreamEvent | undefined;
   const box = await openAgentBox(
     cfg,
     { login: "claude", file: process.execPath, args: [script], needs: [script, claude] },
     mcpServerCommand(task.role, task.ctx.root, task.stateRoot, { all: true, maxTurns }),
+    locked,
   );
   try {
     const timeoutMs = 45 * 60_000;
@@ -65,7 +70,7 @@ export async function runClaudeAcp(task: AgentTask, onPrompt?: () => void): Prom
       [],
       // The process may outlive the turn's own limit, which ends it properly.
       { cwd, timeoutMs: timeoutMs + 5 * 60_000, keepEnv: claudeEnv(), env: { CLAUDE_CODE_EXECUTABLE: claude } },
-      { cwd, access: "hidden" },
+      { ...mountsFor(task, cwd), swap: locked ? [] : [claudeSessions()] },
     );
     const r = await runAcp({
       name: "claude",
@@ -76,12 +81,12 @@ export async function runClaudeAcp(task: AgentTask, onPrompt?: () => void): Prom
       onPrompt,
       resume: task.session?.id ? { id: task.session.id, prompt: task.resumePrompt ?? task.prompt } : undefined,
       // The adapter starts in "auto", where a classifier may approve what is not on the allow-list.
-      // In "default" that becomes a permission request, which levi refuses.
-      mode: "default",
+      // In "default" that becomes a permission request, which levi refuses. "acceptEdits" allows edits in the working directory.
+      mode: !locked && edits ? "acceptEdits" : "default",
       // Also in `meta`, but a continued session goes back to the model of the user's own settings.
       model,
       title: `levi ${task.role}`,
-      meta: claudeMeta({ system: task.system, tools: claudeTools(task), maxTurns, model }),
+      meta: claudeMeta({ system: task.system, tools: claudeTools(task), maxTurns, model, locked, edits }),
       timeoutMs,
       // Claude Code's own messages hold what ACP leaves out: turns, the cost of this run, refused tools.
       raw: {

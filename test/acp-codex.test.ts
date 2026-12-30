@@ -41,7 +41,7 @@ const sent = (method: string) =>
     .map((x) => x.params);
 const run = async (scenario = "", role: Role = "verify", model?: string) => {
   process.env.CODEX_SCENARIO = scenario;
-  const cfg = Config.parse({ backends: { codex: { model } }, agents: { sandbox: { mode: "off" } } });
+  const cfg = Config.parse({ backends: { codex: { model } }, agents: { lockdown: true, sandbox: { mode: "off" } } });
   return (await getBackend("codex")).run({ role, system: "SYSTEM", prompt: "PROMPT", ctx: { root, cfg, depPolicy: DepPolicy.parse({}), workDir: path.join(root, ".levi", ".work") }, stateRoot: root });
 };
 

@@ -9,7 +9,7 @@ export type Severity = z.infer<typeof Severity>;
 export const SEVERITY_ORDER: Severity[] = ["critical", "high", "medium", "low", "info"];
 export const severityRank = (s: Severity) => SEVERITY_ORDER.length - SEVERITY_ORDER.indexOf(s);
 
-export const BackendName = z.enum(["claude-code", "codex", "opencode", "cursor", "grok", "anthropic-api", "ollama"]);
+export const BackendName = z.enum(["claude-code", "codex", "opencode", "cursor", "grok", "antigravity", "anthropic-api", "ollama"]);
 export type BackendName = z.infer<typeof BackendName>;
 
 export const EcosystemId = z.enum(["npm", "pypi", "go", "cargo", "maven", "nuget", "rubygems", "packagist"]);
@@ -47,7 +47,7 @@ export const Config = z.object({
        */
       transport: z.enum(["acp", "cli"]).default("acp"),
       /** Tried in order; the first one that is installed/configured is used. */
-      // cursor and grok are left out until chosen (-b cursor, or add them here): see the README.
+      // cursor, grok and antigravity are left out until chosen (-b cursor, or add them here): see the README.
       order: z.array(BackendName).default(["claude-code", "codex", "anthropic-api", "ollama", "opencode"]),
       anthropic: z
         .object({
@@ -74,6 +74,8 @@ export const Config = z.object({
       cursor: z.object({ model: z.string().optional(), lightModel: z.string().optional(), passEnv: z.array(z.string()).default([]) }).prefault({}),
       /** `grok` (Grok Build); uses your Grok login or XAI_API_KEY. */
       grok: z.object({ model: z.string().optional(), lightModel: z.string().optional(), passEnv: z.array(z.string()).default([]) }).prefault({}),
+      /** `agy` (Google Antigravity CLI); uses your Antigravity login, or GEMINI_API_KEY when its settings say so. */
+      antigravity: z.object({ model: z.string().optional(), lightModel: z.string().optional(), passEnv: z.array(z.string()).default([]) }).prefault({}),
       ollama: z
         .object({
           host: z.string().default("http://127.0.0.1:11434"),
@@ -109,6 +111,12 @@ export const Config = z.object({
       spreadVotes: z.boolean().default(true),
       /** Retry once on the next backend after a rate-limit, auth or unavailable error. */
       fallback: z.boolean().default(true),
+      /**
+       * true: agent programs lose their own tools (files, shell, web) and reach the project only through levi's.
+       * false: they keep them, but only in the sandbox below, without ignored files or your home directory.
+       * Where there is no sandbox they are locked down after all.
+       */
+      lockdown: z.boolean().default(false),
       /** Run the agents' own CLIs in a bubblewrap sandbox without the rest of your home directory (Linux). */
       sandbox: z
         .object({
