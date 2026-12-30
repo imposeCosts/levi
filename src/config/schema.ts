@@ -200,8 +200,10 @@ export const Config = z.object({
       /**
        * Agents read your own code for vulnerabilities, whatever the scanners report. Each scan reads new and
        * changed files, riskiest first, in at most maxBatches batches (one agent run each, up to 8 files).
+       * Another agent then reads the same files again for what the first one missed; passes: 1 leaves that out and
+       * costs about half.
        */
-      hunt: z.object({ enabled: z.boolean().default(true), maxBatches: z.number().int().min(1).max(200).default(12) }).prefault({}),
+      hunt: z.object({ enabled: z.boolean().default(true), maxBatches: z.number().int().min(1).max(200).default(12), passes: z.number().int().min(1).max(3).default(2) }).prefault({}),
       /** What to do with split votes: drop (precision) or keep (recall). */
       noiseTolerance: z.enum(["precision", "recall"]).default("precision"),
       /** Days to remediate per severity; drives due dates in findings.json. */

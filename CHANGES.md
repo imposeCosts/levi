@@ -9,6 +9,10 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 - **Google Antigravity as a backend** (`-b antigravity`, `backends.antigravity`), over the Agent Client Protocol (`agy acp`) with its print mode as the backup. It has none of its own tools for files, commands or the web, and gets a temporary home directory, because Antigravity otherwise starts the MCP servers and hooks from your own settings. It needs Antigravity CLI 1.6.6, and levi uses it only when you choose it.
 - `agents.lockdown`, and a line about it in `levi doctor`.
 
+### Added
+
+- `levi scan` has a second agent read each file again for what the first one missed, and merges the results. On by default: reading your code takes about twice as long and costs twice as much as before. `--passes 1` or `triage.hunt.passes: 1` reads once.
+
 ### Changed
 
 - **Agents keep their own tools by default.** Claude Code, Codex, opencode and Cursor now have their file, shell and web tools next to levi's, but only in the sandbox: ignored files such as `.env`, `.git`, `~/.ssh`, `~/.aws` and the keys of your MCP servers are not there. Without a sandbox they get only levi's tools, as before. `agents.lockdown: true` brings the old behaviour back; set it for code you do not trust. See [Agent lockdown](README.md#agent-lockdown).
@@ -16,6 +20,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 - When Tariff is over its rate limit or busy, levi waits as it asks and tries again, and no longer treats it as down.
 - `tariff_get` can read one section of a long document, such as an OWASP Cheat Sheet.
 - The fix and review agents look up the finding's OWASP Cheat Sheet when a Tariff is configured.
+- Agents that read your code now also look for protections that are missing: limits on attempts, unguessable values, ownership checks.
 - Agents look harder at filters that take out characters, and read files with one earlier.
 
 ### Fixed

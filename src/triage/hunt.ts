@@ -234,6 +234,23 @@ export function toFinding(raw: unknown, root: string, files: Map<string, CodeFil
 /** A scanner, or an earlier batch, reported the same weakness at this place. */
 const reported = (f: Finding, others: Finding[]) => others.some((o) => o.fingerprint === f.fingerprint || (o.file === f.file && Math.abs((o.line ?? 0) - f.line!) <= 5 && o.category === f.category));
 
+/** CWEs that agents use for the same mistake. */
+const SAME_MISTAKE = [
+  [284, 285, 306, 425, 566, 639, 862, 863],
+  [79, 80, 83, 87, 116],
+  [77, 78, 88],
+  [89, 564],
+  [22, 23, 36, 73, 98],
+  [326, 327, 328, 759, 760, 916],
+  [330, 331, 335, 338, 340, 341],
+  [259, 321, 547, 798],
+  [307, 799],
+].map((g) => new Set(g.map((n) => `CWE-${n}`)));
+
+/** An earlier pass found this already under a related CWE. Close lines only: the next route in a table can lack another check. */
+const foundBefore = (f: Finding, earlier: Finding[]) =>
+  earlier.some((o) => o.file === f.file && Math.abs((o.line ?? 0) - f.line!) <= 2 && SAME_MISTAKE.some((g) => g.has(o.category) && g.has(f.category)));
+
 /** The corrected answer has fewer findings for some file than the broken one named. Lines may differ a little. */
 function lost(broken: string, items: unknown[]): boolean {
   const count = (names: string[]) => names.reduce((m, f) => m.set(f, (m.get(f) ?? 0) + 1), new Map<string, number>());
@@ -254,7 +271,7 @@ export interface HuntResult {
   risk: FileRisk[];
 }
 
-export async function hunt(root: string, state: ProjectState, leads: Finding[], opts: { backend?: BackendName; all?: boolean }): Promise<HuntResult | null> {
+export async function hunt(root: string, state: ProjectState, leads: Finding[], opts: { backend?: BackendName; all?: boolean; passes?: number }): Promise<HuntResult | null> {
   const cfg = state.config();
   const tm = state.threatModel();
   const files = codeFiles(root, leads, tm);
@@ -303,7 +320,8 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
   const read = new Set<string>();
   let failed = 0;
   let dropped = 0;
-  await mapLimit(batches, 2, async (batch) => {
+  const passes = opts.passes ?? cfg.triage.hunt.passes;
+  const readBatch = async (batch: CodeFile[], earlier: Finding[] | null) => {
     if (failed >= 2) return; // the agent or its quota is gone: the rest follows on the next scan
     const names = new Set(batch.map((f) => f.file));
     const here = (f: Finding) => !!f.file && names.has(f.file);
@@ -327,7 +345,7 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
         seen.add(key);
         const f = toFinding(raw, root, byName);
         if (!f) dropped++;
-        else if (!reported(f, [...leads, ...found, ...open.filter((o) => o.fingerprint !== f.fingerprint)])) {
+        else if (!(earlier && foundBefore(f, earlier)) && !reported(f, [...leads, ...found, ...open.filter((o) => o.fingerprint !== f.fingerprint)])) {
           found.push(f);
           log.info(`  ${f.severity.padEnd(8)} ${f.file}:${f.line}  ${f.title}`);
         }
@@ -338,10 +356,11 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
         huntPrompt(
           batch,
           leads.filter(here),
-          ledger.findings.filter((f) => here(f) && f.status !== "fixed"),
+          [...(earlier ?? []).filter(here).map((f) => ({ ...f, status: "found by the earlier pass" })), ...ledger.findings.filter((f) => here(f) && f.status !== "fixed")],
           context,
+          !!earlier,
         ),
-        `read ${name}`,
+        `${earlier ? "read again" : "read"} ${name}`,
       );
       let a = extractList(text, "findings");
       take(a);
@@ -351,7 +370,11 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
         take(a);
         if (a.value && lost(text, a.items)) {
           failed = 0; // the agent works, but a file counts as read only when nothing it reported is missing
-          log.warn(`  not read: ${batch.map((f) => f.file).join(", ")}: the corrected answer leaves out findings (again on the next scan)`);
+          log.warn(
+            earlier
+              ? `  ${name}: the corrected answer of the second reading leaves out findings`
+              : `  not read: ${batch.map((f) => f.file).join(", ")}: the corrected answer leaves out findings (again on the next scan)`,
+          );
           return;
         }
       }
@@ -361,9 +384,19 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
       for (const f of said) if (names.has(f)) read.add(f);
     } catch (e) {
       failed++;
-      log.warn(`  not read: ${batch.map((f) => f.file).join(", ")}: ${plain((e as Error).message, 200)} (again on the next scan)`);
+      const why = plain((e as Error).message, 200);
+      log.warn(earlier ? `  not read again: ${name}: ${why}` : `  not read: ${batch.map((f) => f.file).join(", ")}: ${why} (again on the next scan)`);
     }
-  });
+  };
+  await mapLimit(batches, 2, (batch) => readBatch(batch, null));
+  for (let pass = 2; pass <= passes && failed < 2 && read.size; pass++) {
+    // The other way round, so that big directories are cut into other batches. Only what was read: the rest is due anyway.
+    const again = makeBatches(todo.filter((f) => read.has(f.file)).reverse());
+    const earlier = [...found];
+    log.step(`reading ${read.size} code files again for what was missed (pass ${pass} of ${passes}, ${again.length} batch${again.length === 1 ? "" : "es"})`);
+    await mapLimit(again, 2, (batch) => readBatch(batch, earlier));
+    log.info(`  pass ${pass} added ${found.length - earlier.length} possible problem(s)`);
+  }
   const left = todo.length - read.size;
   if (dropped) log.info(`  ${dropped} claim(s) dropped: the place they name does not exist`);
   log.ok(

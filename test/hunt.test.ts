@@ -37,7 +37,8 @@ let st: ProjectState;
 let out: ReturnType<typeof capture>;
 const scanners = (findings: object[] = [], skipped: Array<{ scanner: string; reason: string }> = []) =>
   vi.mocked(scanRepo).mockResolvedValue({ findings: findings as never, ran: skipped.length ? [] : ["opengrep"], completeTools: skipped.length ? [] : ["opengrep"], skipped });
-const scan = (o: object = {}) => runScan(root, { minSeverity: "medium", ...o });
+/** One pass, unless a test asks for more: { passes: undefined } takes the default. */
+const scan = (o: object = {}) => runScan(root, { minSeverity: "medium", passes: 1, ...o });
 const roles = (a: ReturnType<typeof agents>) => a["claude-code"].calls.map((c) => c.role);
 
 beforeEach(() => {
@@ -221,6 +222,59 @@ describe("what was read", () => {
     });
     await scan();
     expect(a["claude-code"].calls.length).toBeLessThanOrEqual(3);
+  });
+});
+
+describe("a second pass", () => {
+  const FIRST = claim();
+  const passes = (second: string | Error) => {
+    let n = 0;
+    return agents({
+      "claude-code": by({
+        hunt: () => {
+          if (n++ === 0) return answer([FIRST]);
+          if (second instanceof Error) throw second;
+          return second;
+        },
+      }),
+    })["claude-code"].calls;
+  };
+  const hunts = (calls: AgentTask[]) => calls.filter((c) => c.role === "hunt");
+
+  it("adds what the first one missed, and merges what it found again under another CWE", async () => {
+    const calls = passes(answer([claim({ cwe: "CWE-862", title: "No authorization on invoices" }), claim({ cwe: "CWE-307", title: "Ids can be tried without limit" })]));
+    await scan({ passes: 2 });
+    expect(hunts(calls)).toHaveLength(2);
+    expect(hunts(calls)[0]!.prompt).not.toContain("Another agent has read these files");
+    expect(hunts(calls)[1]!.prompt).toMatch(/Anyone can read any invoice[\s\S]*Another agent has read these files/);
+    expect(
+      st
+        .ledger()
+        .findings.map((f) => f.category)
+        .sort(),
+    ).toEqual(["CWE-307", "CWE-639"]);
+    expect(out.err()).toContain("pass 2 added 1 possible problem(s)");
+  });
+
+  it("is on by default, and the option or the config turns it off", async () => {
+    const two = passes(answer([]));
+    await scan({ passes: undefined });
+    expect(hunts(two)).toHaveLength(2);
+    const option = passes(answer([]));
+    await scan({ readAll: true });
+    expect(hunts(option)).toHaveLength(1);
+    levi(root, { triage: { hunt: { passes: 1 } } });
+    const config = passes(answer([]));
+    await scan({ readAll: true, passes: undefined });
+    expect(hunts(config)).toHaveLength(1);
+  });
+
+  it("loses nothing when it fails", async () => {
+    passes(new Error("quota"));
+    await scan({ passes: 2 });
+    expect(st.ledger().findings).toHaveLength(1);
+    expect(Object.keys(readRecord(root))).toEqual(["src/api.js"]);
+    expect(out.err()).toContain("not read again: src/api.js: quota");
   });
 });
 
