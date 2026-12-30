@@ -32,6 +32,8 @@ export interface ScanOptions {
   hunt?: boolean;
   /** Agents read all code again, without a limit on batches. */
   readAll?: boolean;
+  /** How often agents read each file. Default: triage.hunt.passes. */
+  passes?: number;
   /** Also look for secrets in every commit. */
   history?: boolean;
   /** Built images to look into as well. */
@@ -72,7 +74,7 @@ export async function runScan(root: string, opts: ScanOptions): Promise<{ exitCo
 
   // The scanners' findings are leads for the agents. No findings, or no scanner at all, stops nobody from reading.
   const agentsOn = opts.verify !== false && cfg.triage.verifiers > 0;
-  const hunted = agentsOn && opts.hunt !== false && cfg.triage.hunt.enabled ? await hunt(root, state, outcome.findings, { backend: opts.backend, all: opts.readAll }) : null;
+  const hunted = agentsOn && opts.hunt !== false && cfg.triage.hunt.enabled ? await hunt(root, state, outcome.findings, { backend: opts.backend, all: opts.readAll, passes: opts.passes }) : null;
 
   const ledger = state.ledger();
   const summary = await mergeScan(ledger, [...outcome.findings, ...(hunted?.findings ?? [])], {

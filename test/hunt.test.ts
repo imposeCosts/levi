@@ -224,6 +224,56 @@ describe("what was read", () => {
   });
 });
 
+describe("a second pass", () => {
+  const FIRST = claim();
+  const passes = (second: string | Error) => {
+    let n = 0;
+    return agents({
+      "claude-code": by({
+        hunt: () => {
+          if (n++ === 0) return answer([FIRST]);
+          if (second instanceof Error) throw second;
+          return second;
+        },
+      }),
+    })["claude-code"].calls;
+  };
+  const hunts = (calls: AgentTask[]) => calls.filter((c) => c.role === "hunt");
+
+  it("adds what the first one missed, and merges what it found again under another CWE", async () => {
+    const calls = passes(answer([claim({ cwe: "CWE-862", title: "No authorization on invoices" }), claim({ cwe: "CWE-307", title: "Ids can be tried without limit" })]));
+    await scan({ passes: 2 });
+    expect(hunts(calls)).toHaveLength(2);
+    expect(hunts(calls)[0]!.prompt).not.toContain("Another agent has read these files");
+    expect(hunts(calls)[1]!.prompt).toMatch(/Anyone can read any invoice[\s\S]*Another agent has read these files/);
+    expect(
+      st
+        .ledger()
+        .findings.map((f) => f.category)
+        .sort(),
+    ).toEqual(["CWE-307", "CWE-639"]);
+    expect(out.err()).toContain("pass 2 added 1 possible problem(s)");
+  });
+
+  it("is off unless asked for, by the option or the config", async () => {
+    const one = passes(answer([]));
+    await scan();
+    expect(hunts(one)).toHaveLength(1);
+    levi(root, { triage: { hunt: { passes: 2 } } });
+    const two = passes(answer([]));
+    await scan({ readAll: true });
+    expect(hunts(two)).toHaveLength(2);
+  });
+
+  it("loses nothing when it fails", async () => {
+    passes(new Error("quota"));
+    await scan({ passes: 2 });
+    expect(st.ledger().findings).toHaveLength(1);
+    expect(Object.keys(readRecord(root))).toEqual(["src/api.js"]);
+    expect(out.err()).toContain("not read again: src/api.js: quota");
+  });
+});
+
 describe("hostile projects and answers", () => {
   it("never offers ignored files, links, tests or dependencies", () => {
     const outside = tmp();

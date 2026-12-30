@@ -23,6 +23,7 @@ git add .levi && git commit -m "levi: project profile and threat model"
 ```bash
 levi scan                      # scanners → agents read your code → agents verify what is new → .levi/private/reports/scan-*.md
 levi scan --read-all           # agents read all of your code again, not only new and changed files
+levi scan --passes 2           # agents read each file twice; the second looks for what the first one missed
 levi scan --no-hunt            # agents check what the scanners found, but do not read the code for more
 levi scan --no-verify          # scanners and ledger only: no agent, no LLM calls (fast; e.g. CI)
 levi report                    # summary, SLA, OWASP Top 10 / ASVS breakdown

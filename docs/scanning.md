@@ -31,6 +31,7 @@ Most serious bugs match no scanner rule, so agents read your code whatever the s
 - **What they read:** source files git does not ignore, without tests, generated and minified files, dependencies and files over 400 KB. The riskiest come first: those that take outside input, check access, touch the database or have a lead.
 - **What counts as a finding:** it must quote a line that exists at the place it names. A second agent then tries to disprove it. The ledger lists it with the tool `levi-hunt`. An agent closes one only on a clear no, looking at the changed code.
 - **How much per scan:** at most `triage.hunt.maxBatches` batches (default 12), each an agent run over up to 8 files. levi remembers which files were read, in your user settings and not in the project, and every scan says how many are unread. `--read-all` reads everything again.
+- **A second look:** `--passes 2`, or `triage.hunt.passes: 2`, has another agent read the same files again for what the first one missed, and merges the results. Agents find different problems each time. It takes about twice as long and costs twice as much, so it is off by default.
 - **Cost and data:** this uses your strongest model and sends your code to its provider unless the model is local.
 - **Turn it off:** `--no-hunt`, or `triage.hunt.enabled: false`. `--since` runs no agent.
 

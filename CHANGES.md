@@ -4,12 +4,17 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ## Unreleased
 
+### Added
+
+- `levi scan --passes 2` (or `triage.hunt.passes`): agents read your code a second time for what the first pass missed, and levi merges the results.
+
 ### Changed
 
 - The anonymous usage report to a configured Tariff now has a random hash, made new each time levi starts and never stored. It tells runs apart, but cannot link them to each other or to you.
 - When Tariff is over its rate limit or busy, levi waits as it asks and tries again, and no longer treats it as down.
 - `tariff_get` can read one section of a long document, such as an OWASP Cheat Sheet.
 - The fix and review agents look up the finding's OWASP Cheat Sheet when a Tariff is configured.
+- Agents that read your code now also look for protections that are missing: limits on attempts, unguessable values, ownership checks.
 - Agents look harder at filters that take out characters, and read files with one earlier.
 
 ## 0.3.0 (2026-12-28)

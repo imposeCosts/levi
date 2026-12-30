@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import path from "node:path";
-import { Argument, Command, Option } from "commander";
+import { Argument, Command, InvalidArgumentError, Option } from "commander";
 import { BackendName, Severity } from "./config/schema.js";
 import { ProjectState } from "./config/state.js";
 import { ensureTrust } from "./config/user.js";
@@ -302,6 +302,14 @@ program
   .option("--no-verify", "scanners and ledger only: no agent reads the code or verifies findings (no LLM calls)")
   .option("--no-hunt", "agents verify what the scanners report, but do not read the code for more")
   .addOption(new Option("--read-all", "agents read all of your code again, not only new and changed files, without the limit of triage.hunt.maxBatches").conflicts(["since"]))
+  .addOption(
+    new Option("--passes <n>", "how often agents read each file, 1 to 3: a later pass looks for what the earlier ones missed (default: triage.hunt.passes)")
+      .argParser((v) => {
+        if (!/^[123]$/.test(v)) throw new InvalidArgumentError("give 1, 2 or 3");
+        return Number(v);
+      })
+      .conflicts(["since"]),
+  )
   .addOption(backendOpt())
   .addOption(new Option("--min-severity <level>", "exit non-zero only for findings at or above this").choices(Severity.options).default("medium"))
   .option("--history", "also look for secrets in every commit, including deleted files (slow on large repositories)")
