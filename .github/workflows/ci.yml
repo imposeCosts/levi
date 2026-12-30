@@ -72,10 +72,27 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build
+      - name: Find the scanners' folder
+        id: week
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      # A new week starts empty, without restore-keys: setup keeps what it finds, so an old cache would never be updated.
+      - name: Scanners from earlier this week
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/bin
+            ~/.local/share/levi/tools
+          key: scanners-opengrep-${{ runner.os }}-${{ steps.week.outputs.week }}-${{ hashFiles('.github/workflows/ci.yml', 'src/setup/tools.ts') }}
       - name: Install opengrep
         run: |
-          node dist/cli.js setup opengrep --yes
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          for pause in 10 30 0; do
+            if node dist/cli.js setup opengrep --yes; then exit 0; fi
+            sleep "$pause"
+          done
+          exit 1
         env:
           GH_TOKEN: ${{ github.token }} # read-only: without it, GitHub limits the release lookups
       - name: Scan all code
@@ -108,21 +125,40 @@ jobs:
         run: node dist/cli.js deps diff "$BASE" --no-agent
         env:
           GH_TOKEN: ${{ github.token }}
+      - name: Find the scanners' folder
+        id: week
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+      # A new week starts empty, without restore-keys: setup keeps what it finds, so an old cache would never be updated.
+      - name: Scanners from earlier this week
+        if: ${{ !cancelled() }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/bin
+            ~/.local/share/levi/tools
+          key: scanners-levi-${{ runner.os }}-${{ steps.week.outputs.week }}-${{ hashFiles('.github/workflows/ci.yml', 'src/setup/tools.ts') }}
       - name: Install trivy # levi's own lookup of its releases fails here: refused with the job's token, rate-limited without
         if: ${{ !cancelled() }}
         run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/trivy.tar.gz" "https://github.com/aquasecurity/trivy/releases/download/v$VERSION/trivy_${VERSION}_Linux-64bit.tar.gz"
+          if command -v trivy; then exit 0; fi
+          curl -fsSL --retry 3 --retry-all-errors -o "$RUNNER_TEMP/trivy.tar.gz" "https://github.com/aquasecurity/trivy/releases/download/v$VERSION/trivy_${VERSION}_Linux-64bit.tar.gz"
           echo "$SHA256  $RUNNER_TEMP/trivy.tar.gz" | sha256sum --check
-          mkdir -p "$HOME/.local/bin"
           tar -xzf "$RUNNER_TEMP/trivy.tar.gz" -C "$HOME/.local/bin" trivy
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
         env:
           VERSION: "0.77.0"
           SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
       - name: Install the scanners
         if: ${{ !cancelled() }}
         run: |
-          node dist/cli.js setup --yes
+          for pause in 10 30 0; do
+            if node dist/cli.js setup --yes; then exit 0; fi
+            sleep "$pause"
+          done
+          exit 1
         env:
           GH_TOKEN: ${{ github.token }} # read-only: without it, GitHub limits the release lookups
       - name: New findings
