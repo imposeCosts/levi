@@ -58,6 +58,7 @@ levi is a deterministic pipeline that calls an LLM only at specific steps. Scann
 | `src/detect/approvals.ts` | approved skills, MCP servers and hooks |
 | `src/deps/yara.ts` | known malware in the files of a package, with YARA-X |
 | `src/deps/malware.ts`, `src/deps/names.ts`, `src/util/flat-view.ts` | an agent reads a package; names that look like a popular one; the renamed copy the agent sees |
+| `src/browser/`, `src/triage/browser.ts` | starts the app in the sandbox, drives Chrome over its DevTools protocol, and compares exploit and normal use |
 | `src/deps/osv.ts`, `src/triage/reachability.ts` | OSV advisories for `incident` and `watch`; does your code reach a vulnerability? |
 | `src/detect/publish-checks.ts`, `src/detect/advice.ts` | registry tokens stored in CI; tools to use for what levi does not do |
 | `src/scanners/image.ts`, `src/scanners/github.ts`, `src/scanners/gitlab.ts`, `src/scanners/releases.ts` | built images and who built them; reviews, access and stored tokens on GitHub and GitLab; releases you did not make |
@@ -119,6 +120,8 @@ Four roles guard the supply chain (the last column). None can write, run a comma
 | `pipeline` | can an outsider get at secrets or a release through CI? | `levi ci review` |
 
 The `hunt` role reads your own code and looks for vulnerabilities during `levi scan`. It has the reading tools and the knowledge lookups of `verify`, and levi's tools cannot write or run anything. Without `agents.lockdown` the agent program's own shell can.
+
+The `browser` role writes the steps that show a vulnerability in a browser. It has only the reading and structure tools; `src/browser/` carries the steps out and decides what was seen.
 
 Every tool resolves paths inside the project (symlinks included) and **refuses anything inside `.git` or excluded by `.gitignore`**. Writes also refuse any symlink on the way to the file, since a committed link can point outside the project; see [.gitignore is a boundary](../README.md#gitignore-is-a-boundary). Claude Code runs with **no built-in tools** (`--tools ""`), so it reads, searches and edits only through these. It also runs with `--setting-sources user`, so a repo's own `.claude/settings.json` (whose hooks run shell commands) is never loaded. The repo's `CLAUDE.md` is still read as context, so treat it like any other repo text. Codex, opencode and Grok have their own tools switched off too, and work in an empty directory. Cursor keeps its own. The test role has no built-in write tool on any of these: it writes only through `write_test_file`, which refuses any path that isn't a test file. Afterwards levi still discards anything it finds outside test paths.
 

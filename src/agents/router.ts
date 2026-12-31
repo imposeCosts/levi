@@ -25,6 +25,7 @@ export const ROLE_TIER: Record<Role, Tier> = {
   malware: "deep",
   pipeline: "deep",
   hunt: "deep",
+  browser: "deep",
   tooling: "light",
   reachability: "light",
 };

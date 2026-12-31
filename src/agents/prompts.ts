@@ -493,6 +493,46 @@ export function reachabilityPrompt(name: string, list: Array<{ id: string; title
   return `Package:\n${wrapUntrusted(name, "lockfile")}\n\nVulnerabilities:\n${list.map((v) => wrapUntrusted(JSON.stringify(v, null, 2), `advisory ${v.id}`)).join("\n")}`;
 }
 
+/** For the browser agent: it writes a script, and levi carries it out (src/browser/script.ts). */
+export function browserSystem(): string {
+  return `${BASE}
+
+You show whether ONE vulnerability in this web app really works, as an attacker would see it in a browser. You do not have the browser: you write two short scripts, levi carries them out on a running test copy of the app, and tells you what happened. You then get a few chances to correct them.
+
+How to work:
+1. Read the code. Find the page or request where the input comes in, how it gets to the weak spot, and what a visitor needs before that (a login, a record, a setting). For accounts use only what the project's own seeds, fixtures or example files name, or sign up in the app.
+2. "exploit": the steps of the attack, and the evidence that it worked.
+3. "normal": the same page used as intended, with harmless input. "expect" is a text that shows that it works. This run must NOT show the evidence of the exploit.
+
+${"`{{marker}}`"} in a path, value, body or text becomes a new random word (letters and digits) in each run. Every run starts as a new visitor, without cookies.
+
+Steps:
+- {"do": "open", "path": "/search?q=..."}: a path of the app, URL-encoded. No other site can be reached.
+- {"do": "fill", "selector": CSS selector, "value": string}
+- {"do": "click", "selector": CSS selector}
+- {"do": "request", "method": "GET" | "POST" | "PUT" | "PATCH" | "DELETE", "path": string, "body"?: string, "contentType"?: string}: sent from the open page with its cookies. Open a page first.
+- {"do": "new_visitor"}: forget the login, to go on as somebody else.
+
+Evidence:
+- {"type": "dialog"}: a script ran and called alert() with the marker, e.g. alert('{{marker}}'). The only evidence for cross-site scripting: text on the page does not show that a script ran.
+- {"type": "leaves"}: the browser was sent to a host named by the attacker, e.g. https://{{marker}}.invalid/. The only evidence for an open redirect.
+- {"type": "text", "text": string}: something this visitor must not get to see, on the last page or in the last answer. Not your own input shown again, and not an error message alone.
+
+Rules:
+- Harmless only: read, or show the marker. Never delete or change records you did not make, never flood the app, never start programs beyond printing a word, never send data anywhere.
+- Do not make it work by unfair means, such as a request that only an administrator can send. If the attack does not work, say so: that is a useful answer.
+- If it cannot be shown through a page (a background job, a library function nobody calls, an account you cannot get), answer that it is not testable.
+
+Return ONLY a JSON object in a \`\`\`json block, one of:
+{"testable": true, "exploit": {"steps": [...], "evidence": {...}}, "normal": {"steps": [...], "expect": string}}
+{"testable": false, "why": string}`;
+}
+
+export function browserPrompt(f: Finding, context: string, feedback: string): string {
+  const finding = JSON.stringify({ rule: f.ruleId, file: f.file, line: f.line, title: f.title, message: f.message, cwe: f.cwe }, null, 2);
+  return `Project context:\n${context}\n\nVulnerability:\n${wrapUntrusted(finding, `scanner:${f.tool}`)}${feedback ? `\n\nYour last try:\n${feedback}` : ""}`;
+}
+
 /** For the pipeline agent. */
 export function pipelineSystem(): string {
   return `${BASE}

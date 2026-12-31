@@ -93,6 +93,7 @@ export interface Sink {
 export const SINKS: Sink[] = [
   { key: "fix.testCommand", does: "runs this command to test patches", risky: (v) => Array.isArray(v) && v.length > 0 },
   { key: "fix.regressionTests.fileCommand", does: "runs this command on regression tests", risky: (v) => Array.isArray(v) && v.length > 0 },
+  { key: "browser.start", does: "runs this command, in a sandbox, to try vulnerabilities on the app", risky: (v) => Array.isArray(v) && v.length > 0 },
   { key: "fix.worktreeDir", does: "creates git worktrees in this directory", risky: (v, root) => typeof v === "string" && outside(root, v) },
   { key: "agents.sandbox.mode", does: "decides whether agents run in a sandbox", risky: (v) => v !== "require" && v !== "auto" },
   { key: "agents.sandbox.allowRead", does: "lets sandboxed agents read these paths", risky: (v) => Array.isArray(v) && v.length > 0 },

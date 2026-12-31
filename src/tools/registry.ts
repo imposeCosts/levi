@@ -37,8 +37,9 @@ import { clip, wrapUntrusted } from "../util/untrusted.js";
  *  - reachability: checks whether the project reaches a known vulnerability (read-only)
  *  - hunt:         reads the project's own code and looks for vulnerabilities (read-only)
  *  - pipeline:     follows secrets and untrusted input through CI workflows (read-only)
+ *  - browser:      writes the steps that show a vulnerability in a browser; levi carries them out (read-only)
  */
-export const Role = z.enum(["threat-model", "verify", "fix", "test", "review", "deps", "plan", "upgrade", "chat", "malware", "tooling", "reachability", "pipeline", "hunt"]);
+export const Role = z.enum(["threat-model", "verify", "fix", "test", "review", "deps", "plan", "upgrade", "chat", "malware", "tooling", "reachability", "pipeline", "hunt", "browser"]);
 export type Role = z.infer<typeof Role>;
 
 export interface ToolContext {
@@ -100,7 +101,7 @@ function applyEdit(ctx: ToolContext, p: string, oldText: string, newText: string
   return `edited ${p}`;
 }
 
-const READ_ROLES: Role[] = ["threat-model", "verify", "fix", "test", "review", "deps", "plan", "upgrade", "chat", "malware", "tooling", "reachability", "pipeline", "hunt"];
+const READ_ROLES: Role[] = ["threat-model", "verify", "fix", "test", "review", "deps", "plan", "upgrade", "chat", "malware", "tooling", "reachability", "pipeline", "hunt", "browser"];
 
 export const TOOLS: ToolDef[] = [
   def({
@@ -319,7 +320,7 @@ export const TOOLS: ToolDef[] = [
 // What the programs say is only a place: the text of each line comes from the project itself, through
 // visiblePath, so that an answer cannot show an ignored file.
 function CODE_TOOLS(): ToolDef[] {
-  const roles: Role[] = ["threat-model", "hunt", "verify", "fix", "review", "plan", "upgrade", "chat", "reachability"];
+  const roles: Role[] = ["threat-model", "hunt", "verify", "fix", "review", "plan", "upgrade", "chat", "reachability", "browser"];
   const symbol = z.string().min(1).max(200).describe("Name of a function or method, without brackets");
   const file = z.string().max(400).optional().describe("The file it is defined in, when several have the name");
   const at = (ctx: ToolContext, rel: string, line: number): string | null => {

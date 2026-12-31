@@ -1,8 +1,8 @@
-import { confirm } from "@inquirer/prompts";
+import { checkbox, confirm } from "@inquirer/prompts";
 import { ProjectState } from "../config/state.js";
 import { loadUserConfigRaw, saveUserSettings, userConfigFile } from "../config/user.js";
-import { installSkills, skillsHome, TOB_COMMIT, TOB_COMMIT_DATE, TOB_REPO } from "../skills/trailofbits.js";
-import { currentPlatform, fetchReleases, hashSource, installPick, isCurrent, ownVersion, type Pick, pickRelease, TOOLS, toolsHome, zipBlocked } from "../setup/tools.js";
+import { installSkills, skillsHome, skillsInstalled, TOB_COMMIT, TOB_COMMIT_DATE, TOB_REPO } from "../skills/trailofbits.js";
+import { currentPlatform, fetchReleases, hashSource, installPick, isCurrent, ownVersion, type Pick, pickRelease, type Platform, TOOLS, toolsHome, zipBlocked } from "../setup/tools.js";
 import { type GuardDogPlan, guardDogCurrent, installGuardDog, planGuardDog } from "../setup/guarddog.js";
 import { markUpdated } from "../setup/reminder.js";
 import { pullRules, ruleRepos } from "../setup/rule-repos.js";
@@ -45,6 +45,32 @@ function useJoern(dryRun: boolean): void {
   }
 }
 
+const SKILLS = "trailofbits-skills";
+
+/**
+ * Tick what to install: the usual tools start on, the big or special ones off. What is already here
+ * is not asked about; rules that levi installed are kept, so that they are brought up to date.
+ */
+async function chooseTools(platform: Platform, force: boolean): Promise<string[]> {
+  const keep: string[] = [];
+  const here: string[] = [];
+  const choices: { name: string; value: string; checked: boolean }[] = [];
+  const offer = (name: string, role: string, checked: boolean) => choices.push({ name: `${name.padEnd(18)} ${role}`, value: name, checked });
+  for (const t of TOOLS.filter((x) => !x.only || x.only === platform.os)) {
+    const installed = t.kind === "data" ? await ownVersion(t) : await which(t.bin);
+    if (!installed || force) offer(t.name, `${t.role}${t.name === "joern" ? "; 1.8 GB, needs Java 21" : ""}`, !t.optional);
+    else if (t.kind === "data") keep.push(t.name);
+    else here.push(t.name);
+  }
+  if (!(await which("guarddog")) || force) offer("guarddog", "heuristics for malicious packages; 120 MB, needs uv", false);
+  else here.push("guarddog");
+  if (!skillsInstalled() || force) offer(SKILLS, "security skills that levi's agents read as instructions", false);
+  else here.push(SKILLS);
+  if (here.length) log.info(dim(`  already installed: ${here.join(", ")}`));
+  if (!choices.length) return keep;
+  return [...keep, ...(await checkbox({ message: "Install which? (space switches one on or off, enter confirms)", choices, pageSize: 15 }))];
+}
+
 /**
  * `levi setup`: install the scanners levi drives (opengrep, gitleaks,
  * osv-scanner, trivy, zizmor) and the code index (codegraph) from their GitHub releases, honouring the same
@@ -55,13 +81,21 @@ export async function setup(root: string, opts: SetupOptions): Promise<number> {
   const platform = currentPlatform();
   const state = new ProjectState(root);
   const minAge = opts.minAge ?? (state.exists() ? state.depPolicy().cooldownDays : 7);
-  const wanted = opts.tools?.length ? opts.tools : TOOLS.filter((t) => !t.optional && (!t.only || t.only === platform.os)).map((t) => t.name);
+  const choose = !opts.tools?.length && !opts.update && !opts.yes && !opts.dryRun && canAsk();
+  const chosen = choose ? await chooseTools(platform, !!opts.force) : null;
+  if (chosen?.length === 0) {
+    log.info("nothing to install");
+    return 0;
+  }
+  const skills = !!chosen?.includes(SKILLS);
+  const wanted = chosen ? chosen.filter((n) => n !== SKILLS) : opts.tools?.length ? opts.tools : TOOLS.filter((t) => !t.optional && (!t.only || t.only === platform.os)).map((t) => t.name);
   const unknown = wanted.filter((w) => w !== "guarddog" && !TOOLS.some((t) => t.name === w));
   if (unknown.length) throw new Error(`unknown tool(s): ${unknown.join(", ")} (known: ${[...TOOLS.map((t) => t.name), "guarddog"].join(", ")})`);
 
-  log.step(
-    opts.update ? `looking for newer scanners and rules, at least ${minAge} days old` : `checking ${wanted.join(", ")} for ${platform.os}/${platform.arch} — releases at least ${minAge} days old`,
-  );
+  if (opts.update || wanted.length)
+    log.step(
+      opts.update ? `looking for newer scanners and rules, at least ${minAge} days old` : `checking ${wanted.join(", ")} for ${platform.os}/${platform.arch} — releases at least ${minAge} days old`,
+    );
   const picks: Pick[] = [];
   let failures = 0;
   const missing: string[] = [];
@@ -137,7 +171,9 @@ export async function setup(root: string, opts: SetupOptions): Promise<number> {
   for (const d of repos) log.info(`  ${bold("+")} rules in ${d}  ${dim("[git pull --ff-only]")}`);
   if (missing.length) log.info(dim(`  not installed: ${missing.join(", ")} (levi setup installs them)`));
 
-  const total = picks.length + (dog ? 1 : 0) + repos.length;
+  if (skills) log.info(`  ${bold("+")} ${SKILLS}  ${TOB_REPO} at ${TOB_COMMIT.slice(0, 12)} (${TOB_COMMIT_DATE}), CC BY-SA 4.0`);
+
+  const total = picks.length + (dog ? 1 : 0) + (skills ? 1 : 0) + repos.length;
   const finish = () => {
     if (!failures && !opts.dryRun && (opts.update || !opts.tools?.length)) markUpdated();
     if (opts.update) {
@@ -175,6 +211,14 @@ export async function setup(root: string, opts: SetupOptions): Promise<number> {
       log.ok(`guarddog ${dog.want}`);
     } catch (e) {
       log.error((e as Error).message);
+      failures++;
+    }
+  }
+  if (skills) {
+    try {
+      log.ok(`${await installSkills()} skills installed in ${skillsHome()}`);
+    } catch (e) {
+      log.error(`${SKILLS}: ${(e as Error).message}`);
       failures++;
     }
   }

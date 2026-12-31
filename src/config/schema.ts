@@ -208,6 +208,28 @@ export const Config = z.object({
       slaDays: z.record(Severity, z.number().int().positive()).default({ critical: 7, high: 30, medium: 90, low: 180, info: 365 }),
     })
     .prefault({}),
+  /**
+   * Try vulnerabilities, and the fixes for them, in a real browser against your app. Off until `start` is
+   * set. levi starts the app from a separate checkout, in a sandbox (Linux with bubblewrap).
+   */
+  browser: z
+    .object({
+      /** argv that starts the app, e.g. ["npm", "run", "dev"]. Exploits are sent to it: use test data only. */
+      start: z.array(z.string()).optional(),
+      /** Where it then answers: this machine only, on a port that nothing else uses. */
+      url: z
+        .string()
+        .regex(/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?\/?$/, "must be http(s)://localhost, 127.0.0.1 or [::1], with an optional port and no path")
+        .default("http://127.0.0.1:3000"),
+      /** Directory of the app, relative to the repository. */
+      dir: z.string().default("."),
+      /** Extra environment variables for the app. Not for secrets: this file is committed. */
+      env: z.record(z.string().regex(/^[A-Za-z_]\w*$/), z.string()).default({}),
+      readySeconds: z.number().int().min(1).max(600).default(90),
+      /** Findings per scan, and per `levi validate` without ids. */
+      maxFindings: z.number().int().min(1).max(50).default(5),
+    })
+    .prefault({}),
   fix: z
     .object({
       minSeverity: Severity.default("medium"),
@@ -624,6 +646,8 @@ export const LedgerEntry = Finding.extend({
   fix: z.object({ branch: z.string(), commit: z.string().optional(), patch: z.string().optional(), /** That the fix is complete. */ estimate: Estimate.optional() }).optional(),
   /** Whether your code reaches the vulnerable part of this package, as an agent traced it. Says where to look first, nothing more. */
   reachability: z.object({ verdict: z.enum(["reachable", "not-found", "unknown"]), path: z.array(z.string()), why: z.string(), version: z.string(), at: z.string() }).optional(),
+  /** Whether levi saw the vulnerability work in a browser. "not-shown" proves nothing. */
+  browser: z.object({ verdict: z.enum(["shown", "not-shown"]), why: z.string(), at: z.string(), head: z.string() }).optional(),
   /** That the finding is real, from the optional decision model. Decides nothing. */
   estimate: Estimate.optional(),
   /** Open when `levi scan --baseline` ran: known debt that does not fail scans (legacy projects). */

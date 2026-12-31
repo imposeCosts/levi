@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { setup } from "../src/commands/setup.js";
@@ -7,7 +7,7 @@ import type { ProjectState } from "../src/config/state.js";
 import { binDir, currentPlatform, fetchReleases, type Release, TOOLS, toolsHome } from "../src/setup/tools.js";
 import { agents } from "./agents.js";
 import { registries, sha, tarGz } from "./registry-world.js";
-import { answers, capture, git, isolate, levi, programs, ran, repo, sarif, setTty, stubFetch, tmp, write } from "./support.js";
+import { answers, asked, capture, git, isolate, levi, programs, ran, repo, sarif, setTty, stubFetch, tmp, write } from "./support.js";
 
 vi.mock("../src/util/exec.js", async (orig) => (await import("./support.js")).fakeExec(await orig()));
 vi.mock("@inquirer/prompts", async () => (await import("./support.js")).fakePrompts());
@@ -357,8 +357,73 @@ describe("levi setup", () => {
     for (const t of TOOLS) programs.set(t.bin, () => "");
     write(toolsHome(), { "yara-rules/v1.0/yara-rules-core.yar": "rule x {}" });
     serve([release([asset("yara-forge-rules-core.zip", raw)])]);
+    answers.push([]);
     expect(await setup(levi(repo()).root, {})).toBe(0);
     expect(io.err()).toContain("everything is already installed");
+  });
+
+  describe("the list to tick", () => {
+    type List = { choices: { value: string; checked: boolean }[] };
+    let list: Record<string, boolean>;
+    /** Answers the list with `pick`, and keeps what it offered. */
+    const tick = (pick: string[]) => (o: List) => ((list = Object.fromEntries(o.choices.map((c) => [c.value, c.checked]))), pick);
+    const usual = TOOLS.filter((t) => !t.optional && (!t.only || t.only === p.os)).map((t) => t.name);
+
+    beforeEach(() => {
+      list = {};
+      asked.length = 0;
+      setTty(true);
+      rmSync(path.join(toolsHome(), "yara-rules"), { recursive: true, force: true }); // left by an earlier test
+      serve([release([asset(og, raw)])]);
+    });
+
+    it("starts with the usual tools on and the optional ones off", async () => {
+      answers.push(tick(["opengrep"]), true);
+      expect(await setup(tmp(), {})).toBe(0);
+      expect(Object.keys(list).filter((n) => list[n])).toEqual(usual);
+      expect(list).toMatchObject({ guarddog: false, "trailofbits-skills": false, ...(p.os === "linux" ? { joern: false } : {}) });
+      expect(io.err()).toContain("checking opengrep for");
+      expect(existsSync(path.join(toolsHome(), "opengrep", "v1.0"))).toBe(true);
+    });
+
+    it("installs nothing when nothing is ticked", async () => {
+      answers.push(tick([]));
+      expect(await setup(tmp(), {})).toBe(0);
+      expect(io.err()).toContain("nothing to install");
+      expect(asked).toHaveLength(1);
+    });
+
+    it("leaves out what is installed, unless with --force", async () => {
+      programs.set("gitleaks", () => "");
+      answers.push(tick([]), tick([]));
+      await setup(tmp(), {});
+      expect(list).not.toHaveProperty("gitleaks");
+      expect(io.err()).toContain("already installed: gitleaks");
+      await setup(tmp(), { force: true });
+      expect(list).toHaveProperty("gitleaks", true);
+    });
+
+    it("installs the skills when they are ticked, after the one question", async () => {
+      programs.set("git", (a, o) => (a.includes("checkout") && write(o.cwd!, { "plugins/p/skills/s/SKILL.md": "---\ndescription: d\n---\n" }), ""));
+      answers.push(tick(["trailofbits-skills"]), false, tick(["trailofbits-skills"]), true);
+      expect(await setup(tmp(), {})).toBe(1);
+      expect(io.err()).not.toContain("skills installed");
+      expect(await setup(tmp(), {})).toBe(0);
+      expect(io.err()).toContain("1 skills installed");
+      programs.set("git", () => ({ exitCode: 128, stderr: "no network" }));
+      answers.push(tick(["trailofbits-skills"]), true);
+      expect(await setup(tmp(), { force: true })).toBe(1);
+      expect(io.err()).toContain("trailofbits-skills: git init failed: no network");
+    });
+
+    it("does not ask with --yes, --dry-run, named tools or no terminal", async () => {
+      await setup(tmp(), { yes: true });
+      await setup(tmp(), { dryRun: true });
+      await setup(tmp(), { tools: ["opengrep"], dryRun: true });
+      setTty(false);
+      await setup(tmp(), { force: true }).catch(() => {});
+      expect(asked).toEqual([]);
+    });
   });
 
   it("uses gh when it is logged in", async () => {

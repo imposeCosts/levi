@@ -12,7 +12,7 @@ import type { AgentResult } from "./backend.js";
  * model solves what, and at what cost. No code, no paths, no text of a finding; nothing is sent.
  */
 
-export const CHECKS = ["no-change", "scope", "rescan", "recheck", "options", "regression-test", "tests", "review", "agent-error", "with-patch", "without-patch"] as const;
+export const CHECKS = ["no-change", "scope", "rescan", "recheck", "options", "regression-test", "tests", "browser", "review", "agent-error", "with-patch", "without-patch"] as const;
 export type FailedCheck = (typeof CHECKS)[number];
 
 const Outcome = z.object({

@@ -14,7 +14,7 @@ import { openAgentBox, type SandboxMounts } from "./sandbox.js";
 import { limitNotice } from "./usage-limit.js";
 
 /** Roles that only read: Cursor runs them in its read-only "ask" mode. */
-const READ_ONLY: Role[] = ["verify", "review", "plan", "chat", "malware", "tooling", "reachability", "pipeline", "hunt"];
+const READ_ONLY: Role[] = ["verify", "review", "plan", "chat", "malware", "tooling", "reachability", "pipeline", "hunt", "browser"];
 
 /**
  * Shells out to the user's own Cursor CLI (`cursor-agent -p`, their Cursor

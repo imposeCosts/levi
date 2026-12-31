@@ -16,7 +16,7 @@ Agents can ask about the structure of your code instead of reading and searching
 
 CodeGraph and Joern run only on Linux and only in bubblewrap, without network and without your home directory. They get a copy of the source files that git does not ignore. The index is kept in `~/.cache/levi/index`, never in the project, and is made again when the code changes; levi deletes old ones. CodeGraph's telemetry is off. `levi scan` builds the index before its agents start. If that fails, levi says so and the agents read and search as before.
 
-`levi setup joern` installs Joern and switches it on in your own settings (`~/.config/levi/config.yaml`). A plain `levi setup` leaves it out, because it is a download of about 1.8 GB. It needs `unzip`, Java 21 or newer, about 4.6 GB of free disk space while it installs, and up to 4 GB of memory when it runs. levi checks the first three before it downloads, applies the cooldown and the SHA-256 check, and removes older Joern versions that it installed. To choose per project, in `.levi/config.yaml`:
+`levi setup joern` installs Joern and switches it on in your own settings (`~/.config/levi/config.yaml`). In the list that a plain `levi setup` shows it starts unticked, and `levi setup -y` leaves it out, because it is a download of about 1.8 GB. It needs `unzip`, Java 21 or newer, about 4.6 GB of free disk space while it installs, and up to 4 GB of memory when it runs. levi checks the first three before it downloads, applies the cooldown and the SHA-256 check, and removes older Joern versions that it installed. To choose per project, in `.levi/config.yaml`:
 
 ```yaml
 codeIndex:

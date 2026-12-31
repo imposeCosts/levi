@@ -43,6 +43,7 @@ How `init` and `scan` behave, and what each switch costs or sends: [Scanning](sc
 ## Fix them
 
 ```bash
+levi validate                  # try open findings in a real browser on a test copy of your app (needs browser.start)
 levi fix                       # patch open findings ≥ fix.minSeverity on branch levi/fix-<stamp>
 levi fix semgrep:703e          # just one finding (fingerprint prefix)
 levi fix --max 3 --pr          # at most 3, then push and open a draft PR
@@ -110,3 +111,4 @@ More: [legacy projects](legacy.md).
 | `scan` | 2 when open findings at or above `--min-severity` (default `medium`) remain; false positives found by verification and baseline findings do not count (`--include-baseline` counts them) |
 | `deps` | 3 if anything was blocked, 2 if anything is on hold, 0 otherwise |
 | `fix` | 0 when at least one patch was committed |
+| `validate` | 2 when a vulnerability was shown to work, 1 when nothing could be tried, 0 otherwise (not proof that it is safe) |

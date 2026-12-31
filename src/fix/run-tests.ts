@@ -32,7 +32,7 @@ export function cloneTestCommand(root: string, cfg: Config): string[] | undefine
 }
 
 /** Installs what the lockfile in `dir` names, without install scripts. Returns why it could not. */
-async function install(root: string, dir: string): Promise<string | null> {
+export async function install(root: string, dir: string): Promise<string | null> {
   const at = path.join(root, dir);
   const has = (f: string) => existsSync(path.join(at, f));
   let argv: string[] | null = null;

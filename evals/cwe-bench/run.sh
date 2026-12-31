@@ -8,7 +8,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); what=${1:-smoke}; [ $# -gt 0 ] && shift
 venv=$here/../.cache/cwe-bench/venv; harbor=0.31.0
 repo=https://huggingface.co/datasets/collinear-ai/cwe-bench; set=cwe-bench@2.0.1
-if ! "$venv/bin/python" -c "import importlib.metadata as m; assert m.version('harbor') == '$harbor'" 2>/dev/null; then
+if ! "$venv/bin/python" -c "import importlib.metadata as m; assert m.version('harbor') == '$harbor'" 2>/dev/null || ! "$venv/bin/harbor" --version >/dev/null 2>&1; then
   uv venv -q --clear --python 3.12 "$venv"
   uv pip install -q --python "$venv/bin/python" --exclude-newer 2026-12-22 "harbor==$harbor"
 fi

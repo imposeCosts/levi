@@ -73,13 +73,15 @@ levi's own dependencies are under the same supply-chain rules it applies to your
 
 ```bash
 levi setup --dry-run                # what would be installed, from which release, verified how
-levi setup                          # install whatever is missing (asks first; -y to skip)
+levi setup                          # tick what to install (-y: the usual tools, without asking)
 levi setup opengrep zizmor --force  # (re)install specific tools
 levi setup guarddog                 # heuristics for malicious packages (120 MB, needs uv)
 levi update                         # newer versions of what levi installed, and newer malware rules
 ```
 
 `levi setup` installs **opengrep, gitleaks, osv-scanner, trivy, zizmor, yara-x** with **yara-rules** and, on Linux, **codegraph** from their GitHub releases, with the same rules as the dependency gate:
+
+At a terminal, `levi setup` first shows a list of what is not installed yet. The tools above start ticked; **joern**, **guarddog** and the **Trail of Bits skills** start unticked. Space switches one on or off. With `-y` or without a terminal there is no list, and only the tools above are installed.
 
 - **Cooldown**: it uses the newest stable release published at least 7 days ago (`cooldownDays` from `.levi/dep-policy.yaml`, or `--min-age <days>`). Drafts and pre-releases are skipped. A newer release that is still too young is shown as skipped.
 - **Verified**: the download's SHA-256 must match GitHub's per-asset digest, or the release's checksums file. A release with neither is refused. When a release ships a cosign signature (opengrep does) and `cosign` is installed, the signature is checked against the project's release workflow identity. `--require-signatures` makes that mandatory.
@@ -261,7 +263,7 @@ The choice is saved as `findings.store` (`local` or `repo`) in `.levi/config.yam
 Settings come from two places: your own `~/.config/levi/config.yaml` (`$XDG_CONFIG_HOME/levi`), which only you write, and the repository's `.levi/config.yaml`, which anyone who can commit can write. The repository wins, except in two places:
 
 - **Which agents you use and how they are set up** (`agents`, `backends`) is yours: your file overrides the repository's. Put your backend order, models and per-role choices there.
-- **Settings that run commands or send data** come from the repository only if you approve them: `fix.testCommand`, `fix.regressionTests.fileCommand`, `fix.worktreeDir` outside the repo, a remote `backends.ollama.host`, `passEnv` for opencode/Cursor, rule files outside the repo, and anything that loosens the agent sandbox. levi shows the exact value once and asks; the answer is stored as a hash in `~/.config/levi/trust.json`, so a changed value asks again. Without a terminal, such a setting is replaced by your own value or the default unless you pass `--trust-repo-config`. Commands levi detects itself (`npm test`, `go test ./...`, …) need no approval.
+- **Settings that run commands or send data** come from the repository only if you approve them: `fix.testCommand`, `fix.regressionTests.fileCommand`, `browser.start`, `fix.worktreeDir` outside the repo, a remote `backends.ollama.host`, `passEnv` for opencode/Cursor, rule files outside the repo, and anything that loosens the agent sandbox. levi shows the exact value once and asks; the answer is stored as a hash in `~/.config/levi/trust.json`, so a changed value asks again. Without a terminal, such a setting is replaced by your own value or the default unless you pass `--trust-repo-config`. Commands levi detects itself (`npm test`, `go test ./...`, …) need no approval.
 
 This is what makes it reasonably safe to run levi on a repository you did not write: a pull request cannot change what your machine runs.
 
@@ -381,6 +383,7 @@ levi reads untrusted code, scanner output, package metadata and READMEs, and pas
 - **levi's tools are scoped per role.** Only the fix agent can edit code, through `edit_file`, and the test agent can only write test files. Both are confined to the worktree with realpath checks. Verify, review, threat-model and deps agents are read-only. The deps agent cannot install anything: deterministic code applies updates with install scripts disabled (`--ignore-scripts`, `--no-scripts --no-plugins`, `--package-lock-only`).
 - **The code index sees only what agents may see.** CodeGraph and Joern run without network, on a copy without ignored files and without their own settings files from the project. levi takes only places from their answers and reads each line from the project itself. If the sandbox does not work, they do not run.
 - **Tests in a project without a test command** run in a sandbox without network or home directory, with the project read-only.
+- **Exploits in a browser**, off until you set `browser.start`: the agent only writes steps, and levi carries them out. The app runs in a sandbox without your home directory and tokens, but with network, so connect it to test data only. The browser has an empty profile and reaches only that app.
 - **Agent lockdown, off by default**: `agents.lockdown: true` takes away the agents' own tools. Without it they work only in a sandbox without ignored files or your home directory; see [Agent lockdown](#agent-lockdown).
 - **Packages, skills and hooks an agent reads** are shown as a copy with changed file names in a folder of its own, outside the project. The agent must return a code from the index of that folder, so an answer given without opening it counts as failed, and failed is a hold.
 - **Findings and reports stay out of git** unless you share them. `.levi/private/` ignores itself, so it does not depend on a `.gitignore` the repository wrote, and levi refuses to write there through a symlink. A changed setting moves and publishes nothing.

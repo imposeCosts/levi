@@ -94,7 +94,7 @@ for t in tasks:
         r = load(f, {})
         rewards = (r.get("verifier_result") or {}).get("rewards")
         timeout = "AgentTimeout" in str((r.get("exception_info") or {}).get("exception_type"))
-        if not rewards and not timeout:
+        if not timeout and (not rewards or r.get("exception_info")):
             continue
         ok = bool(rewards) and float(rewards.get("reward", next(iter(rewards.values())))) >= 1
         c = (r.get("agent_result") or {}).get("cost_usd")
@@ -135,7 +135,7 @@ tr{{break-inside:avoid}} .score{{font-size:28px;font-weight:600;margin:6px 0}} .
 </style></head><body>
 <h1>levi benchmark report</h1>
 <p>{'All suites finished.' if done else '<b>Interim: the run is not finished.</b>'} Generated {time.strftime('%Y-%m-%d %H:%M')}.
-Backend {esc(meta.get('backend', '–'))}, model <code>{esc(meta.get('model', '–'))}</code> (claude-opus-5-6 when checked at the start). levi commit {esc(meta.get('commit', '–'))}{' with uncommitted changes' if meta.get('dirty') else ''}. Started {esc(meta.get('started', '–'))}. One try per case.</p>
+Backend {esc(meta.get('backend', '–'))}, model <code>{esc(meta.get('model', '–'))}</code>. levi commit {esc(meta.get('commit', '–'))}{' with uncommitted changes' if meta.get('dirty') else ''}. Started {esc(meta.get('started', '–'))}. One try per case.</p>
 {summary}
 <div class="note"><b>Before comparing with published numbers</b><ul>
 <li>levi runs outside the benchmark containers, so it cannot run the project's tests while fixing. Other agents can.</li>

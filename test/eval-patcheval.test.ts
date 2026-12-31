@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readLocation } from "../evals/lib/solve.ts";
+import { agentOutage, readLocation } from "../evals/lib/solve.ts";
 import { interval, type PatchCase, pick, sample } from "../evals/patcheval/lib.ts";
 
 const make = (n: number, language: string): PatchCase => ({
@@ -58,5 +58,13 @@ describe("readLocation", () => {
   it("refuses anything else", () => {
     for (const file of ["../x", "/etc/passwd", "src", "src/none.js", "link", "", undefined]) expect(readLocation({ file, line: 1 }, dir)).toBeNull();
     expect(readLocation("no object", dir)).toBeNull();
+  });
+});
+
+describe("agentOutage", () => {
+  it("sees a spent limit or a lost login, and nothing else", () => {
+    expect(agentOutage("ok\n✗ hunt agent · read a.c failed: You've hit your 5-hour limit · resets 1am")).toMatch(/limit/);
+    expect(agentOutage("✗ hunt agent failed: claude failed: not logged in: Authentication required")).toMatch(/logged in/);
+    expect(agentOutage("critical a.js:1 login has no rate limit\n✓ committed")).toBeUndefined();
   });
 });

@@ -50,6 +50,10 @@ For high and critical package vulnerabilities, the `reachability` agent traces t
 
 It looks at no more than 10 packages per scan, once per version, and skips Go findings that already have a calls answer. It decides the order within a severity only: it never lowers one or closes a finding. Turn it off with `triage.reachability: false`; `--no-verify` skips it too.
 
+### In a browser
+
+With `browser.start` set, levi tries new findings of high and critical severity on your running app, at most `browser.maxFindings` per scan, and marks those that work "shown in a browser". See [In a real browser](fix-gates.md#in-a-real-browser).
+
 ### Is the vulnerable code used?
 
 This works without an agent. For Go, osv-scanner follows the calls ("vulnerable code is called" / "not called"). For npm, levi looks where your own code imports the package ("imported at src/a.js:3" / "no import found").

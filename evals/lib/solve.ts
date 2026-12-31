@@ -58,6 +58,11 @@ export interface Located {
   title: string;
 }
 
+/** The first line that shows an agent could not work, when there is one. */
+export function agentOutage(log: string): string | undefined {
+  return log.split("\n").find((l) => /(failed|pausing):.*(hit your [^·]*limit|usage limit|not logged in|authentication required|rate.?limit)/i.test(l))?.trim().slice(0, 400);
+}
+
 /** The place an agent named, when it is a real file inside the checkout. */
 export function readLocation(answer: unknown, dir: string): Located | null {
   const a = (answer ?? {}) as Partial<Record<keyof Located, unknown>>;
@@ -116,12 +121,14 @@ async function solve(dir: string, mode: "report" | "audit", briefFile: string): 
   };
 
   /** One levi command, stopped with everything it started when the time is up. */
+  let log = "";
   const levi = (...args: string[]) =>
     new Promise<{ code: number | null; output: string }>((resolve, reject) => {
       const p = spawn("node", [CLI, "--trust-repo-config", ...args], { cwd: dir, detached: true, stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" } });
       let output = "";
       const take = (b: Buffer) => {
         output += b;
+        log += b;
         process.stderr.write(b);
       };
       p.stdout.on("data", take);
@@ -254,6 +261,10 @@ async function solve(dir: string, mode: "report" | "audit", briefFile: string): 
   }
   for (const u of runTotals(dir)) add(u);
   res.seconds = Math.round((Date.now() - t0) / 1000);
+  // A run cut short by a spent limit, a lost login or no answering agent says nothing about levi.
+  const outage = agentOutage(log);
+  if (outage) res.error = outage;
+  else if (!res.error && !res.timedOut && !res.patch && res.usage.output_tokens === 0 && res.usage.input_tokens === 0) res.error = `no agent answered: ${res.note ?? "see the log"}`;
   return res;
 }
 

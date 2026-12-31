@@ -124,8 +124,8 @@ export interface OpenProcess {
   stderrTail: () => string;
   /** Resolves when the process has ended, however it ended. Never rejects. */
   exited: Promise<{ exitCode: number; timedOut: boolean }>;
-  /** Closes its input, which ends a well-behaved program, then stops it. Resolves when it is gone. */
-  stop: () => Promise<void>;
+  /** Closes its input, which ends a well-behaved program, then stops it; `now`: without waiting for that. Resolves when it is gone. */
+  stop: (now?: boolean) => Promise<void>;
 }
 
 const STDERR_TAIL = 16_000;
@@ -170,9 +170,9 @@ export function open(cmd: string, args: string[], opts: Pick<RunOptions, "cwd" |
     stdout: child.stdout,
     stderrTail: () => tail,
     exited,
-    stop: async () => {
+    stop: async (now = false) => {
       child.stdin.end();
-      const timer = setTimeout(() => child.kill(), LEAVE_MS);
+      const timer = setTimeout(() => child.kill(), now ? 0 : LEAVE_MS);
       // Nobody reads its output any more: a full pipe must not keep it from ending.
       child.stdout.resume();
       await exited;

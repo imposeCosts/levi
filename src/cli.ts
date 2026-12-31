@@ -171,7 +171,10 @@ program
   .description(
     "install the scanners (opengrep, gitleaks, osv-scanner, trivy, zizmor, yara-x with its rules) and, on Linux, the code index (codegraph) from GitHub releases: cooldown-aged, checksum-verified",
   )
-  .argument("[tools...]", "only these tools; joern (1.8 GB, needs Java 21) and guarddog (120 MB, needs uv) are installed only when named")
+  .argument(
+    "[tools...]",
+    "only these tools (default: at a terminal you tick them, else the usual ones); joern (1.8 GB, needs Java 21) and guarddog (120 MB, needs uv) are installed only when ticked or named",
+  )
   .option("--dry-run", "show what would be installed")
   .option("-y, --yes", "install without asking")
   .option("--force", "reinstall tools that are already on PATH")
@@ -341,6 +344,14 @@ program
   .option("--baseline", "record every open finding as known debt: later scans fail only on new findings (for legacy projects)")
   .option("--include-baseline", "count baseline findings in the exit code too")
   .action((o) => main(async () => (await import("./commands/scan.js")).scan(root(), o)));
+
+program
+  .command("validate")
+  .description("try open findings in a real browser on a test copy of your app (needs browser.start in .levi/config.yaml); exits 2 when one was shown to work, 1 when nothing could be tried")
+  .argument("[ids...]", "finding fingerprints (or prefixes); default: the most severe ones that show in a browser")
+  .addOption(backendOpt())
+  .option("--max <n>", "at most this many findings", (v) => Number(v))
+  .action((ids: string[], o) => main(async () => (await import("./commands/validate.js")).validate(root(), ids, o)));
 
 program
   .command("status")

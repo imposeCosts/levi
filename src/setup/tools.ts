@@ -50,7 +50,7 @@ export interface ToolSpec {
   asset: (name: string, p: Platform) => boolean;
   /** raw = the asset is the binary; tar.gz = extract `bin` from it; bundle, zip = a program that needs all files of its archive; data = the file `bin` from a zip, not a program. */
   kind: "raw" | "tar.gz" | "bundle" | "zip" | "data";
-  /** Installed only when it is named: big, and off by default in levi. */
+  /** Installed only when it is ticked or named: big, and off by default in levi. */
   optional?: boolean;
   /** Other programs in the archive to link (kind zip). */
   also?: string[];

@@ -15,6 +15,7 @@ import { runStamp } from "../git/worktree.js";
 import { ledgerReport, riskSection } from "../report/markdown.js";
 import { scanRepo } from "../scanners/run.js";
 import { hunt, recheckHunted } from "../triage/hunt.js";
+import { tryNewFindings } from "../triage/browser.js";
 import { checkReachability } from "../triage/reachability.js";
 import { failingFindings, markBaseline, mergeScan, openFindings } from "../triage/ledger.js";
 import { agentBadge } from "../util/agent-ui.js";
@@ -104,6 +105,7 @@ export async function runScan(root: string, opts: ScanOptions): Promise<{ exitCo
     if (agentsOn) await recheckHunted(root, state, opts);
     await verifyFindings(root, state, opts);
     await checkReachability(root, state, opts);
+    if (agentsOn) await tryNewFindings(root, state, opts);
   } else log.info("no agent read the code or checked the findings (--no-verify)");
 
   const final = state.ledger();

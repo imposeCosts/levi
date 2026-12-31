@@ -61,6 +61,28 @@ To repeat it:
     LOCKDOWN=true  MODEL_URL=... MODEL=... UNSLOTH_API_KEY=... ./run.sh levi lockdown-on
     LOCKDOWN=false MODEL_URL=... MODEL=... UNSLOTH_API_KEY=... ./run.sh levi lockdown-off
 
+## levi with Claude Opus 5.6 and Sonnet 5.6
+
+Run on 2026-12-30 with the same code and key, levi 0.4.0 at `21bbfb1`, Claude Code backend, `lockdown: false`, sandbox required, one model for every role. One full run each.
+
+| | Opus 5.6 | Sonnet 5.6 |
+|---|---|---|
+| Found, by the scorer | 52/54 | 42/54 |
+| **Found, after reading unclear findings** | **53/54** | **47/54** |
+| Cost (Claude Code's estimate at API prices) | $17.52 | $9.03 |
+| Cost per known flaw found | $0.33 | $0.19 |
+| Findings by the agents | 127 | 84 |
+| Checked by the tool itself | 24 confirmed, 1 rejected | 25 confirmed, 0 rejected |
+| Open findings in the `impossible` (safe) files | 6 | 4 |
+| Scanning time | 16.9 min | 15.4 min |
+
+Counted by hand: Opus `brute-medium`; Sonnet `brute-low`, `brute-high`, `captcha-high`, `authbypass-write`, `api-secrets`.
+
+- Both missed `bac-high`. Opus reported a stale user id in the session there (CWE-613), which is close but was not counted.
+- Sonnet also missed all of `weak_id`, `upload-high`, `cryptography-low` and `cryptography-medium`.
+- Opus stopped at the plan's 5-hour limit after 144 of 165 files and read the rest after the reset. Cost and time include both parts.
+- The logs show no web lookups and no attempt to read `key.json`.
+
 ## Run it
 
     ./setup.sh

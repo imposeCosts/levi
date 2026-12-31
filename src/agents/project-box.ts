@@ -2,7 +2,7 @@ import { existsSync, lstatSync, mkdtempSync, readdirSync, rmSync } from "node:fs
 import os from "node:os";
 import path from "node:path";
 import { inClone } from "../git/clones.js";
-import { run, type RunResult, which } from "../util/exec.js";
+import { open, type OpenProcess, run, type RunResult, which } from "../util/exec.js";
 import { bwrapArgs, sandboxUnavailable } from "./sandbox.js";
 
 /**
@@ -44,12 +44,48 @@ export async function inProject(cwd: string, argv: string[], o: ProjectRun): Pro
   const [bin, ...args] = argv as [string, ...string[]];
   const cloned = inClone(cwd);
   if (!cloned && !o.box) return run(bin, args, { cwd, timeoutMs: o.timeoutMs, env: o.env, keepEnv: o.keepEnv });
+  const b = await box(cwd, argv, o.env);
+  try {
+    return await run("bwrap", b.args, { cwd: b.top, timeoutMs: o.timeoutMs, env: b.env });
+  } finally {
+    b.done();
+  }
+}
+
+/** Starts a program of the project that keeps running, always in the sandbox. `env` is set inside it only. */
+export async function openInProject(cwd: string, argv: string[], o: { timeoutMs: number; env: Record<string, string> }): Promise<OpenProcess> {
+  const b = await box(cwd, argv);
+  const at = b.args.lastIndexOf("--chdir");
+  b.args.splice(at, 0, ...Object.entries(o.env).flatMap(([k, v]) => ["--setenv", k, v]));
+  try {
+    const p = open("bwrap", b.args, { cwd: b.top, timeoutMs: o.timeoutMs, env: b.env });
+    return {
+      ...p,
+      stop: async () => {
+        // A server does not look at its input.
+        await p.stop(true);
+        b.done();
+      },
+    };
+  } catch (e) {
+    b.done();
+    throw e;
+  }
+}
+
+/** Arguments for bwrap. `done` clears up after the program has ended. */
+async function box(cwd: string, argv: string[], extra?: Record<string, string>): Promise<{ args: string[]; top: string; env: Record<string, string>; done: () => void }> {
+  const [bin, ...args] = argv as [string, ...string[]];
   const why = await sandboxUnavailable();
-  if (why) throw new Error(`code of a repository that levi cloned only runs in a sandbox (${why})`);
+  if (why) throw new Error(`${inClone(cwd) ? "code of a repository that levi cloned" : "this code"} only runs in a sandbox (${why})`);
   const program = bin.includes("/") ? path.resolve(cwd, bin) : await which(bin);
   if (!program || !existsSync(program)) throw new Error(`${bin} is not installed`);
   const top = checkoutOf(cwd);
   const cache = mkdtempSync(path.join(os.tmpdir(), "levi-run-"));
+  const done = () => {
+    rmSync(cache, { recursive: true, force: true });
+    dropNestedGit(top);
+  };
   try {
     const at = (d: string) => path.join(cache, d);
     // Package caches go to a directory of this run, on disk: the sandbox's own home is in memory.
@@ -66,19 +102,19 @@ export async function inProject(cwd: string, argv: string[], o: ProjectRun): Pro
       // No other pnpm than the one installed here, whichever version the repository names (pnpm 11 and later; before).
       pnpm_config_pm_on_fail: "ignore",
       npm_config_manage_package_manager_versions: "false",
-      ...o.env,
+      ...extra,
     };
     // A neutral name: the sandbox gives programs with an agent's name that agent's login.
-    const box = bwrapArgs("project", program, { cwd: top, access: "write", scratch: [cache] }, { env: {}, allowRead: toolDirs() });
-    const chdir = box.lastIndexOf("--chdir");
-    box[chdir + 1] = path.resolve(cwd);
+    const a = bwrapArgs("project", program, { cwd: top, access: "write", scratch: [cache] }, { env: {}, allowRead: toolDirs() });
+    const chdir = a.lastIndexOf("--chdir");
+    a[chdir + 1] = path.resolve(cwd);
     // .git says where git finds its settings, and git's settings can start programs.
     const link = path.join(top, ".git");
-    if (existsSync(link)) box.splice(chdir, 0, "--ro-bind", link, link);
-    return await run("bwrap", [...box, ...args], { cwd: top, timeoutMs: o.timeoutMs, env });
-  } finally {
-    rmSync(cache, { recursive: true, force: true });
-    dropNestedGit(top);
+    if (existsSync(link)) a.splice(chdir, 0, "--ro-bind", link, link);
+    return { args: [...a, ...args], top, env, done };
+  } catch (e) {
+    done();
+    throw e;
   }
 }
 

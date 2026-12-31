@@ -170,7 +170,7 @@ def trial(task):
         text = f"{ex.get('exception_type', '')} {ex.get('exception_message', '')}".lower()
         graded = (r.get("verifier_result") or {}).get("rewards")
         # Out of time is levi's result; no agent, or a broken build, is not.
-        if graded or "agenttimeout" in text:
+        if "agenttimeout" in text or (graded and not ex):
             return r
     if job.exists():
         shutil.rmtree(job)

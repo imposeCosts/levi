@@ -23,6 +23,9 @@ import { neverFixed, scopeViolations } from "../fix/scope.js";
 import { acceptsOptions } from "../fix/option-injection.js";
 import { countReviews, type Reviewed, reviewedBy, reviewNote } from "../fix/reviewed.js";
 import { rescanFiles } from "../scanners/run.js";
+import { browserUnavailable, withApp } from "../browser/app.js";
+import type { Proof } from "../browser/script.js";
+import { inBrowser, prove, replay } from "../triage/browser.js";
 import { HUNT_TOOL, stillThere } from "../triage/hunt.js";
 import { openFindings } from "../triage/ledger.js";
 import type { ToolContext } from "../tools/registry.js";
@@ -49,6 +52,8 @@ export interface Attempt {
   rationale?: string;
   testNote?: string;
   regressionTest?: RegressionTestResult;
+  /** What a browser showed before and after the patch, when browser.start is set. */
+  browser?: string;
   /** Set on a committed fix. */
   reviewed?: Reviewed;
   /** That the committed fix is complete, from the optional decision model. No gate looks at it. */
@@ -115,6 +120,7 @@ export async function fix(root: string, opts: FixOptions): Promise<number> {
     `- Every patch: rescanned, ${cfg.fix.regressionTests.enabled ? `regression test written by a separate agent (kept only if it fails without the patch${cfg.fix.regressionTests.required ? "; required" : ""}), ` : ""}tests ${baselineTestsPass === true ? "passed" : "not gated"}`,
     `- Review: ${reviews || (cfg.fix.review ? "no patch was accepted" : "not reviewed (`fix.review` is off)")}`,
     "",
+    ...(results.some((r) => r.browser) ? [...results.filter((r) => r.browser).map((r) => `- In a browser, \`${r.location}\`: ${r.browser!.replace(/\s+/g, " ")}`), ""] : []),
     ...(estimated.length
       ? [
           `Estimates that a fix is complete, uncalibrated (${estimated[0]!.estimate!.model}): ${estimated.map((r) => `\`${r.location}\` ${percent(r.estimate!.p)}`).join(", ")}. No check uses them.`,
@@ -333,6 +339,22 @@ async function fixOne(
   const preexistingRules = new Map<string, number>();
   for (const x of before.findings) preexistingRules.set(`${x.ruleId}|${x.file}`, (preexistingRules.get(`${x.ruleId}|${x.file}`) ?? 0) + 1);
 
+  // The exploit as it works in a browser on the code before the patch: the patch has to stop it.
+  let proof: Proof | null = null;
+  if (cfg.browser.start?.length && inBrowser(f)) {
+    try {
+      const no = await browserUnavailable(env.stateRoot, cfg);
+      if (no) throw new Error(no);
+      const backend = await backendFor("browser", cfg);
+      const shown = await withApp(cwd, cfg, (page) => prove(page, f, { backend, ctx, stateRoot: env.stateRoot, context: env.context }));
+      proof = shown.proof;
+      base.browser = proof ? undefined : `not shown before the patch, so not checked after it: ${shown.why}`;
+    } catch (e) {
+      base.browser = `not checked: ${(e as Error).message.slice(0, 300)}`;
+    }
+    log.info(`  browser: ${proof ? "the exploit works on the code as it is" : base.browser}`);
+  }
+
   // The question about options is levi's own and does not use up a retry; neither does a lighter model's try.
   const last = () => cfg.fix.retries + (toldOptions ? 1 : 0) + env.fixers.length - 1;
   for (let attempt = 0; attempt <= last(); attempt++) {
@@ -494,6 +516,21 @@ async function fixOne(
       }
     }
 
+    // The exploit that worked in a browser must fail now, and normal use of the page still work
+    if (proof) {
+      const p = proof;
+      const wrong = await withApp(cwd, cfg, (page) => replay(page, p)).catch(
+        (e: Error) => `With your change the app could not be checked in a browser, which worked before: ${e.message.slice(0, 600)}`,
+      );
+      if (wrong) {
+        feedback = wrong;
+        tell("rejected", "browser");
+        await discardChanges(cwd);
+        continue;
+      }
+      base.browser = "the exploit worked before the patch and fails with it; normal use of the page works";
+    }
+
     // Gate 5: blind review by a second agent that never sees the finding text
     const diff = await workingDiff(cwd);
     if (cfg.fix.review) {
@@ -536,7 +573,7 @@ async function fixOne(
         : `Regression test: none — ${regression?.detail ?? "not attempted"}`;
     const commit = await commitAll(
       cwd,
-      `fix(security): ${shortTitle(f.title)}\n\n${f.ruleId} at ${f.file}:${f.line ?? "?"}\nlevi-finding: ${f.fingerprint}\n\n${[explained(tag(text, "explain")), rationale ? `Details: ${rationale}` : ""].filter(Boolean).join("\n\n")}\n\n${testLine}`,
+      `fix(security): ${shortTitle(f.title)}\n\n${f.ruleId} at ${f.file}:${f.line ?? "?"}\nlevi-finding: ${f.fingerprint}\n\n${[explained(tag(text, "explain")), rationale ? `Details: ${rationale}` : ""].filter(Boolean).join("\n\n")}\n\n${testLine}${proof ? `\nBrowser: ${base.browser}` : ""}`,
       cfg.output.commitDetails ? { agent: wrote, reviewer: by?.backend } : null,
     );
     tell("accepted");
