@@ -31,7 +31,6 @@ import { canAsk } from "../util/ask.js";
  * interview: you answer the questions, no agent.
  */
 export type InitMode = "auto" | "guided" | "interview";
-export const INIT_MODES: readonly InitMode[] = ["auto", "guided", "interview"];
 
 /** Public on GitHub, asked with your gh login. False also when it cannot be told. */
 async function isPublicRepo(root: string): Promise<boolean> {

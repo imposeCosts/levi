@@ -110,24 +110,3 @@ export function setTestBackend(name: BackendName, b: Backend | null): void {
 export async function getBackend(name: BackendName): Promise<Backend> {
   return instrument(testDoubles.get(name) ?? (await loaders[name]()));
 }
-
-/** The --backend override, or the first available backend in config order. */
-export async function selectBackend(cfg: Config, override?: BackendName): Promise<Backend> {
-  if (override) {
-    const b = await getBackend(override);
-    const why = await b.unavailable(cfg);
-    if (why) throw new Error(`backend ${override} is not available: ${why}`);
-    return b;
-  }
-  const reasons: string[] = [];
-  for (const name of cfg.backends.order) {
-    const b = await getBackend(name);
-    const why = await b.unavailable(cfg);
-    if (!why) {
-      log.debug(`using backend ${name}`);
-      return b;
-    }
-    reasons.push(`${name}: ${why}`);
-  }
-  throw new Error(`no agent backend available:\n  ${reasons.join("\n  ")}`);
-}

@@ -73,8 +73,14 @@ describe("the settings an agent with a shell sees", () => {
     ]);
     expect(shown("cursor-agent")).toEqual([[".cursor/mcp.json", '{"mcpServers":{}}']]);
     expect(shown("codex")).toEqual([[".codex/config.toml", 'model = "m"\n[tui]\ntheme = "t"\n']]);
-    write(home, { ".config/opencode/opencode.jsonc": "{ broken" });
-    expect(() => cleanSettings("opencode", tmp())).toThrow("cannot take the keys");
+    for (const empty of ["", "// PRIVATE\n", "/* PRIVATE */"]) {
+      write(home, { ".config/opencode/opencode.jsonc": empty });
+      expect(shown("opencode")[0]).toEqual([".config/opencode/opencode.jsonc", "{}"]);
+    }
+    for (const bad of ["{ broken", "null", '["PRIVATE"]', '{"mcp": {} // no end']) {
+      write(home, { ".config/opencode/opencode.jsonc": bad });
+      expect(() => cleanSettings("opencode", tmp())).toThrow("cannot take the keys");
+    }
   });
 });
 

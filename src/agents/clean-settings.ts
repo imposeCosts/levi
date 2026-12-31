@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { parseJsonc } from "../util/jsonc.js";
 
 /**
  * An agent program's settings also hold the keys of the user's MCP servers. levi does not connect
@@ -9,17 +10,17 @@ import path from "node:path";
  */
 type Json = Record<string, unknown>;
 
-/** JSON with comments and trailing commas, as opencode allows it. */
-export function parseJsonc(text: string): Json {
-  const plain = text.replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (_, s?: string) => s ?? "").replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g, (_, s?: string) => s ?? "");
-  const v = JSON.parse(plain || "{}") as unknown;
+/** An object from JSON as opencode allows it. An empty file is one without settings. */
+function settings(text: string): Json {
+  const v = parseJsonc(text);
+  if (v === undefined) return {};
   if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("not an object");
   return v as Json;
 }
 const without =
   (...keys: string[]) =>
   (text: string) =>
-    JSON.stringify(Object.fromEntries(Object.entries(parseJsonc(text)).filter(([k]) => !keys.includes(k))));
+    JSON.stringify(Object.fromEntries(Object.entries(settings(text)).filter(([k]) => !keys.includes(k))));
 
 /** Codex's config.toml without any table or key for MCP servers. */
 export function tomlWithoutMcp(text: string): string {

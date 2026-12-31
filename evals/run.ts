@@ -22,6 +22,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import { parse as parseYaml, stringify as stringifyYaml } from "yaml";
+import { selectBackend } from "./lib/backend.ts";
 import { type Case, caseDir, EVALS_DIR, loadCases } from "./lib/cases.ts";
 import { fetchUpstreamPatch, materializeSources, upstreamPatchFile } from "./lib/fetch.ts";
 import { compareLocation, findingMatches, type Location } from "./lib/grade.ts";
@@ -405,7 +406,7 @@ Return ONLY a JSON object: {"verdict": "equivalent|stronger|partial|different|in
 
 async function judge(c: Case, dir: string, upstream: string, patch: string, backendName: string | undefined): Promise<Result["judge"]> {
   try {
-    const { selectBackend } = await dist<BackendMod>("agents/backend.js");
+    const { getBackend } = await dist<BackendMod>("agents/backend.js");
     const { ProjectState } = await dist<StateMod>("config/state.js");
     const { initEvents } = await dist<EventsMod>("util/events.js");
     const { wrapUntrusted } = await dist<UntrustedMod>("util/untrusted.js");
@@ -423,7 +424,7 @@ async function judge(c: Case, dir: string, upstream: string, patch: string, back
     process.argv[1] = CLI;
     const state = new ProjectState(dir);
     const cfg = state.config();
-    const backend = await selectBackend(cfg, backendName as never);
+    const backend = await selectBackend(getBackend, cfg, backendName as never);
     const { text } = await backend.run({
       role: "plan",
       system: JUDGE_SYSTEM,

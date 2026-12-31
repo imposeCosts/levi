@@ -2,12 +2,14 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentTask } from "../src/agents/backend.js";
-import { getBackend, selectBackend, setTestBackend } from "../src/agents/backend.js";
+import { getBackend, setTestBackend } from "../src/agents/backend.js";
 import { deleteCodexSession } from "../src/agents/codex.js";
 import { mcpServerCommand, writeMcpConfig } from "../src/agents/mcp-config.js";
 import { Config, DepPolicy } from "../src/config/schema.js";
 import type { Role } from "../src/tools/registry.js";
 import { initEvents, parseEvents, runUsage } from "../src/util/events.js";
+import { ollamaUrl } from "../src/agents/ollama.js";
+import { selectBackend } from "../evals/lib/backend.ts";
 import { capture, isolate, levi, programs, ran, repo, stubFetch } from "./support.js";
 import { fakeBackend } from "./fake-backend.js";
 
@@ -95,11 +97,11 @@ describe("choosing a backend", () => {
   it("takes the first available one, or the override", async () => {
     stubFetch([]);
     const cfg = Config.parse({ backends: { order: ["codex", "opencode"] } });
-    await expect(selectBackend(cfg)).rejects.toThrow(/no agent backend available:\n {2}codex: .*\n {2}opencode: /);
-    await expect(selectBackend(cfg, "codex")).rejects.toThrow("backend codex is not available");
+    await expect(selectBackend(getBackend, cfg)).rejects.toThrow(/no agent backend available:\n {2}codex: .*\n {2}opencode: /);
+    await expect(selectBackend(getBackend, cfg, "codex")).rejects.toThrow("backend codex is not available");
     programs.set("opencode", () => "");
-    expect((await selectBackend(cfg)).name).toBe("opencode");
-    expect((await selectBackend(cfg, "opencode")).name).toBe("opencode");
+    expect((await selectBackend(getBackend, cfg)).name).toBe("opencode");
+    expect((await selectBackend(getBackend, cfg, "opencode")).name).toBe("opencode");
   });
 
   it("adds the run context and counts usage for test doubles too", async () => {
@@ -628,5 +630,33 @@ describe("Ollama", () => {
     done = false;
     bodies.length = 0;
     expect((await b.run(task("verify", {}, cfg))).text).toBe("\n[stopped after 2 iterations]");
+  });
+
+  it("finds the server however its address is written", () => {
+    const at = (host: string) => ollamaUrl(host, "chat");
+    expect(["gpu", "gpu:80", "gpu:9/", ":9", "127.0.0.1:11434"].map(at)).toEqual([
+      "http://gpu:11434/api/chat",
+      "http://gpu/api/chat",
+      "http://gpu:9/api/chat",
+      "http://127.0.0.1:9/api/chat",
+      "http://127.0.0.1:11434/api/chat",
+    ]);
+    expect(["http://gpu", "https://gpu/ollama/", "http://[::1]:11434"].map(at)).toEqual(["http://gpu/api/chat", "https://gpu/ollama/api/chat", "http://[::1]:11434/api/chat"]);
+  });
+
+  it("says what the server answered, follows no redirect, and gives the key to ollama.com only", async () => {
+    vi.stubEnv("OLLAMA_API_KEY", "k3y");
+    const b = await getBackend("ollama");
+    const sent: RequestInit[] = [];
+    let reply = () => new Response('{"error":"model requires more memory"}', { status: 500 });
+    stubFetch([[/api\/chat/, (_u: string, init: RequestInit) => (sent.push(init), reply())]]);
+    const on = (host: string) => b.run(task("verify", {}, Config.parse({ backends: { ollama: { host } } })));
+    await expect(on("http://gpu:1")).rejects.toThrow("ollama: model requires more memory (500)");
+    reply = () => new Response("slow down", { status: 429 });
+    await expect(on("https://ollama.com")).rejects.toThrow("ollama: slow down (429)");
+    await expect(on("https://ollama.com.evil.example")).rejects.toThrow("(429)");
+    expect(sent.map((i) => (i.headers as Record<string, string>).authorization)).toEqual([undefined, "Bearer k3y", undefined]);
+    expect(sent.every((i) => i.redirect === "error")).toBe(true);
+    vi.unstubAllEnvs();
   });
 });

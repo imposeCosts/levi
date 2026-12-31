@@ -28,7 +28,6 @@ export async function index(root: string): Promise<string> {
 
 const Node = z.object({ name: z.string(), kind: z.string().default(""), filePath: z.string(), startLine: z.number().int().positive(), lines: z.array(z.number().int().positive()).default([]) });
 const Answer = z.object({ definitions: z.array(z.object({ definition: Node, callers: z.array(Node).default([]), affected: z.array(Node).default([]) })).default([]) });
-export type CodeNode = z.infer<typeof Node>;
 export type CodeAnswer = z.infer<typeof Answer>["definitions"];
 
 /** null: there is no function or method of that name. */

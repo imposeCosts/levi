@@ -18,8 +18,8 @@ export interface Declared {
 }
 
 /** One TOML table, up to the next one. */
-const table = (text: string, name: string) => new RegExp(`^\\[${name}\\]\\s*$([\\s\\S]*?)(?=^\\[|(?![\\s\\S]))`, "gm");
-const tables = (text: string, name: string) => [...text.matchAll(table(text, name))].map((m) => m[1]!);
+const table = (name: string) => new RegExp(`^\\[${name}\\]\\s*$([\\s\\S]*?)(?=^\\[|(?![\\s\\S]))`, "gm");
+const tables = (text: string, name: string) => [...text.matchAll(table(name))].map((m) => m[1]!);
 
 /** PEP 508: "name[extra]>=1; marker", "name @ https://...". */
 function pep508(s: string): Declared | null {
@@ -66,10 +66,10 @@ function pyproject(text: string): Declared[] {
         .filter((d): d is Declared => !!d),
     );
   // A list ends at a "]" at the end of a line: extras such as "a[b]" have one inside.
-  const list = (body: string, key: string) => new RegExp(`^${key}\\s*=\\s*\\[([\\s\\S]*?)\\]\\s*(?:#.*)?$`, "gm");
-  for (const b of tables(text, "project")) for (const m of b.matchAll(list(b, "dependencies"))) add(m[1]!);
-  for (const t of ["project\\.optional-dependencies", "dependency-groups"]) for (const b of tables(text, t)) for (const m of b.matchAll(list(b, "[\\w.\"'-]+"))) add(m[1]!.replace(/\{[^}]*\}/g, ""));
-  for (const b of tables(text, "build-system")) for (const m of b.matchAll(list(b, "requires"))) add(m[1]!);
+  const list = (key: string) => new RegExp(`^${key}\\s*=\\s*\\[([\\s\\S]*?)\\]\\s*(?:#.*)?$`, "gm");
+  for (const b of tables(text, "project")) for (const m of b.matchAll(list("dependencies"))) add(m[1]!);
+  for (const t of ["project\\.optional-dependencies", "dependency-groups"]) for (const b of tables(text, t)) for (const m of b.matchAll(list("[\\w.\"'-]+"))) add(m[1]!.replace(/\{[^}]*\}/g, ""));
+  for (const b of tables(text, "build-system")) for (const m of b.matchAll(list("requires"))) add(m[1]!);
   for (const b of tables(text, "tool\\.poetry\\.(?:group\\.[\\w-]+\\.)?(?:dev-)?dependencies")) out.push(...tomlDeps(b).filter((d) => d.name !== "python"));
   return out;
 }
