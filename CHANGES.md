@@ -17,6 +17,12 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 - **GuardDog runs when it is installed** (`guarddog: auto`, the new default; `true` also reviews what it could not scan, `false` switches it off). For npm, PyPI and Cargo it now scans the file that levi downloaded and checked: its own download fails on some systems. Only scores above 5 count, not above 3, and for an update only what the version in use did not already have.
 
+### Removed
+
+- **Estimates from a local decision model** (`decisions.*`, `pnpm eval:decisions`). They decided nothing, and in our test on 60 CVEs the suggested model told vulnerable code from fixed code no better than chance (AUROC 0.50). It ranked real fixes above wrong ones (0.81), but only wrong ones that are easy to spot.
+- **The Cryptogrep scanner** (`scanners.cryptogrep`). To list where your code uses cryptography, run [cryptogrep](https://github.com/trailofbits/cryptogrep) yourself.
+- Settings for either in a config file are ignored, and saved findings still load. The next scan marks open Cryptogrep findings as accepted, with a note that they were not fixed, because nothing can check them any more.
+
 ## 0.4.0 (2026-12-30)
 
 ### Added
@@ -48,7 +54,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 - **Grok as a backend** (`-b grok`, `backends.grok`), over the Agent Client Protocol with `grok -p` as the backup. It has none of its own tools and gets a temporary home directory, because Grok otherwise starts the MCP servers and hooks from your Claude Code and Cursor settings. levi uses it only when you choose it. `cursor` stays as it is, although the Cursor app is now called Grok Build.
 - Three eval cases (passport, showdown, Twitter-Post-Fetcher), and `pnpm eval --routing on|off` to compare.
 - Two outside benchmarks as evals: `pnpm eval:patcheval` (PatchEval-Verified, 230 CVEs) and `pnpm eval:cwe-bench` (CWE-bench v2, 100 audit tasks, through Harbor). See [EVALS.md](EVALS.md#outside-benchmarks).
-- Optional estimates from a small decision model on your own CPU: how likely a finding is real, which files look riskiest and, in the pull request, how likely a fix is complete. They are uncalibrated and decide nothing. Off by default (`decisions.enabled`, only in your own config). See [Optional tools](docs/optional-tools.md#estimates-from-a-local-decision-model); `pnpm eval:decisions` measures a model.
+- Optional estimates from a small decision model on your own CPU: how likely a finding is real, which files look riskiest and, in the pull request, how likely a fix is complete. They are uncalibrated and decide nothing. Off by default (`decisions.enabled`, only in your own config). `pnpm eval:decisions` measures a model.
 
 ### Changed
 

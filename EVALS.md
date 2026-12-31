@@ -17,7 +17,6 @@ against **the fix upstream actually shipped**.
 - [Adding a case](#adding-a-case)
 - [Limitations](#limitations)
 - [Outside benchmarks](#outside-benchmarks)
-- [The decision model](#the-decision-model)
 
 ## Quick start
 
@@ -311,22 +310,6 @@ Two public benchmarks, graded by their own tests. The cases above were chosen by
 | [CWE-bench v2](evals/cwe-bench/README.md) | audit a repository, find its one weakness and fix it | 100 tasks in 8 languages, gated | `pnpm eval:cwe-bench` |
 
 CWE-Bench-AA, the version that Artificial Analysis publishes, uses private tasks and cannot be run here.
-
-## The decision model
-
-`pnpm eval:decisions` asks the optional [decision model](docs/optional-tools.md#estimates-from-a-local-decision-model) about the vulnerable and the fixed functions of PatchEval-Verified. It needs the server running, but no agent and no Docker. The default is a fixed random sample of 60 CVEs; `--all` takes all 230.
-
-2026-12-29, d1-2B (Q4_K_M), 60 CVEs, 95% intervals in brackets. Guessing gives 0.5:
-
-| question | right one higher | AUROC |
-|---|---|---|
-| vulnerable code, or the fixed version | 0.55 (0.42–0.67) | 0.50 (0.46–0.55) |
-| the real fix, or the same reversed | 0.93 (0.87–0.98) | 0.81 (0.75–0.87) |
-| the real fix, or the fix of another CVE | 0.87 (0.78–0.95) | 0.84 (0.78–0.90) |
-
-- For scanning this is no better than chance. The two versions are often nearly the same, so it is a hard test; ordinary code was not in it.
-- The wrong fixes are easy to spot. 33 of 60 reversed fixes still scored above 50%. Fixes that fail in practice are subtler, and calibrating needs graded ones.
-- The CVEs are public, and the model may know them.
 
 ## The supply-chain agents
 

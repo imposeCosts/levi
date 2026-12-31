@@ -37,8 +37,7 @@
     "eval:agents": "pnpm run build && node evals/agents/run.ts",
     "eval:fetch": "node evals/run.ts --fetch-only",
     "eval:patcheval": "pnpm run build && node evals/patcheval/run.ts",
-    "eval:cwe-bench": "pnpm run build && evals/cwe-bench/run.sh",
-    "eval:decisions": "pnpm run build && node evals/decisions/run.ts"
+    "eval:cwe-bench": "pnpm run build && evals/cwe-bench/run.sh"
   },
   "dependencies": {
     "@agentclientprotocol/claude-agent-acp": "0.119.0",

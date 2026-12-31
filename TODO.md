@@ -83,7 +83,6 @@ Ordered by priority; check off as they land.
 - [x] **A model per finding** (0.3.0) — easy fixes start light, a rejected attempt goes to the strong model, every attempt is recorded; `agents.routing: on | off`.
   - [ ] Start tests for hard findings on the light model too: the strong one cost 19% more in the comparison and improved nothing.
   - [ ] More easy eval cases (cookie flags, framing header), in more languages, before the list of easy findings grows.
-  - [ ] A local decision model for unclear findings. It may only choose a stronger model than the rules, and stays only if it beats them.
 - [x] **Security context pack** — `levi context`: SECURITY_CONTEXT.md, AGENTS.md/CLAUDE.md section, Mermaid data flow, SECURITY.md draft, SBOM.
 - [x] **Legacy support** — `scan --baseline`, end-of-life findings (endoflife.date), `levi upgrade`, outdated checks for PyPI/crates.io/RubyGems/Packagist, Maven/NuGet apply, monorepo per-package tests.
 - [ ] **Upgrade follow-ups** — runtime versions in CI matrices, `.devcontainer` and IaC; framework migration tools (`ng update`, codemods) run in a sandbox; `package_diff` beyond npm, PyPI and Cargo.

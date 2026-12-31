@@ -149,13 +149,11 @@ levi doctor
 All of these are off until you install or configure them, except CodeGraph, which `levi setup` installs on Linux. How to set each one up and what it sends: [Optional tools](docs/optional-tools.md).
 
 - [**Code index**](docs/optional-tools.md#the-code-index) (CodeGraph, Joern): agents can ask who calls a function or where a value flows. Runs on your machine, Linux only.
-- [**cryptogrep**](docs/optional-tools.md#cryptography-inventory-cryptogrep): an inventory of where the code uses cryptography.
 - [**gh-secure**](docs/optional-tools.md#security-settings-on-github-gh-secure): reports security settings that are off on GitHub. levi only reads them.
 - [**`scanners.github`, `scanners.releases`**](docs/optional-tools.md#who-can-change-the-code-on-github-and-releases-you-did-not-make): who can change the code, and published versions you did not make. The second sends the names of your public packages to their registries.
 - [**Trail of Bits skills**](docs/optional-tools.md#trail-of-bits-skills): extra guidance for levi's agents.
 - [**Tariff**](docs/optional-tools.md#security-knowledge-from-tariff): imposeCosts' security knowledge server (OWASP, CWE, CVE, KEV). Gets search words, ids and package names, never code.
 - [**cve-mcp-server**](docs/optional-tools.md#live-cve-triage-from-cve-mcp-server): live CVE lookups. **Do not install it from PyPI**: that name there is an unrelated project.
-- [**Decision model**](docs/optional-tools.md#estimates-from-a-local-decision-model): uncalibrated estimates, from a small model on your CPU, that a finding is real or a fix is complete. They decide nothing.
 
 ## The easy way: `levi go`
 
@@ -446,7 +444,7 @@ Ignored files are where local secrets live (`.env`, `*.local`, credentials, note
 | `read_file`, `list_files`, `search_code` | refused or not listed: an error says the path is excluded by `.gitignore` |
 | `edit_file`, `write_test_file` | writing into an ignored path is refused |
 | stack detection (`init`), threat-model prompt | built from tracked and untracked-but-not-ignored files only (`git ls-files -co --exclude-standard`) |
-| scanners | gitleaks, trivy and cryptogrep get a copy without ignored files; opengrep, semgrep and osv-scanner read `.gitignore` themselves; levi's own checks list files with git. Findings in ignored files are also dropped before the ledger, so their snippets never reach a prompt or report. The exception is `scan --history`: a file that was once committed is reported by path and commit, without its content, even if it is ignored now. `scanners.respectGitignore: false` keeps them (your ledger only; agents still can't open the files) |
+| scanners | gitleaks and trivy get a copy without ignored files; opengrep, semgrep and osv-scanner read `.gitignore` themselves; levi's own checks list files with git. Findings in ignored files are also dropped before the ledger, so their snippets never reach a prompt or report. The exception is `scan --history`: a file that was once committed is reported by path and commit, without its content, even if it is ignored now. `scanners.respectGitignore: false` keeps them (your ledger only; agents still can't open the files) |
 | `fix` / `deps` worktrees | checked out from `HEAD`, so ignored files are not there at all |
 | Claude Code, Codex and opencode backends | with the lockdown, levi's tools are the only way in. Without it their own tools run in the sandbox, where ignored files are not there |
 | Grok and Antigravity backends | their own tools are always switched off |

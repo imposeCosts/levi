@@ -103,6 +103,9 @@ export async function ownerHint(root: string, file: string | undefined, codeowne
 // Merge a scan into the ledger
 // ---------------------------------------------------------------------------
 
+/** Scanners levi had once. Without this their open findings would fail every scan, with no way to close them. */
+const REMOVED_TOOLS = new Set(["cryptogrep"]);
+
 export interface MergeSummary {
   new: number;
   reopened: number;
@@ -181,6 +184,11 @@ export async function mergeScan(
   const complete = new Set(opts.completeTools);
   {
     for (const e of ledger.findings) {
+      if (REMOVED_TOOLS.has(e.tool) && (e.status === "open" || e.status === "triaged" || e.status === "reopened")) {
+        e.status = "accepted";
+        e.note = `levi no longer runs ${e.tool}, so no scan can check this again; it was not fixed`;
+        continue;
+      }
       if (seen.has(e.fingerprint) || !complete.has(e.tool)) continue;
       if (e.status === "open" || e.status === "triaged" || e.status === "reopened") {
         e.status = "fixed";

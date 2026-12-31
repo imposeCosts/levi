@@ -238,7 +238,7 @@ describe("levi doctor", () => {
   });
 
   it("reports a ready one", async () => {
-    for (const t of ["opengrep", "gitleaks", "cryptogrep"]) programs.set(t, () => `${t} 1.0`);
+    for (const t of ["opengrep", "gitleaks"]) programs.set(t, () => `${t} 1.0`);
     programs.set("gh", (a) => (a[0] === "extension" ? "gh secure\tGitHubSecurityLab/gh-secure\tv2.0\n" : "ok"));
     agents({ codex: () => "", ollama: () => "" });
     levi(root, { knowledge: { tariff: { url: "https://repo.example" } } } as never);

@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import os from "node:os";
-import { percent } from "../decisions/client.js";
 import type { LedgerEntry } from "../config/schema.js";
 import { redact } from "../util/events.js";
 import { run } from "../util/exec.js";
@@ -219,13 +218,6 @@ export async function prBody(cwd: string, base: string, branch: string, notes: s
         const why = /^Regression test: none — ([\s\S]*)$/.exec(f.test)?.[1];
         out.push("", why ? `**No automated test proves this fix.** Reason: ${prose(why, 400)}` : f.test ? `**Test.** ${prose(f.test, 400)}` : "**No automated test proves this fix.**");
       }
-      // Only for this branch: after a merge with another one nobody estimated the result.
-      const guess = e?.fix?.branch === branch ? e.fix.estimate : undefined;
-      if (guess)
-        out.push(
-          "",
-          `**Model estimate that this fix is complete: ${percent(guess.p)}.** Uncalibrated: a raw score from ${code(guess.model, 60)}, not checked against real outcomes. It proves nothing; judge the fix by its test and your own review.`,
-        );
       say("Check it by hand.", p["Check by hand"], 400);
       if (plain && (found || p.Details)) {
         out.push("", "<details><summary>Technical details</summary>", "");

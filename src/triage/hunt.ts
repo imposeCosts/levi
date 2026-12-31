@@ -9,8 +9,6 @@ import { backendFor } from "../agents/router.js";
 import { type BackendName, type Finding, type LedgerEntry, Severity, type ThreatModel } from "../config/schema.js";
 import type { ProjectState } from "../config/state.js";
 import { userConfigDir } from "../config/user.js";
-import { decisionSettings } from "../decisions/client.js";
-import { estimateFiles, type FileRisk, riskBonus } from "../decisions/scan.js";
 import { headOf } from "../git/worktree.js";
 import { mapOwasp } from "../owasp/mapping.js";
 import { fingerprint } from "../scanners/normalize.js";
@@ -250,8 +248,6 @@ export interface HuntResult {
   read: number;
   before: number;
   left: number;
-  /** Estimates of the optional decision model, for the files it was asked about. */
-  risk: FileRisk[];
 }
 
 export async function hunt(root: string, state: ProjectState, leads: Finding[], opts: { backend?: BackendName; all?: boolean }): Promise<HuntResult | null> {
@@ -279,16 +275,6 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
   }
 
   await prepareIndexes(root, cfg);
-  const risk = await estimateFiles(
-    root,
-    todo.map((f) => f.file),
-    SIGNS.map(([re]) => re),
-  );
-  if (risk.length && decisionSettings()?.order) {
-    const p = new Map(risk.map((r) => [r.file, r.p]));
-    const place = (f: CodeFile) => f.score + riskBonus(p.get(f.file) ?? 0);
-    todo.sort((a, b) => place(b) - place(a) || a.file.localeCompare(b.file));
-  }
   const all = makeBatches(todo);
   const batches = opts.all ? all : all.slice(0, cfg.triage.hunt.maxBatches);
   const byName = new Map(files.map((f) => [f.file, f]));
@@ -374,7 +360,6 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
     read: read.size,
     before,
     left,
-    risk,
     commit: () => {
       const now = readRecord(root);
       saveRecord(root, Object.fromEntries(files.flatMap((f) => (read.has(f.file) ? [[f.file, f.hash]] : now[f.file] ? [[f.file, now[f.file]!]] : []))));

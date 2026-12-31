@@ -13,7 +13,6 @@ import { top10Label, asvsLabel, mapOwasp, normalizeCwe, normalizeTop10 } from ".
 import { buildContext, finalizePlan, planPrompt, type PlanInput, renderPlan, shortFingerprint } from "../src/plan/plan.js";
 import { renderThreatModel } from "../src/report/threat-model-md.js";
 import { guessKind, ingestReport, normalizeSeverity as reportSeverity, normalizeStatus, parseCsv, parseCsvReport, parseSarifReport, priorFindingsDigest } from "../src/reports/ingest.js";
-import { runCryptogrep } from "../src/scanners/cryptogrep.js";
 import { dedupe, fingerprint, normalizeSeverity, parseOsvScannerJson, parseSarif } from "../src/scanners/normalize.js";
 import { writeRegressionTest } from "../src/testgen/writer.js";
 import { isSuppressed, markBaseline, mergeScan, ownerHint, weighSeverity } from "../src/triage/ledger.js";
@@ -311,30 +310,6 @@ describe("scanner output", () => {
     ]);
     expect(mapOwasp(["zzz", "CWE-99999"], ["bogus"], "config")).toEqual({ owaspTop10: ["A02"], asvs: ["V13"] });
     expect([top10Label("A99"), asvsLabel("V99")]).toEqual(["A99:2025 ?", "V99 ?"]);
-  });
-
-  it("explains what cryptogrep could not do", async () => {
-    const cfg = (policies: string[] = [], respectGitignore = true) => Config.parse({ scanners: { respectGitignore, exclude: ["vendor"], cryptogrep: { enabled: true, policies } } });
-    const note = async (c = cfg()) => (await runCryptogrep(root, c, tmp())).note;
-    expect(await note()).toContain("not on PATH");
-    programs.set("cryptogrep", () => ({ stdout: "oops", stderr: "boom", exitCode: 2 }));
-    expect(await note()).toBe("cryptogrep gave no CBOM (exit 2): boom");
-    expect(await note(cfg(["nope.json"], false))).toContain("policy not found");
-    let uses = "no list";
-    programs.set("cryptogrep", (a) => (a.includes("cbom") ? "{}" : uses));
-    expect(await note(cfg(["a.js"]))).toContain("gave no JSON");
-    uses = JSON.stringify([
-      {
-        uri: "a.js",
-        text: "MD5",
-        policies: [
-          { policy: "p", status: "violation" },
-          { policy: "p", status: "violation", rules: [{ id: "R" }] },
-        ],
-      },
-      { uri: "a.js", text: "ok" },
-    ]);
-    expect((await runCryptogrep(root, cfg(["a.js"]), tmp())).findings.map((f) => [f.file, f.line])).toEqual([["a.js", 1]]);
   });
 });
 

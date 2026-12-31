@@ -8,10 +8,8 @@ import { backendFor, classifyFailure, ladder, picksPerFinding } from "../agents/
 import { field, tag } from "../agents/parse.js";
 import { fixPrompt, fixSystem, reviewPrompt, reviewSystem, threatContext } from "../agents/prompts.js";
 import { limitNotice } from "../agents/usage-limit.js";
-import type { BackendName, Config, Estimate, LedgerEntry, Severity } from "../config/schema.js";
+import type { BackendName, Config, LedgerEntry, Severity } from "../config/schema.js";
 import { severityRank } from "../config/schema.js";
-import { estimate, percent } from "../decisions/client.js";
-import { FIX_COMPLETE, fixState } from "../decisions/questions.js";
 import { ProjectState } from "../config/state.js";
 import { changedFiles, commitAll, commitCount, createWorktree, discardChanges, exportPatches, isDirty, removeWorktree, runStamp, workingDiff, type Worktree } from "../git/worktree.js";
 import { explained, idOf, prBody } from "../git/pr.js";
@@ -56,8 +54,6 @@ export interface Attempt {
   browser?: string;
   /** Set on a committed fix. */
   reviewed?: Reviewed;
-  /** That the committed fix is complete, from the optional decision model. No gate looks at it. */
-  estimate?: Estimate;
 }
 
 export async function fix(root: string, opts: FixOptions): Promise<number> {
@@ -110,7 +106,6 @@ export async function fix(root: string, opts: FixOptions): Promise<number> {
     (r) =>
       `| ${r.outcome} | ${r.title.replace(/\|/g, "\\|").slice(0, 80)} | \`${r.location}\` | ${r.commit ?? "—"} | ${r.attempts} | ${regressionCell(r.regressionTest)} | ${(r.rationale ?? r.detail).replace(/\|/g, "\\|").replace(/\n/g, " ").slice(0, 200)} |`,
   );
-  const estimated = results.filter((r) => r.estimate);
   const rotate = results.some((r) => r.location && /secret|gitleaks/i.test(r.title + r.detail));
   const runSection = [
     `## This run`,
@@ -121,12 +116,6 @@ export async function fix(root: string, opts: FixOptions): Promise<number> {
     `- Review: ${reviews || (cfg.fix.review ? "no patch was accepted" : "not reviewed (`fix.review` is off)")}`,
     "",
     ...(results.some((r) => r.browser) ? [...results.filter((r) => r.browser).map((r) => `- In a browser, \`${r.location}\`: ${r.browser!.replace(/\s+/g, " ")}`), ""] : []),
-    ...(estimated.length
-      ? [
-          `Estimates that a fix is complete, uncalibrated (${estimated[0]!.estimate!.model}): ${estimated.map((r) => `\`${r.location}\` ${percent(r.estimate!.p)}`).join(", ")}. No check uses them.`,
-          "",
-        ]
-      : []),
     "| outcome | finding | location | commit | attempts | regression test | notes |",
     "|---|---|---|---|---|---|---|",
     ...lines,
@@ -251,7 +240,7 @@ export async function fixFindings(
     const entry = ledger.findings.find((e) => e.fingerprint === f.fingerprint);
     if (entry && r.outcome === "committed") {
       entry.status = "triaged";
-      entry.fix = { branch: wt.branch, commit: r.commit, estimate: r.estimate };
+      entry.fix = { branch: wt.branch, commit: r.commit };
       entry.note = `patched on ${wt.branch}; marked fixed by the next scan after merge`;
     } else if (entry && r.outcome === "false_positive") {
       entry.note = `fix agent: likely false positive — ${r.rationale ?? r.detail}`.slice(0, 500);
@@ -563,9 +552,6 @@ async function fixOne(
       }
     }
 
-    // After every gate, so that it can neither pass nor stop a patch.
-    const complete = (await estimate(FIX_COMPLETE, fixState(f, patch))) ?? undefined;
-
     const testLine = !separateTests
       ? `Tests: ${testNote ?? "n/a"}`
       : regression?.status === "verified"
@@ -586,7 +572,6 @@ async function fixOne(
       testNote,
       regressionTest: regression,
       reviewed: reviewedBy(cfg, wrote, by?.backend, { wrote: run.model, by: by?.model }),
-      estimate: complete,
     };
   }
   return { ...base, outcome: "rejected", detail: feedback ?? "gave up" };

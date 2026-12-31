@@ -1,6 +1,4 @@
 import type { Ledger, LedgerEntry } from "../config/schema.js";
-import { percent } from "../decisions/client.js";
-import type { FileRisk } from "../decisions/scan.js";
 import { SEVERITY_ORDER } from "../config/schema.js";
 import { asvsLabel, top10Label } from "../owasp/mapping.js";
 import { otherPlace } from "../scanners/normalize.js";
@@ -16,26 +14,7 @@ export function findingRow(f: LedgerEntry): string {
   const where = f.packageName ? `${f.packageName}@${f.packageVersion}` : f.file ? `${f.file}:${f.line ?? "?"}` : (otherPlace(f) ?? "?");
   const overdue = f.dueAt && new Date(f.dueAt) < new Date() ? " ⚠ overdue" : "";
   const usage = browserText(f) ?? reachText(f) ?? usageText(f.usage);
-  return `| ${f.severity}${f.knownExploited ? " (exploited)" : ""} | ${esc(f.title).slice(0, 90)}${usage ? ` _(${esc(usage)})_` : ""}${f.estimate ? ` _(estimate: ${percent(f.estimate.p)} real)_` : ""} | \`${esc(where)}\` | ${f.owaspTop10.join(", ") || "—"} | ${f.status} | ${f.dueAt ?? "—"}${overdue} | ${esc(f.ownerHint ?? "—").slice(0, 40)} | \`${f.fingerprint}\` |`;
-}
-
-export const UNCALIBRATED =
-  "Estimates are uncalibrated scores of a small local model, not checked against real outcomes. In a test on 60 CVEs the suggested model (d1-2B) could not tell vulnerable code from fixed code. They close and rate nothing.";
-
-/** The files the decision model rates highest, for the scan report. */
-export function riskSection(risk: FileRisk[]): string[] {
-  if (!risk.length) return [];
-  const top = [...risk].sort((a, b) => b.p - a.p || a.file.localeCompare(b.file)).slice(0, 10);
-  return [
-    "## Files by estimated risk",
-    "",
-    `${UNCALIBRATED} Model: ${risk[0]!.model}; ${risk.length} file(s) estimated.`,
-    "",
-    "| file | estimate |",
-    "|---|---|",
-    ...top.map((r) => `| \`${esc(r.file.replaceAll("`", "'"))}\` | ${percent(r.p)} |`),
-    "",
-  ];
+  return `| ${f.severity}${f.knownExploited ? " (exploited)" : ""} | ${esc(f.title).slice(0, 90)}${usage ? ` _(${esc(usage)})_` : ""} | \`${esc(where)}\` | ${f.owaspTop10.join(", ") || "—"} | ${f.status} | ${f.dueAt ?? "—"}${overdue} | ${esc(f.ownerHint ?? "—").slice(0, 40)} | \`${f.fingerprint}\` |`;
 }
 
 export function ledgerReport(ledger: Ledger, title: string, extra: string[] = []): string {
@@ -76,7 +55,6 @@ export function ledgerReport(ledger: Ledger, title: string, extra: string[] = []
   }
   out.push("## Open findings", "", "| severity | title | location | OWASP | status | due | owner | fingerprint |", "|---|---|---|---|---|---|---|---|");
   for (const f of open) out.push(findingRow(f));
-  if (open.some((f) => f.estimate)) out.push("", UNCALIBRATED);
   out.push("");
   return out.join("\n");
 }

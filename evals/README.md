@@ -22,6 +22,5 @@ pnpm eval -b claude-code        # scan → fix → grade
 | `lib/solve.ts` | levi on one checkout of an outside benchmark, as its own process |
 | `patcheval/` | [PatchEval-Verified](patcheval/README.md): 230 CVEs (`pnpm eval:patcheval`) |
 | `cwe-bench/` | [CWE-bench v2](cwe-bench/README.md) through Harbor (`pnpm eval:cwe-bench`) |
-| `decisions/` | what the optional decision model knows about vulnerable code and fixes (`pnpm eval:decisions`) |
 | `sources.lock.json` | SHA-256 of every upstream file the cases use |
 | `.cache/`, `results/` | downloads and run reports (git-ignored) |

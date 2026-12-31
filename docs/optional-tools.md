@@ -26,19 +26,6 @@ codeIndex:
 
 `LEVI_CODE_INDEX=off` turns off CodeGraph and Joern for one run.
 
-## Cryptography inventory: cryptogrep
-
-[cryptogrep](https://github.com/trailofbits/cryptogrep) (Trail of Bits, Python 3.11+) lists where the code uses cryptography, for post-quantum migration and audits. `levi setup` does not install it. Pin a release that has passed your cooldown, for example 1.0.0: `uv tool install git+https://github.com/trailofbits/cryptogrep@35aabe3d7b453e6f97eee87a0be496cab18b6174`. Then, in `.levi/config.yaml`:
-
-```yaml
-scanners:
-  cryptogrep:
-    enabled: true
-    policies: []   # e.g. a copy of cryptogrep's policies/quantum-vulnerable.json in your repo
-```
-
-`levi scan` writes `.levi/private/reports/crypto-inventory.cbom.json` (CycloneDX). With `policies`, only violations become findings.
-
 ## Security settings on GitHub: gh-secure
 
 [gh-secure](https://github.com/GitHubSecurityLab/gh-secure) (GitHub Security Lab, MIT) is an extension for `gh`. levi does not install it. Both releases so far are marked as pre-releases; to pin the older one: `gh extension install GitHubSecurityLab/gh-secure --pin v0.1.0`. Then, in `.levi/config.yaml`:
@@ -125,42 +112,6 @@ knowledge:
 - **Missing data is not "low risk".** When the server cannot reach a source it counts it as zero: offline, v0.2.0 rates Log4Shell 0/100 and "not in KEV". levi removes such scores and marks the answer `INCOMPLETE`.
 - The server runs as you, outside the agent sandbox. It gets none of your environment's keys: put optional ones (`NVD_API_KEY`, `GITHUB_TOKEN`, …) in a `.env` file in its directory. It logs the ids it looks up in `~/.cve-mcp/audit.log`.
 - The command is read only from your user config, never from a repository's. `LEVI_CVE_MCP=off` turns it off for one run.
-
-## Estimates from a local decision model
-
-A decision model answers yes/no questions with a number between 0 and 1 and writes no text. levi can ask one that runs on your CPU:
-
-- how likely each file is to have a vulnerability, and each finding to be real (`levi scan`);
-- how likely a fix is complete, shown in the pull request (`levi fix`, `levi secure --apply`).
-
-**The numbers are uncalibrated.** They are the model's raw scores: "72%" does not mean that 72 of 100 such fixes work. In [our test](../EVALS.md#the-decision-model) the suggested model could not tell vulnerable code from fixed code. It ranked real fixes above obviously wrong ones, but more than half of the fixes that we had simply reversed still got over 50%.
-
-So the estimates decide nothing. No finding is closed or rated by them, no file is skipped, and no patch is accepted or rejected.
-
-levi talks to `llama-server` from [llama.cpp](https://github.com/ggml-org/llama.cpp/releases) (build b13377 or newer), which you install and start yourself. `levi setup` does not install it, because its programs are only in releases marked as pre-release.
-
-```bash
-llama-server -hf LiquidAI/d1-2B-GGUF:Q4_K_M --no-mmproj --host 127.0.0.1 --port 8031 -np 1 -c 8192 -b 8192 -ub 8192
-```
-
-The first start downloads 1.1 GB. Then, in `~/.config/levi/config.yaml`:
-
-```yaml
-decisions:
-  enabled: true
-  # url: http://127.0.0.1:8031
-  # order: true        # agents read and verify first what the model rates highest; off by default
-  # maxFiles: 40       # files estimated per scan; 0 for none
-  # maxSeconds: 120    # per scan, for files and again for findings
-```
-
-`levi doctor` shows whether it answers.
-
-- **Speed:** a question took 4.3 s in the middle and over 16 s for the slowest 5% on a laptop (Core i5-1235U). Answers are kept in `~/.cache/levi/decisions`, so unchanged code is not asked about again.
-- **`order: true`** can move a file up in the queue, never down, and sorts findings only within one severity. Code can be written to get a low score.
-- **Your code stays on this machine.** levi accepts only an address of this machine, and reads these settings only from your own config, never from a repository's.
-- **Without the server** levi says so once and works as usual. `--no-verify` asks nothing.
-- **Licence:** d1-2B is under the LFM Open License v1.0, which does not allow commercial use by companies with 10 million US dollars or more in yearly revenue. Other decision models that `llama-server` offers at `/v1/systemone` should work too, such as `ggml-org/NVIDIA-Nemotron-3.5-Decision-8B-GGUF` (Apache-2.0, 5.8 GB). We have not tried it.
 
 ## Installing opengrep by hand
 

@@ -172,8 +172,6 @@ export const Config = z.object({
       appChecks: z.boolean().default(true),
       /** AI model files that can run code when loaded, and code that loads them unsafely. Reads bytes; loads nothing. */
       modelFiles: z.boolean().default(true),
-      /** Optional cryptography inventory (Trail of Bits cryptogrep). With policy files, violations become findings. */
-      cryptogrep: z.object({ enabled: z.boolean().default(false), policies: z.array(z.string()).default([]) }).prefault({}),
       /** Optional: check the repository's security settings on GitHub with gh-secure (read-only; uses your gh login). */
       ghSecure: z.boolean().default(false),
       /** Optional: required reviews and checks, who has access, deploy keys, the workflow token and stored publishing tokens on GitHub (read-only; uses your gh login). */
@@ -302,22 +300,6 @@ export const Config = z.object({
           extraTools: z.array(CveMcpExtraTool).default([]),
         })
         .prefault({}),
-    })
-    .prefault({}),
-  /**
-   * Optional: probabilities from a small decision model that you run on this machine (decisions/client.ts).
-   * Read only from ~/.config/levi/config.yaml: a repository cannot switch it on or choose the address.
-   */
-  decisions: z
-    .object({
-      enabled: z.boolean().default(false),
-      /** A llama-server with a decision model. Only addresses of this machine are used. */
-      url: z.string().default("http://127.0.0.1:8031"),
-      /** Let the estimates decide what agents read and verify first. They never close, skip or approve anything. */
-      order: z.boolean().default(false),
-      /** Files estimated per scan, and the seconds a scan spends on files and, again, on findings. */
-      maxFiles: z.number().int().min(0).default(40),
-      maxSeconds: z.number().int().positive().default(120),
     })
     .prefault({}),
   /** Read only from ~/.config/levi/config.yaml. */
@@ -576,17 +558,6 @@ export const ThreatModel = z.object({
 });
 export type ThreatModel = z.infer<typeof ThreatModel>;
 
-/** A decision model's answer: its raw score between 0 and 1, not checked against real outcomes. */
-export const Estimate = z.object({
-  p: z.number().min(0).max(1),
-  model: z.string(),
-  /** Which question, with its version. */
-  question: z.string(),
-  /** Hash of what the model read: other code needs a new estimate. */
-  input: z.string(),
-});
-export type Estimate = z.infer<typeof Estimate>;
-
 // ---------------------------------------------------------------------------
 // Findings and their lifecycle (findings.json in .levi/private/, or in .levi/ with findings.store: repo)
 // ---------------------------------------------------------------------------
@@ -643,13 +614,11 @@ export const LedgerEntry = Finding.extend({
       rationale: z.string(),
     })
     .optional(),
-  fix: z.object({ branch: z.string(), commit: z.string().optional(), patch: z.string().optional(), /** That the fix is complete. */ estimate: Estimate.optional() }).optional(),
+  fix: z.object({ branch: z.string(), commit: z.string().optional(), patch: z.string().optional() }).optional(),
   /** Whether your code reaches the vulnerable part of this package, as an agent traced it. Says where to look first, nothing more. */
   reachability: z.object({ verdict: z.enum(["reachable", "not-found", "unknown"]), path: z.array(z.string()), why: z.string(), version: z.string(), at: z.string() }).optional(),
   /** Whether levi saw the vulnerability work in a browser. "not-shown" proves nothing. */
   browser: z.object({ verdict: z.enum(["shown", "not-shown"]), why: z.string(), at: z.string(), head: z.string() }).optional(),
-  /** That the finding is real, from the optional decision model. Decides nothing. */
-  estimate: Estimate.optional(),
   /** Open when `levi scan --baseline` ran: known debt that does not fail scans (legacy projects). */
   baseline: z.boolean().optional(),
 });

@@ -356,14 +356,14 @@ describe("the user's own settings", () => {
   const raw = {
     fix: { testCommand: ["make", "x"], worktreeDir: "/tmp/w" },
     backends: { ollama: { host: "http://gpu:1" }, opencode: { passEnv: ["A"] }, cursor: { passEnv: ["B"] } },
-    scanners: { rules: ["builtin", "../r"], cryptogrep: { policies: ["~/p"] } },
+    scanners: { rules: ["builtin", "../r"] },
   };
 
   it("asks once per value the repository wants to run", async () => {
     await ensureTrust(root, {}, { tty: true });
     await ensureTrust(root, raw, { tty: false });
     expect(asked).toEqual([]);
-    answers.push(true, false, false, false, false, false, false);
+    answers.push(true, false, false, false, false, false);
     await ensureTrust(root, raw, { tty: true });
     expect(asked[0]).toMatch(/^fix.testCommand: levi runs this command to test patches:\n {4}make x/);
     expect(isTrusted(root, "fix.testCommand", ["make", "x"])).toBe(true);

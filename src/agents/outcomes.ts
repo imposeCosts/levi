@@ -13,7 +13,6 @@ import type { AgentResult } from "./backend.js";
  */
 
 export const CHECKS = ["no-change", "scope", "rescan", "recheck", "options", "regression-test", "tests", "browser", "review", "agent-error", "with-patch", "without-patch"] as const;
-export type FailedCheck = (typeof CHECKS)[number];
 
 const Outcome = z.object({
   at: z.string(),

@@ -61,10 +61,10 @@ describe("full scan", () => {
   });
 
   it("says why a scanner did not run", async () => {
-    const r = await scanRepo(root, cfgWith({ sast: "auto", secrets: true, sca: true, trivy: true, cryptogrep: { enabled: true }, ghSecure: true }), work);
+    const r = await scanRepo(root, cfgWith({ sast: "auto", secrets: true, sca: true, trivy: true, ghSecure: true }), work);
     const why = Object.fromEntries(r.skipped.map((s) => [s.scanner, s.reason]));
     expect(why).toMatchObject({ sast: "no opengrep/semgrep on PATH", gitleaks: "gitleaks not on PATH", "osv-scanner": "osv-scanner not on PATH", trivy: "trivy not on PATH" });
-    expect(Object.keys(why)).toEqual(expect.arrayContaining(["cryptogrep", "gh-secure"]));
+    expect(Object.keys(why)).toEqual(expect.arrayContaining(["gh-secure"]));
     expect(r.completeTools).toEqual([]);
   });
 

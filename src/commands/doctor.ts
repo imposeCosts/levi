@@ -13,7 +13,6 @@ import { noSandbox, sandboxUnavailable } from "../agents/sandbox.js";
 import { GH_SECURE_REPO, ghSecureVersion } from "../scanners/gh-secure.js";
 import { run, versionOf, which } from "../util/exec.js";
 import { homePackageSettings } from "../detect/home-packages.js";
-import { decisionStatus } from "../decisions/client.js";
 import { cveMcpStatus } from "../knowledge/cve-mcp.js";
 import { tariffStatus } from "../knowledge/tariff.js";
 import { bold, dim, green, red, yellow } from "../util/log.js";
@@ -38,7 +37,6 @@ const TOOLS: Array<{ cmd: string; role: string; args?: string[]; required?: bool
   { cmd: "yr", role: "known malware in packages (dep-policy yara)", args: ["--version"], hint: "levi setup yara-x yara-rules" },
   { cmd: "guarddog", role: "malicious-package heuristics (dep-policy guarddog)", args: ["--version"], hint: "levi setup guarddog" },
   { cmd: "safe-chain", role: "install firewall (dep-policy safeChain)", args: ["--version"], hint: "optional: https://github.com/AikidoSec/safe-chain" },
-  { cmd: "cryptogrep", role: "cryptography inventory", unversioned: true, hint: "optional: uv tool install git+https://github.com/trailofbits/cryptogrep" },
   { cmd: "cosign", role: "verify opengrep release signatures", args: ["version"], hint: "optional: https://docs.sigstore.dev/cosign/system_config/installation/" },
   { cmd: "gh", role: "draft PRs, GitHub malware advisories", hint: "https://cli.github.com" },
   { cmd: "glab", role: "settings on GitLab (scanners.gitlab)", hint: "optional: https://gitlab.com/gitlab-org/cli" },
@@ -195,10 +193,6 @@ export async function doctor(root: string, opts: { json?: boolean; packageSettin
           ? "not configured — optional: knowledge.cveMcp.command in ~/.config/levi/config.yaml"
           : c.error,
     });
-  }
-  {
-    const d = await decisionStatus();
-    checks.push({ name: "decision model", role: "estimates for scans and fixes", ok: d.ok ? true : "warn", detail: d.detail });
   }
   checks.push({
     name: ".levi/",

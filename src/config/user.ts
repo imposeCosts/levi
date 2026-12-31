@@ -103,11 +103,6 @@ export const SINKS: Sink[] = [
   { key: "backends.antigravity.passEnv", does: "passes these environment variables (possibly secrets) to Antigravity", risky: (v) => Array.isArray(v) && v.length > 0 },
   { key: "backends.cursor.passEnv", does: "passes these environment variables (possibly secrets) to Cursor", risky: (v) => Array.isArray(v) && v.length > 0 },
   {
-    key: "scanners.cryptogrep.policies",
-    does: "reads cryptography policies from these paths outside the repository",
-    risky: (v, root) => Array.isArray(v) && v.some((p) => typeof p === "string" && outside(root, p)),
-  },
-  {
     key: "scanners.rules",
     does: "loads scanner rules from these paths outside the repository",
     risky: (v, root) => Array.isArray(v) && v.some((r) => typeof r === "string" && !REGISTRY_RULES.test(r) && outside(root, r)),

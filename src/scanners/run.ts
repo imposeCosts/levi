@@ -1,4 +1,3 @@
-import { runCryptogrep } from "./cryptogrep.js";
 import { runGhSecure } from "./gh-secure.js";
 import { runGithubControls } from "./github.js";
 import { runGitlabControls } from "./gitlab.js";
@@ -313,7 +312,6 @@ export async function scanRepo(
     if (cfg.scanners.appChecks) tasks.push(track("app checks", async () => ({ findings: scanAppChecks(root), tools: ["levi-app"] })));
     if (cfg.scanners.modelFiles) tasks.push(track("model files", async () => ({ findings: scanModelFiles(root), tools: ["levi-models"] })));
     if (cfg.scanners.eol) tasks.push(track("eol", () => runEol(root, workDir)));
-    if (cfg.scanners.cryptogrep.enabled) tasks.push(track("cryptogrep", () => runCryptogrep(root, cfg, out)));
     if (cfg.scanners.ghSecure) tasks.push(track("gh-secure", () => runGhSecure(root)));
     if (cfg.scanners.github) tasks.push(track("github", () => runGithubControls(root)));
     if (cfg.scanners.gitlab) tasks.push(track("gitlab", () => runGitlabControls(root)));
