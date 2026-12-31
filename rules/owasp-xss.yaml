@@ -1,0 +1,405 @@
+# levi's own rules, written from the OWASP Cheat Sheets that each one names. What they cover, and what
+# not: docs/rule-coverage.md. Examples, vulnerable and safe: test/fixtures/rules/.
+# &name marks a list that later rules use again as *name.
+rules:
+  - id: levi.js.reflected-xss
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Data from the request goes into HTML that the server sends, so a link can run scripts in the
+      visitor's browser. Use a template engine that escapes, or escape the value. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+              - pattern: $REQ.headers
+              - pattern: $REQ.cookies
+              - pattern: $REQ.param
+              - pattern: $REQ.nextUrl.searchParams
+              - pattern: $REQ.json()
+              - pattern: $REQ.text()
+              - pattern: $REQ.formData()
+              - pattern: new URL($REQ.url, ...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(_?req|request|ctx|(ctx|context)\.request|(c|ctx|context)\.req)$
+      # A handler that takes the request apart: ({ body }, res) => ...
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  ({ query }, $RES, ...) => { ... }
+              - pattern-inside: |
+                  ({ query }: Request, $RES: $T, ...) => { ... }
+          - pattern: query
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  ({ body }, $RES, ...) => { ... }
+              - pattern-inside: |
+                  ({ body }: Request, $RES: $T, ...) => { ... }
+          - pattern: body
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  ({ params }, $RES, ...) => { ... }
+              - pattern-inside: |
+                  ({ params }: Request, $RES: $T, ...) => { ... }
+          - pattern: params
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.send($X)
+              - pattern: $RES.end($X)
+              - pattern: $RES.write($X)
+              - pattern: $RES.html($X)
+              - pattern: new Response($X, ...)
+              - pattern: new NextResponse($X, ...)
+              - pattern: $RES.body = $X
+          - metavariable-regex:
+              metavariable: $X
+              regex: (?s).*<[a-zA-Z!/].*
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-inside: |
+              const $V = $X;
+              ...
+          - pattern-either:
+              - pattern: $RES.send($V)
+              - pattern: $RES.end($V)
+              - pattern: $RES.write($V)
+              - pattern: $RES.html($V)
+              - pattern: new Response($V, ...)
+              - pattern: new NextResponse($V, ...)
+              - pattern: $RES.body = $V
+          - metavariable-regex:
+              metavariable: $X
+              regex: (?s).*<[a-zA-Z!/].*
+          - focus-metavariable: $V
+      - patterns:
+          - pattern-inside: |
+              let $V = $X;
+              ...
+          - pattern-either:
+              - pattern: $RES.send($V)
+              - pattern: $RES.end($V)
+              - pattern: $RES.write($V)
+              - pattern: $RES.html($V)
+              - pattern: new Response($V, ...)
+              - pattern: new NextResponse($V, ...)
+              - pattern: $RES.body = $V
+          - metavariable-regex:
+              metavariable: $X
+              regex: (?s).*<[a-zA-Z!/].*
+          - focus-metavariable: $V
+    pattern-sanitizers:
+      - pattern: encodeURIComponent(...)
+      - patterns:
+          - pattern-either:
+              - pattern: $ESC(...)
+              - pattern: $O.$ESC(...)
+          - metavariable-regex:
+              metavariable: $ESC
+              regex: (?i)^(escape|escape_?html|html_?escape|encode|encode_?html|sanitize|sanitize_?html)$
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+      # A record from the database is not the request's data.
+      - patterns:
+          - pattern: $MODEL.$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^find(One|ByPk|ById|Unique|First|Many|All|OrFail|AndCount).*$
+      - patterns:
+          - pattern: $DB.query(...)
+          - metavariable-regex:
+              metavariable: $DB
+              regex: (?i)^(this\.)?_?(.*db|.*pool|.*client|conn|connection|knex|sequelize|.*sql)$
+
+  - id: levi.js.dom-xss
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Data from the page's address or from another window is written as HTML, so a link can run scripts in
+      the visitor's browser. Use textContent, or clean the value with DOMPurify. See
+      https://cheatsheetseries.owasp.org/cheatsheets/DOM_based_XSS_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/DOM_based_XSS_Prevention_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources:
+      - pattern: location.hash
+      - pattern: location.search
+      - pattern: location.href
+      - pattern: window.location.hash
+      - pattern: window.location.search
+      - pattern: window.location.href
+      - pattern: document.location.$PART
+      - pattern: document.URL
+      - pattern: document.referrer
+      - pattern: window.name
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $W.addEventListener("message", ($E) => $BODY, ...)
+              - pattern-inside: $W.addEventListener("message", function (...) { ... }, ...)
+          - pattern: $E.data
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $EL.innerHTML = $X
+              - pattern: $EL.innerHTML += $X
+              - pattern: $EL.outerHTML = $X
+              - pattern: $EL.insertAdjacentHTML($WHERE, $X)
+              - pattern: document.write($X)
+              - pattern: document.writeln($X)
+              - pattern: $(...).html($X)
+              - pattern: $(...).append($X)
+              - pattern: "{ __html: $X }"
+              - pattern: $RANGE.createContextualFragment($X)
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: encodeURIComponent(...)
+      - patterns:
+          - pattern-either:
+              - pattern: $ESC(...)
+              - pattern: $O.$ESC(...)
+          - metavariable-regex:
+              metavariable: $ESC
+              regex: (?i)^(escape|escape_?html|html_?escape|encode|encode_?html|sanitize|sanitize_?html)$
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+      # A record from the database is not the request's data.
+      - patterns:
+          - pattern: $MODEL.$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^find(One|ByPk|ById|Unique|First|Many|All|OrFail|AndCount).*$
+      - patterns:
+          - pattern: $DB.query(...)
+          - metavariable-regex:
+              metavariable: $DB
+              regex: (?i)^(this\.)?_?(.*db|.*pool|.*client|conn|connection|knex|sequelize|.*sql)$
+
+  - id: levi.js.response-to-html
+    mode: taint
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Data that the server sent is written as HTML. If any of it was typed by a user, such as a name, it can
+      run scripts for everyone who sees it. Use textContent, or clean the value with DOMPurify. See
+      https://cheatsheetseries.owasp.org/cheatsheets/DOM_based_XSS_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: LOW
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/DOM_based_XSS_Prevention_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    # Data only. A response that is HTML as a whole, from text() or responseText, is meant to be shown.
+    pattern-sources:
+      - pattern: await $R.json()
+      - pattern: await axios.$GET(...)
+      - pattern: JSON.parse($R.responseText)
+      - pattern: JSON.parse($R.response)
+      - patterns:
+          - pattern-either:
+              - pattern-inside: $P.then(($R) => $R.json()).then(($D) => $BODY, ...)
+              - pattern-inside: $P.then($R => { ... return $R.json(); }).then(($D) => $BODY, ...)
+              - pattern-inside: $P.then(function ($R) { ... return $R.json(); }).then(function ($D) { ... }, ...)
+              - pattern-inside: $P.then(($R) => $R.json()).then(function ($D) { ... }, ...)
+              - pattern-inside: $JQ.getJSON($URL, ..., function ($D, ...) { ... })
+              - pattern-inside: $JQ.getJSON($URL, ..., ($D, ...) => { ... })
+          - pattern: $D
+      # A list from the server, handled by a function with a name.
+      - patterns:
+          - pattern-inside: |
+              $L = JSON.parse($R.responseText);
+              ...
+              $L.forEach($F);
+              ...
+          - pattern-inside: function $F($D, ...) { ... }
+          - pattern: $D
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $EL.innerHTML = $X
+              - pattern: $EL.innerHTML += $X
+              - pattern: $EL.outerHTML = $X
+              - pattern: $EL.insertAdjacentHTML($WHERE, $X)
+              - pattern: document.write($X)
+              - pattern: $(...).html($X)
+              - pattern: $(...).append($X)
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      # A field that is meant to be HTML.
+      - patterns:
+          - pattern: $O.$FIELD
+          - metavariable-regex:
+              metavariable: $FIELD
+              regex: (?i)^(.*html.*|markup|rendered|length|id|count|total)$
+      - patterns:
+          - pattern: $ESC(...)
+          - metavariable-regex:
+              metavariable: $ESC
+              regex: (?i)^.*(escape|encode|sanitiz|sanitis|purify|format|render|template).*$
+      - pattern: $S.toFixed(...)
+      - pattern: encodeURIComponent(...)
+      - patterns:
+          - pattern-either:
+              - pattern: $ESC(...)
+              - pattern: $O.$ESC(...)
+          - metavariable-regex:
+              metavariable: $ESC
+              regex: (?i)^(escape|escape_?html|html_?escape|encode|encode_?html|sanitize|sanitize_?html)$
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+
+  - id: levi.python.reflected-xss
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Data from the request goes into HTML that the server sends, so a link can run scripts in the
+      visitor's browser. Use a template that escapes, or html.escape(). See
+      https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.args
+              - pattern: $REQ.form
+              - pattern: $REQ.values
+              - pattern: $REQ.json
+              - pattern: $REQ.get_json(...)
+              - pattern: $REQ.data
+              - pattern: $REQ.cookies
+              - pattern: $REQ.headers
+              - pattern: $REQ.view_args
+              - pattern: $REQ.GET
+              - pattern: $REQ.POST
+              - pattern: $REQ.COOKIES
+              - pattern: $REQ.body
+              - pattern: $REQ.META
+              - pattern: $REQ.query_params
+              - pattern: $REQ.path_params
+              - pattern: $REQ.form()
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(self\.)?(flask\.)?(request|req)$
+      # Text parameters of a FastAPI route.
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  def $F(..., $P: $T, ...):
+                      ...
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  async def $F(..., $P: $T, ...):
+                      ...
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  def $F(..., $P: $T = $D, ...):
+                      ...
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  async def $F(..., $P: $T = $D, ...):
+                      ...
+          - metavariable-regex:
+              metavariable: $VERB
+              regex: ^(get|post|put|patch|delete|api_route|route)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^((typing\.)?(Optional|Annotated|Union)\[)*str\b
+          - focus-metavariable: $P
+      # Untyped parameters of a Flask route.
+      - patterns:
+          - pattern-inside: |
+              @$APP.route($ROUTE, ...)
+              def $F(..., $P, ...):
+                  ...
+          - metavariable-regex:
+              metavariable: $ROUTE
+              regex: '.*<.*'
+          - focus-metavariable: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fastapi.responses.HTMLResponse($X, ...)
+              - pattern: fastapi.responses.HTMLResponse(content=$X, ...)
+              - pattern: starlette.responses.HTMLResponse($X, ...)
+              - pattern: starlette.responses.HTMLResponse(content=$X, ...)
+              - pattern: django.utils.safestring.mark_safe($X)
+              - pattern: markupsafe.Markup($X)
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: django.http.HttpResponse($X)
+              - pattern: django.http.HttpResponse($X, status=$S)
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-inside: |
+              @$APP.route(...)
+              def $FN(...):
+                  ...
+          - pattern: return $X
+          - metavariable-regex:
+              metavariable: $X
+              regex: (?s).*<[a-zA-Z!/].*
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: html.escape(...)
+      - pattern: markupsafe.escape(...)
+      - pattern: flask.escape(...)
+      - pattern: django.utils.html.escape(...)
+      - pattern: django.utils.html.conditional_escape(...)
+      - pattern: django.utils.html.format_html(...)
+      - pattern: bleach.clean(...)
+      - pattern: nh3.clean(...)
+      - pattern: flask.render_template(...)
+      - pattern: urllib.parse.quote(...)
+      - pattern: urllib.parse.urlencode(...)
+      - pattern: $QUERY.urlencode(...)
+      - pattern: int(...)
+      - pattern: float(...)
+      # A record from the database is not the request's data.
+      - pattern: $MODEL.objects
+      - pattern: django.shortcuts.get_object_or_404(...)
+      - pattern: django.shortcuts.get_list_or_404(...)
+      - pattern: $MODEL.query
+      - pattern: $FORM.save(...)
+      - pattern: $OBJ.get_absolute_url(...)

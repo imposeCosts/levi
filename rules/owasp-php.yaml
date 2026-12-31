@@ -1,0 +1,355 @@
+# levi's own rules, written from the OWASP Cheat Sheets that each one names. What they cover, and what
+# not: docs/rule-coverage.md. Examples, vulnerable and safe: test/fixtures/rules/.
+# &name marks a list that later rules use again as *name.
+rules:
+  - id: levi.php.reflected-xss
+    mode: taint
+    languages: [php]
+    severity: ERROR
+    message: >-
+      Data from the request is put in the page as it is, so a link can run scripts in the visitor's
+      browser. Pass it through htmlspecialchars() first. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
+    options: &options
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources: &request
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+      - pattern: $_SERVER['REQUEST_URI']
+      - pattern: $_SERVER['QUERY_STRING']
+      - pattern: $_SERVER['PHP_SELF']
+      - pattern: $_SERVER['PATH_INFO']
+      - pattern: $_SERVER['HTTP_REFERER']
+      # Laravel and Symfony.
+      - patterns:
+          - pattern-either:
+              - pattern: $request->$GET(...)
+              - pattern: $this->request->$GET(...)
+              - pattern: $request->$BAG->get(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(input|get|query|post|cookie|header)$
+    pattern-sinks: &page
+      - patterns:
+          - pattern-either:
+              - pattern: echo $X;
+              - pattern: print($X);
+              - pattern: printf($F, ..., $X, ...);
+          - focus-metavariable: $X
+      # Text with a tag in it, which is printed later.
+      - patterns:
+          - pattern-either:
+              - pattern: $HTML .= $X
+              - pattern: $HTML = $X
+          - metavariable-regex:
+              metavariable: $X
+              regex: (?is)^(?!\w+\s*\().*<(a|b|br|button|div|em|form|h[1-6]|i|img|input|li|option|p|pre|script|span|strong|td|th|tr|ul)\b.*$
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      # What any function returns is safe here, except those that keep the text as it was, or nearly.
+      # PHP's echo, include and the like count as functions, so they are left out as well.
+      - &other-function
+        patterns:
+          - pattern-either:
+              - pattern: $CALL(...)
+              - pattern: $O->$CALL(...)
+              - pattern: $C::$CALL(...)
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: (?i)^(?!(parse_url|in_array|array_key_exists|isset|is_numeric|ctype_\w+|preg_match|echo|print|printf|include|include_once|require|require_once|header|redirect|to|away|exit|die|trim|ltrim|rtrim|str_replace|str_ireplace|preg_replace|stripslashes|addslashes|urldecode|rawurldecode|base64_decode|html_entity_decode|htmlspecialchars_decode|strtolower|strtoupper|ucfirst|ucwords|substr|mb_substr|sprintf|vsprintf|implode|join|nl2br|strval|strrev|utf8_encode|utf8_decode|input|get|query|post|cookie|header)$)[\w\\]+$
+      - &number
+        pattern-either:
+          - pattern: (int) $N
+          - pattern: (float) $N
+          - pattern: (bool) $N
+      - &checked
+        by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: in_array($X, ...)
+              - pattern: array_key_exists($X, ...)
+              - pattern: isset($LIST[$X])
+              - pattern: is_numeric($X)
+              - pattern: ctype_digit($X)
+              - pattern: ctype_alnum($X)
+              - pattern: ctype_alpha($X)
+          - focus-metavariable: $X
+      # A pattern for the whole text, from ^ to $.
+      - &matched
+        by-side-effect: true
+        patterns:
+          - pattern: preg_match($RE, $X, ...)
+          - metavariable-regex:
+              metavariable: $RE
+              regex: ^["'].\^.*\$.[a-zA-Z]*["']$
+          - focus-metavariable: $X
+      # What was looked up, not the text that it was looked up with.
+      - &looked-up
+        patterns:
+          - pattern: $LIST[$KEY]
+          - metavariable-regex:
+              metavariable: $LIST
+              regex: ^(?!\$_(GET|POST|REQUEST|COOKIE|SERVER|FILES)).*$
+          - focus-metavariable: $KEY
+
+  - id: levi.php.stored-xss
+    mode: taint
+    languages: [php]
+    severity: WARNING
+    message: >-
+      Text from the database is put in the page as it is. If a user typed it, such as a comment or a name,
+      it can run scripts for everyone who sees the page. Pass it through htmlspecialchars() first. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: LOW
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Cross_Site_Scripting_Prevention_Cheat_Sheet.html"]
+    options: *options
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $FETCH(...)
+              - pattern: $RESULT->$FETCH(...)
+          - metavariable-regex:
+              metavariable: $FETCH
+              regex: ^((mysql|mysqli|pg|sqlite)_fetch_(all|array|assoc|object|row)|fetch|fetchAll|fetchColumn|fetchObject|fetch_(all|array|assoc|column|object|row)|fetchArray|fetchAssociative|fetchAllAssociative|get_results|get_row|get_var)$
+    pattern-sinks: *page
+    pattern-sanitizers:
+      # As above, with the functions that read from the database.
+      - patterns:
+          - pattern-either:
+              - pattern: $CALL(...)
+              - pattern: $O->$CALL(...)
+              - pattern: $C::$CALL(...)
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: (?i)^(?!(\w*fetch\w*|get_results|get_row|get_var|echo|print|printf|trim|ltrim|rtrim|str_replace|str_ireplace|preg_replace|stripslashes|addslashes|html_entity_decode|htmlspecialchars_decode|strtolower|strtoupper|ucfirst|ucwords|substr|mb_substr|sprintf|vsprintf|implode|join|nl2br|strval)$)[\w\\]+$
+      - *number
+      - *looked-up
+      # Numbers and dates, and fields that are meant to be HTML.
+      - patterns:
+          - pattern-either:
+              - pattern: $ROW["$FIELD"]
+              - pattern: $ROW->$FIELD
+          - metavariable-regex:
+              metavariable: $FIELD
+              regex: (?i)^(\w*_?ids?|\w*(count|total|date|time|timestamp|_at|price|amount|html|size|num|number|status))$
+
+  - id: levi.php.open-redirect
+    mode: taint
+    languages: [php]
+    severity: ERROR
+    message: >-
+      The request decides where the visitor is sent, so a link to your site can lead to a fake one. Send
+      them only to addresses that you list. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-601: URL Redirection to Untrusted Site ('Open Redirect')"]
+      owasp: ["A01:2025 - Broken Access Control"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
+    options: *options
+    pattern-sources:
+      - pattern: $_GET
+      - pattern: $_POST
+      - pattern: $_REQUEST
+      - pattern: $_COOKIE
+      # Laravel and Symfony.
+      - patterns:
+          - pattern-either:
+              - pattern: $request->$GET(...)
+              - pattern: $this->request->$GET(...)
+              - pattern: $request->$BAG->get(...)
+          - metavariable-regex:
+              metavariable: $GET
+              regex: ^(input|get|query|post|cookie)$
+    pattern-sinks:
+      # Only where it is the start of the address.
+      - patterns:
+          - pattern-inside: header(...)
+          - pattern: '"=~/^location:\s*$/i" . $X'
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-inside: header($TEXT, ...)
+          - pattern: '"...{$X}..."'
+          - metavariable-regex:
+              metavariable: $TEXT
+              regex: (?i)^"location:\s*\{?\$[^$]*$
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: redirect($X, ...)
+              - pattern: redirect()->away($X, ...)
+              - pattern: redirect()->to($X, ...)
+              - pattern: new RedirectResponse($X, ...)
+              - pattern: $this->redirect($X, ...)
+              - pattern: Redirect::to($X, ...)
+              - pattern: Redirect::away($X, ...)
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - *other-function
+      - *number
+      - *checked
+      - *matched
+      - *looked-up
+      # Taken apart, to compare the site with a list.
+      - by-side-effect: true
+        patterns:
+          - pattern: parse_url($X, ...)
+          - focus-metavariable: $X
+      # A fixed start: "/shop/" . $page
+      - patterns:
+          - pattern: '"$START" . $REST'
+          - metavariable-regex:
+              metavariable: $START
+              regex: (?i)^(/[^/\\]|https?://[^/]+/|\?|[a-z0-9_-]+\.php).*$
+
+  - id: levi.php.file-inclusion
+    mode: taint
+    languages: [php]
+    severity: ERROR
+    message: >-
+      The request decides which file PHP runs, so a visitor can read other files or run code of their own.
+      Choose the file from a fixed list. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Path_Traversal_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-98: Improper Control of Filename for Include/Require Statement in PHP Program ('PHP Remote File Inclusion')"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Path_Traversal_Prevention_Cheat_Sheet.html"]
+    options: *options
+    pattern-sources: *request
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: include($X);
+              - pattern: include_once($X);
+              - pattern: require($X);
+              - pattern: require_once($X);
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - *other-function
+      - *number
+      - *checked
+      - *matched
+      - *looked-up
+
+  - id: levi.php.upload-file-name
+    mode: taint
+    languages: [php]
+    severity: ERROR
+    message: >-
+      The uploaded file keeps the name that the visitor gave it, so a file that ends in .php may run on
+      your server. Make up a name, and add an ending from a fixed list. See
+      https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-434: Unrestricted Upload of File with Dangerous Type"]
+      owasp: ["A06:2025 - Insecure Design"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html"]
+    options: *options
+    pattern-sources:
+      - pattern: $_FILES[$FIELD]['name']
+      - pattern: $_FILES[$FIELD]['name'][$I]
+      - pattern: $FILE->getClientOriginalName()
+      - pattern: $FILE->getClientOriginalExtension()
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: move_uploaded_file($TMP, $X)
+              - pattern: $FILE->move($DIR, $X)
+              - pattern: $FILE->storeAs($DIR, $X, ...)
+          # The ending is looked up in a list first.
+          - pattern-not-inside: 'if (<... in_array(...) ...>) { ... }'
+          - pattern-not-inside: |
+              if (<... in_array(...) ...>) { ... }
+              ...
+          - pattern-not-inside: 'if (<... strtolower($EXT) == "..." ...>) { ... }'
+          - pattern-not-inside: 'if (<... $EXT === "..." ...>) { ... }'
+          # Laravel's rules for a form.
+          - pattern-not-inside: |
+              $request->validate(...);
+              ...
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - patterns:
+          - pattern-either:
+              - pattern: $CALL(...)
+              - pattern: $O->$CALL(...)
+              - pattern: $C::$CALL(...)
+          - metavariable-regex:
+              metavariable: $CALL
+              regex: (?i)^(?!(move_uploaded_file|move|storeAs|basename|pathinfo|end|explode|trim|str_replace|preg_replace|strtolower|strtoupper|substr|strrchr|sprintf|implode|join|time|date|uniqid|getClientOriginalName|getClientOriginalExtension)$)[\w\\]+$
+
+  - id: levi.php.predictable-token
+    mode: taint
+    languages: [php]
+    severity: WARNING
+    message: >-
+      This token or session id is made from the time, a counter or simple random numbers, so an attacker
+      can guess it, also after md5(). Use bin2hex(random_bytes(32)). See
+      https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-330: Use of Insufficiently Random Values"]
+      owasp: ["A07:2025 - Authentication Failures"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html"]
+    pattern-sources:
+      - pattern: time()
+      - pattern: microtime(...)
+      - pattern: uniqid(...)
+      - pattern: rand(...)
+      - pattern: mt_rand(...)
+      - pattern: lcg_value()
+      - pattern: str_shuffle(...)
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X++
+              - pattern: ++$X
+          - focus-metavariable: $X
+    pattern-sinks:
+      - patterns:
+          - pattern: setcookie("$NAME", $X, ...)
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^(?!.*(csrf|time|expir|last)).*(sess|token|auth|remember|\bsid\b).*$
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: session_id($X)
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: $NAME = $X
+              - pattern: $_SESSION["$NAME"] = $X
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: (?i)^\$?(\w+->)?_?(\w*(reset|access|auth|csrf|session|remember|activation|confirm\w*|api|login))?_?(token|session_?id|api_?key)$
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      # When it ends, not what it is.
+      - pattern: $NOW + $SECONDS
+      - pattern: $F(<... random_bytes(...) ...>, ...)
+      - pattern: $F(<... openssl_random_pseudo_bytes(...) ...>, ...)
+      - pattern: $F(<... random_int(...) ...>, ...)
+      - patterns:
+          - pattern: $F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: (?i)^(count|strlen|date|gmdate|hash_hmac|openssl_encrypt|openssl_sign|.*(jwt|sign|encode_?token|encrypt).*)$

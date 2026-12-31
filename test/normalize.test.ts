@@ -102,6 +102,40 @@ describe("SARIF normalisation", () => {
       expect(out[0]!.absorbed).toEqual(["a"]);
     });
 
+    it("keeps the report of the pack named first, with the highest severity", () => {
+      const a = { ...f("a", "opengrep", 4, "medium", "py.audit.x.x"), rulePack: "p/default" };
+      const b = { ...f("b", "opengrep", 4, "high", "py.audit.x"), category: "other", rulePack: "opengrep-rules" };
+      const out = dedupe([a, b]);
+      expect(out).toMatchObject([{ fingerprint: "a", severity: "high", absorbed: ["b"] }]);
+      expect(a.absorbed).toEqual([]);
+      expect(fps(dedupe([a, { ...b, line: 5 }]))).toEqual(["a", "b"]);
+      expect(fps(dedupe([a, { ...b, ruleId: "py.audit.y" }]))).toEqual(["a", "b"]);
+    });
+
+    it("merges a pipeline check that zizmor reports, too", () => {
+      const z = { ...f("a", "zizmor", 4, "high", "zizmor/unpinned-uses"), category: "zizmor/unpinned-uses" };
+      const o = { ...f("b", "opengrep", 4, "medium", "yaml.x.github-actions-mutable-action-tag"), category: "CWE-1357" };
+      expect(fps(dedupe([o, z]))).toEqual(["a"]);
+      expect(dedupe([o, { ...o, line: 40 }, z])).toMatchObject([{ fingerprint: "a", absorbed: ["b"] }]); // the same code again
+      expect(dedupe([{ ...o, line: 40 }, z])).toHaveLength(2);
+      expect(dedupe([{ ...o, ruleId: "yaml.x.other" }, z])).toHaveLength(2);
+    });
+
+    it("merges a community rule and levi's own that find the same, only on the same line", () => {
+      const own = { ...f("a", "opengrep", 4, "medium", "levi.js.tls-check-off"), category: "CWE-295" };
+      const theirs = { ...f("b", "opengrep", 4, "medium", "problem-based-packs.x.bypass-tls-verification"), category: "CWE-319" };
+      expect(dedupe([own, theirs])).toMatchObject([{ fingerprint: "a", absorbed: ["b"] }]);
+      expect(dedupe([own, { ...theirs, line: 5 }])).toHaveLength(2);
+      expect(dedupe([own, { ...theirs, ruleId: "js.other" }])).toHaveLength(2);
+    });
+
+    it("merges a secret that two scanners found on one line", () => {
+      const g = { ...f("a", "gitleaks", 4, "high", "aws-key"), category: "aws-key" };
+      const s = f("b", "opengrep", 4, "high", "generic.secrets.security.detected-aws.detected-aws");
+      expect(dedupe([g, s])).toHaveLength(1);
+      expect(dedupe([g, { ...s, ruleId: "js.sqli" }])).toHaveLength(2);
+    });
+
     it("merges different scanners within 3 lines and keeps the most severe", () => {
       const out = dedupe([f("a", "semgrep", 10, "medium"), f("b", "opengrep", 12, "high"), f("c", "codeql", 20)]);
       expect(fps(out)).toEqual(["b", "c"]);

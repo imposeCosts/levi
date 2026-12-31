@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import path from "node:path";
-import { Argument, Command, Option } from "commander";
+import { Argument, Command, InvalidArgumentError, Option } from "commander";
 import { BackendName, Severity } from "./config/schema.js";
 import { ProjectState } from "./config/state.js";
 import { ensureTrust } from "./config/user.js";
@@ -173,7 +173,7 @@ program
   )
   .argument(
     "[tools...]",
-    "only these tools (default: at a terminal you tick them, else the usual ones); joern (1.8 GB, needs Java 21) and guarddog (120 MB, needs uv) are installed only when ticked or named",
+    "only these tools or rule packs (opengrep-rules, semgrep-rules, trailofbits-rules) (default: at a terminal you tick them, else the usual ones); joern (1.8 GB, needs Java 21) and guarddog (120 MB, needs uv) are installed only when ticked or named",
   )
   .option("--dry-run", "show what would be installed")
   .option("-y, --yes", "install without asking")
@@ -181,6 +181,7 @@ program
   .option("--min-age <days>", "release cooldown in days (default: dep-policy cooldownDays, else 7)", (v) => Number(v))
   .option("--require-signatures", "fail unless a cosign signature can be verified")
   .option("--trailofbits-skills", "instead of scanners, install Trail of Bits' security skills for levi's agents (optional)")
+  .option("--semgrep-rules", "instead of scanners, download Semgrep's own rules, for your internal use only (optional)")
   .action((tools: string[], o) => main(async () => (await import("./commands/setup.js")).setup(root(), { ...o, ...unasked(), tools })));
 
 program
@@ -327,6 +328,14 @@ program
   .option("--no-verify", "scanners and ledger only: no agent reads the code or verifies findings (no LLM calls)")
   .option("--no-hunt", "agents verify what the scanners report, but do not read the code for more")
   .addOption(new Option("--read-all", "agents read all of your code again, not only new and changed files, without the limit of triage.hunt.maxBatches").conflicts(["since"]))
+  .addOption(
+    new Option("--passes <n>", "how often agents read each file, 1 to 3: a later pass looks for what the earlier ones missed, and costs as much again (default: triage.hunt.passes, which is 2)")
+      .argParser((v) => {
+        if (!/^[123]$/.test(v)) throw new InvalidArgumentError("give 1, 2 or 3");
+        return Number(v);
+      })
+      .conflicts(["since"]),
+  )
   .addOption(backendOpt())
   .addOption(new Option("--min-severity <level>", "exit non-zero only for findings at or above this").choices(Severity.options).default("medium"))
   .option("--history", "also look for secrets in every commit, including deleted files (slow on large repositories)")

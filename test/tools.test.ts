@@ -5,7 +5,8 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Config, DepPolicy } from "../src/config/schema.js";
 import { startMcpServer } from "../src/mcp/server.js";
-import { listSkills, readSkill, TOB_COMMIT } from "../src/skills/trailofbits.js";
+import { listSkills, readSkill } from "../src/skills/skills.js";
+import { TOB_COMMIT } from "../src/skills/trailofbits.js";
 import { callTool, type Role, TOOLS, type ToolContext, toolsFor } from "../src/tools/registry.js";
 import { capture, isolate, levi, programs, repo, sarif, stubFetch, tmp, write } from "./support.js";
 import { registries } from "./registry-world.js";
@@ -182,7 +183,7 @@ describe("knowledge", () => {
   it("offers installed skills", async () => {
     vi.stubEnv("LEVI_SKILLS", "");
     vi.stubEnv("XDG_DATA_HOME", tmp());
-    expect(listSkills()).toEqual([]);
+    expect(listSkills().map((s) => s.name)).toEqual(["opengrep:opengrep"]);
     write(path.join(process.env.XDG_DATA_HOME!, "levi/skills/trailofbits", TOB_COMMIT, "plugins"), {
       "p/skills/z/SKILL.md": "---\ndescription: finds\n  bugs\n---\nbody",
       "p/skills/a/SKILL.md": "no front matter",
@@ -191,7 +192,7 @@ describe("knowledge", () => {
       "q/readme": "",
     });
     expect(toolsFor("chat").map((t) => t.name)).toContain("read_skill");
-    expect(await text("list_skills")).toBe("p:a: \np:bad: \np:z: finds bugs");
+    expect(await text("list_skills")).toMatch(/^opengrep:opengrep: .+\np:a: \np:bad: \np:z: finds bugs$/);
     expect(await text("read_skill", { name: "p:z" })).toContain("body");
     expect(await text("read_skill", { name: "nope" })).toBe("Error: no skill named nope; see list_skills");
     expect(() => readSkill("p:z", ".")).toThrow("not a readable text file");

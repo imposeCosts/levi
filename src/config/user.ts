@@ -75,7 +75,7 @@ function setPath(o: Record<string, unknown>, key: string, v: unknown): void {
 // ---------------------------------------------------------------------------
 
 const LOCAL_HOST = /^(https?:\/\/)?(localhost|127\.\d+\.\d+\.\d+|\[?::1\]?)(:\d+)?\/?$/i;
-export const REGISTRY_RULES = /^(builtin|auto|[prs]\/[\w.-]+)$/;
+const REGISTRY_RULES = /^(builtin|auto|[prs]\/[\w.-]+)$/;
 const outside = (root: string, p: string) => {
   const abs = path.resolve(root, p.replace(/^~(?=\/|$)/, os.homedir()));
   const rel = path.relative(root, abs);

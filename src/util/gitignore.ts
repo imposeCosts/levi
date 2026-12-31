@@ -241,7 +241,7 @@ export function nestedRepos(root: string): string[] {
 }
 
 /** Outside a git repository: all files except dependency directories. A repository further down is one entry. */
-function walkPlain(root: string, dir = "", out: string[] = []): string[] {
+export function walkPlain(root: string, dir = "", out: string[] = []): string[] {
   let entries;
   try {
     entries = readdirSync(path.join(root, dir), { withFileTypes: true });

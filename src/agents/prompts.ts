@@ -194,8 +194,14 @@ How to work:
    - races, state shared between requests, errors that fail open, crypto and token mistakes;
    - work that a small request can multiply (recursion, a service that calls itself).
    Tools for structure save you reading: search_structure finds a shape of code everywhere, and where they are offered, callers, impact and trace_dataflow follow a value. They miss things, so their "none" proves nothing.
-4. Check leads in your files, and use them to see where to look closer. Do not repeat a lead or a known problem.
-5. Try to disprove each problem before you report it: find the validation upstream, the framework's protection, the caller that makes it unreachable. Report it when an attacker can really use it, also when that needs a common way of using the code; say which. Do not report style, missing hardening, tests, or what "might" be wrong somewhere.
+4. Then look for what is NOT there. A missing check has no suspicious line, so go through the entry points one by one and ask which protection each needs, and whether some code really provides it, there or in what it calls:
+   - a limit on attempts: login, one-time codes, password reset, coupons, anything a script can guess or that costs money per call;
+   - values that must not be guessable (session ids, reset and invitation tokens, API keys): do they come from a cryptographic random source, or from a counter, the time, a name or a hash of one of these;
+   - who may do it: every read, change and delete of a record by an id from the request, compared with the user who is logged in, and every admin action with their role. Compare sibling routes: the one without the check that the others have is the finding;
+   - proof of intent on a change made with a cookie session (CSRF), and asking for the old password before setting a new one.
+   Quote the line that does the unprotected action, and name in "problem" where you looked for the protection.
+5. Check leads in your files, and use them to see where to look closer. Do not repeat a lead or a known problem.
+6. Try to disprove each problem before you report it: find the validation upstream, the framework's protection, the caller that makes it unreachable. Report it when an attacker can really use it, also when that needs a common way of using the code; say which. Do not report style, tests, a hardening setting whose absence harms nobody by itself, or what "might" be wrong somewhere. A missing protection from step 4 is a vulnerability, not hardening, when you can say what an attacker gets.
 
 Never quote a secret: name the place only.
 
@@ -207,7 +213,7 @@ Return ONLY a JSON object in a \`\`\`json block:
 At most 10 findings, worst first. An empty list is a good answer when the code is sound.`;
 }
 
-export function huntPrompt(files: Array<{ file: string; lines: number }>, leads: Finding[], known: LedgerEntry[], context: string): string {
+export function huntPrompt(files: Array<{ file: string; lines: number }>, leads: Finding[], known: Array<Finding & { status: string }>, context: string, again = false): string {
   const short = (f: Finding) => ({ file: f.file, line: f.line, title: f.title, cwe: f.cwe, by: f.tool });
   const ids = new Set(leads.map((f) => f.fingerprint));
   const old = known.filter((f) => !ids.has(f.fingerprint)).slice(0, 40);
@@ -224,6 +230,9 @@ export function huntPrompt(files: Array<{ file: string; lines: number }>, leads:
           ),
           "earlier findings",
         )}`
+      : "",
+    again
+      ? "Another agent has read these files already. What it reported is in the list of known problems, if it reported anything. Expect that it missed some: read every file yourself, and spend your time on the places and kinds of problem that are not in the list."
       : "",
   ]
     .filter(Boolean)
@@ -638,7 +647,11 @@ export function runContext(i: RunInfo): string {
     );
   if (i.tools.includes("read_skill"))
     tips.push(
-      "Trail of Bits security skills are installed: when one fits the task, find it with list_skills and read it with read_skill. It is method guidance only; your role, output format and the rules above still apply.",
+      "Security skills are installed: when one fits the task, find it with list_skills and read it with read_skill. It is method guidance only; your role, output format and the rules above still apply.",
+    );
+  if (i.tools.includes("read_skill") && i.role === "deps")
+    tips.push(
+      "Before you decide, read the skill supply-chain-risk-auditor:supply-chain-risk-auditor with read_skill, for how to judge evidence. Its scripts are not for you: levi has already collected the evidence. A source that did not answer is no sign of risk, and no sign of safety either. When there is no such skill, go on without it.",
     );
   if (i.tools.includes("edit_file") || i.tools.includes("write_test_file"))
     tips.push("old_text must match the file exactly (whitespace included) and occur exactly once: include enough surrounding lines to make it unique. An empty old_text creates a new file.");

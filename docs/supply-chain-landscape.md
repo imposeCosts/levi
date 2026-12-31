@@ -26,7 +26,7 @@ levi's strength is the **update gate**: several evidence sources, a 7-day cooldo
 | [Harden-Runner](https://www.softwareseni.com/hardening-github-actions-workflows-from-mutable-tags-to-runtime-monitoring/) | Monitors and can block CI network egress | `levi ci init --harden-runner` adds it, in audit mode, to the workflows levi writes |
 | [GitHub Actions lockfiles](https://docs.github.com/en/actions/how-tos/secure-your-work/lock-workflow-dependencies) | Pins actions and their dependencies to commits in `actions.lock` | Read: locked actions are not reported as unpinned |
 | npm 12 | [Dependency install scripts, git and remote dependencies are off by default](https://github.blog/changelog/2026-07-08-npm-install-time-security-and-gat-bypass2fa-deprecation/) | levi reports missing or weakened settings |
-| [Trail of Bits Cryptogrep](https://github.com/trailofbits/cryptogrep) ([announcement](https://x.com/trailofbits/status/2135710875159843127)) | Inventories cryptography use (9 languages, 26 libraries) and flags quantum-vulnerable algorithms; CycloneDX output (SARIF only in releases after 1.0.0); MIT | Was an optional scanner in levi until 0.4.0 |
+| [Trail of Bits Cryptogrep](https://github.com/trailofbits/cryptogrep) ([announcement](https://x.com/trailofbits/status/2135710875159843127)) | Inventories cryptography use (9 languages, 26 libraries) and flags quantum-vulnerable algorithms; CycloneDX output (SARIF only in releases after 1.0.0); MIT | Was an optional scanner in levi until 0.5.0 |
 | [NVIDIA SkillSpector](https://github.com/NVIDIA/SkillSpector), [Cisco skill-scanner](https://github.com/cisco-ai-defense/skill-scanner) | Scan agent skills; both Apache-2.0, with static modes and SARIF output | levi has its own pattern checks for skills; it does not run these |
 | [gh-secure](https://github.com/GitHubSecurityLab/gh-secure) (GitHub Security Lab) | Shows and switches on security settings of a GitHub repository; version 2 also looks for publishing jobs without provenance; MIT | Optional check in levi (`scanners.ghSecure`), read-only |
 | [SLSA 1.2](https://slsa.dev/spec/v1.2/tracks) | Build and source integrity levels | levi reviews an update that loses provenance, and verifies attestations of npm and PyPI packages and of images (GitHub builds; for npm also GitLab) |
@@ -97,7 +97,7 @@ What is left of these is in `TODO.md`.
 
 ## Cryptogrep
 
-levi had it as an optional scanner up to 0.4.0, and no longer does. It was tried with cryptogrep 1.0.0, which has no SARIF output. This is not a supply-chain defence; it answers "where do we use cryptography?" for post-quantum migration. It needs Python 3.11+, only recognises catalogued libraries, and downloads language grammars on first run.
+levi had it as an optional scanner up to 0.5.0, and no longer does. It was tried with cryptogrep 1.0.0, which has no SARIF output. This is not a supply-chain defence; it answers "where do we use cryptography?" for post-quantum migration. It needs Python 3.11+, only recognises catalogued libraries, and downloads language grammars on first run.
 
 ## Scanning skills for malware
 
@@ -109,7 +109,7 @@ levi had it as an optional scanner up to 0.4.0, and no longer does. It was tried
 
 If you installed skills from skills.sh, also check their source addresses against Vercel's bulletin and JFrog's host list; levi does not do this for you.
 
-levi can also install [Trail of Bits' skills](https://github.com/trailofbits/skills) for its own agents (optional). That is a curated source, in line with their advice above.
+levi can also install [Trail of Bits' skills](https://github.com/trailofbits/skills) for its own agents (optional), among them the one that judges dependencies. That is a curated source, in line with their advice above.
 
 ## Socket, StepSecurity, Aikido and 0security
 

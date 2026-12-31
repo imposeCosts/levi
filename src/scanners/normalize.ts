@@ -69,11 +69,6 @@ function readLines(root: string, file: string, start?: number, end?: number): st
 // SARIF
 // ---------------------------------------------------------------------------
 
-/**
- * Semgrep/opengrep prefix local rule ids with the rule file's path
- * ("home.me.levi.rules.levi.js.x"). Drop it so ids and fingerprints do not
- * depend on where the rules live.
- */
 /** Where a finding without a file or package is; `null` when it has one of those. */
 export function otherPlace(f: Pick<Finding, "file" | "packageName" | "tool">): string | null {
   if (f.file || f.packageName) return null;
@@ -85,7 +80,16 @@ export function otherPlace(f: Pick<Finding, "file" | "packageName" | "tool">): s
   return /^(gh-secure|github)\//.test(f.tool) ? "GitHub settings" : "?";
 }
 
+/** Folders levi keeps downloaded rules in (scanners/rules.ts), as they appear in a rule id. */
+const DOWNLOADED = /^.*?(?:^|\.)(?:levi-registry|(?:opengrep|semgrep|trailofbits)-rules\.[0-9a-f]{40})\./;
+
+/**
+ * Semgrep/opengrep prefix local rule ids with the rule file's path
+ * ("home.me.levi.rules.levi.js.x"). Drop it so ids and fingerprints do not
+ * depend on where the rules live.
+ */
 export function normalizeRuleId(id: string): string {
+  if (DOWNLOADED.test(id)) return id.replace(DOWNLOADED, "");
   const i = id.lastIndexOf("rules.levi.");
   return i >= 0 ? id.slice(i + "rules.".length) : id;
 }
@@ -133,9 +137,12 @@ function tagsOf(rule?: SarifRule): string[] {
   return Array.isArray(t) ? t.map(String) : [];
 }
 
-function kindFor(tool: string, tags: string[]): FindingKind {
+/** A secret, whoever found it: the community rule packs have rules for those too. */
+export const isSecretFinding = (f: Pick<Finding, "tool" | "ruleId">) => f.tool.startsWith("gitleaks") || /(^|\.)generic\.secrets\./.test(f.ruleId);
+
+function kindFor(tool: string, ruleId: string, tags: string[]): FindingKind {
   const lower = tags.map((t) => t.toLowerCase());
-  if (tool === "gitleaks" || lower.includes("secret")) return "secret";
+  if (isSecretFinding({ tool, ruleId }) || lower.includes("secret")) return "secret";
   if (lower.includes("vulnerability") || tool.startsWith("osv")) return "dependency";
   if (lower.includes("misconfiguration") || lower.includes("iac")) return "config";
   return "code";
@@ -153,7 +160,7 @@ export function parseSarif(sarif: SarifLog, root: string, toolOverride?: string)
       const rule = (res.ruleId ? rules.get(res.ruleId) : undefined) ?? (res.ruleIndex !== undefined ? driver?.rules?.[res.ruleIndex] : undefined);
       const ruleId = normalizeRuleId(res.ruleId ?? rule?.id ?? "unknown");
       const tags = tagsOf(rule);
-      const kind = kindFor(tool, tags);
+      const kind = kindFor(tool, ruleId, tags);
       const loc = res.locations?.[0]?.physicalLocation;
       const file = loc?.artifactLocation?.uri ? relPath(root, decodeURIComponent(loc.artifactLocation.uri)) : undefined;
       const line = loc?.region?.startLine;
@@ -290,22 +297,77 @@ export function parseOsvScannerJson(json: OsvScannerJson, root: string): Finding
 /** How far apart two different scanners' reports of the same weakness may be to count as one. */
 const CROSS_TOOL_LINES = 3;
 
+/** Checks that the community rules share with zizmor and with levi's own rules, under another category. */
+const SAME_CHECK: Array<[communityRule: string, other: string]> = [
+  ["github-actions-mutable-action-tag", "zizmor/unpinned-uses"],
+  ["dependabot-missing-cooldown", "zizmor/dependabot-cooldown"],
+  ["gha-curl-pipe-shell", "ci.curl-pipe-shell"],
+  ["bypass-tls-verification", "levi.js.tls-check-off"],
+  ["express-res-sendfile", "levi.js.path-traversal"],
+  ["secure-set-cookie", "levi.python.login-cookie-flags"],
+  ["res-render-injection", "levi.js.template-injection"],
+  ["render-template-string", "levi.python.template-injection"],
+  ["remote-property-injection", "levi.js.prototype-pollution"],
+  ["cors-misconfiguration", "levi.js.cors-origin-copied"],
+  ["unverified-jwt-decode", "levi.python.jwt-not-verified"],
+  ["jwt-python-none-alg", "levi.python.jwt-weak-check"],
+  ["insecure-hash-algorithm-sha1", "levi.python.password-fast-hash"],
+  ["md5-used-as-password", "levi.python.password-fast-hash"],
+  ["jwt-python-hardcoded-secret", "levi.python.secret-in-code"],
+  ["avoid_hardcoded_config_SECRET_KEY", "levi.python.secret-in-code"],
+  ["force-ssl-false", "trailofbits.ruby.action-dispatch-insecure-ssl"],
+];
+const ruleName = (f: Pick<Finding, "ruleId">) => f.ruleId.slice(f.ruleId.lastIndexOf(".") + 1);
+const sameCheck = (a: Finding, b: Finding) => SAME_CHECK.some(([rule, other]) => (ruleName(a) === rule && b.ruleId === other) || (ruleName(b) === rule && a.ruleId === other));
+
+/**
+ * Rule packs share many rules, under slightly different ids: the registry adds the file's name
+ * ("audit.x.x" and "audit.x"). The report of the pack that scanners.rules names first stays, with
+ * the highest severity: installing another pack must not give a known finding a new identity, or
+ * its suppression would stop working.
+ */
+function mergePacks(findings: Finding[]): Finding[] {
+  const kept: Finding[] = [];
+  const byLine = new Map<string, Finding[]>();
+  for (const f of findings) {
+    if (!f.rulePack || !f.file || f.line === undefined) {
+      kept.push(f);
+      continue;
+    }
+    const key = `${f.tool}|${f.file}|${f.line}`;
+    const here = byLine.get(key) ?? [];
+    const dup = here.find((k) => k.rulePack !== f.rulePack && (ruleName(k) === ruleName(f) || k.category.toLowerCase() === f.category.toLowerCase()));
+    if (dup) {
+      if (dup.fingerprint !== f.fingerprint) dup.absorbed.push(f.fingerprint);
+      if (severityRank(f.severity) > severityRank(dup.severity)) Object.assign(dup, { severity: f.severity, scannerSeverity: f.scannerSeverity });
+      continue;
+    }
+    const copy = { ...f, absorbed: [...f.absorbed] };
+    byLine.set(key, [...here, copy]);
+    kept.push(copy);
+  }
+  return kept;
+}
+
 /**
  * Collapse duplicate reports, keeping the most severe. Duplicates are: the
  * same fingerprint; the same package vulnerability; the same file and
  * category at the same line from one scanner; or the same file and category
  * within CROSS_TOOL_LINES lines from two different scanners.
- */ export function dedupe(findings: Finding[]): Finding[] {
-  const sorted = [...findings].sort((a, b) => severityRank(b.severity) - severityRank(a.severity) || (a.line ?? 0) - (b.line ?? 0));
+ */
+export function dedupe(findings: Finding[]): Finding[] {
+  const sorted = mergePacks(findings).sort((a, b) => severityRank(b.severity) - severityRank(a.severity) || (a.line ?? 0) - (b.line ?? 0));
   const kept: Finding[] = [];
   for (const f of sorted) {
     const dup = kept.find((k) => {
-      if (k.fingerprint === f.fingerprint) return true;
+      // Also when the same code elsewhere in the file went into another report before.
+      if (k.fingerprint === f.fingerprint || k.absorbed.includes(f.fingerprint)) return true;
       if (f.packageName && k.packageName) {
         return k.packageName === f.packageName && k.packageVersion === f.packageVersion && sameVuln(k, f);
       }
       if (!f.file || f.file !== k.file) return false;
-      if (f.category.toLowerCase() !== k.category.toLowerCase()) return false;
+      if (f.tool !== k.tool && f.line === k.line && isSecretFinding(f) && isSecretFinding(k)) return true;
+      if (f.category.toLowerCase() !== k.category.toLowerCase() && !sameCheck(f, k)) return false;
       // One scanner: a duplicate only at the same line (e.g. the same check in two rule
       // packs). Another line is another instance, however close: never hide it.
       if (f.tool === k.tool) return f.line === k.line;
@@ -315,7 +377,7 @@ const CROSS_TOOL_LINES = 3;
       return Math.abs(f.line - k.line) <= CROSS_TOOL_LINES;
     });
     if (dup) {
-      if (dup.fingerprint !== f.fingerprint) dup.absorbed.push(f.fingerprint);
+      if (dup.fingerprint !== f.fingerprint && !dup.absorbed.includes(f.fingerprint)) dup.absorbed.push(f.fingerprint);
     } else {
       kept.push({ ...f, absorbed: [...f.absorbed] });
     }

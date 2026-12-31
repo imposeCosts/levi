@@ -1,0 +1,1317 @@
+# levi's own rules, written from the OWASP Cheat Sheets that each one names. What they cover, and what
+# not: docs/rule-coverage.md. Examples, vulnerable and safe: test/fixtures/rules/.
+# &name marks a list that later rules use again as *name.
+rules:
+  - id: levi.js.path-traversal
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      Data from the request decides which file is used, so ../ can reach files outside the intended
+      folder. Look the file up by an id, or resolve the path and check that it is still inside the folder.
+      See https://cheatsheetseries.owasp.org/cheatsheets/Path_Traversal_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory"]
+      owasp: ["A01:2025 - Broken Access Control"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Path_Traversal_Prevention_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources: &js-request
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+              - pattern: $REQ.headers
+              - pattern: $REQ.cookies
+              - pattern: $REQ.param
+              - pattern: $REQ.nextUrl.searchParams
+              - pattern: $REQ.json()
+              - pattern: $REQ.text()
+              - pattern: $REQ.formData()
+              - pattern: new URL($REQ.url, ...)
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(_?req|request|ctx|(ctx|context)\.request|(c|ctx|context)\.req)$
+      # A handler that takes the request apart: ({ body }, res) => ...
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  ({ query }, $RES, ...) => { ... }
+              - pattern-inside: |
+                  ({ query }: Request, $RES: $T, ...) => { ... }
+          - pattern: query
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  ({ body }, $RES, ...) => { ... }
+              - pattern-inside: |
+                  ({ body }: Request, $RES: $T, ...) => { ... }
+          - pattern: body
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  ({ params }, $RES, ...) => { ... }
+              - pattern-inside: |
+                  ({ params }: Request, $RES: $T, ...) => { ... }
+          - pattern: params
+    pattern-sinks:
+      - patterns:
+          # Only files with this in them: reading all others as code takes long.
+          - pattern-regex: '(?s)\A.*\b(fs|fsp|fsPromises)\b.*\Z'
+          - pattern-either:
+              - pattern: $FS.$M($X, ...)
+          - metavariable-regex:
+              metavariable: $FS
+              regex: ^(fs|fsp|fsPromises|fs\.promises)$
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(readFile|createReadStream|writeFile|createWriteStream|appendFile|unlink|rm|rmdir|readdir|open|copyFile|rename)(Sync)?$
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-regex: '(?s)\A.*\b(sendFile|download)\b.*\Z'
+          - pattern-either:
+              - pattern: $RES.sendFile($X)
+              - pattern: $RES.sendFile($X, $CB)
+              - pattern: $RES.download($X, ...)
+          - metavariable-regex:
+              metavariable: $RES
+              regex: ^(res|response|reply)$
+          - pattern-not: "$RES.sendFile($X, { root: $ROOT })"
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: path.basename(...)
+      - pattern: basename(...)
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+      # Only used to look something up.
+      - patterns:
+          - pattern: $STORE.get($KEY)
+          - focus-metavariable: $KEY
+      # A record from the database is not the request's data.
+      - patterns:
+          - pattern: $MODEL.$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^find(One|ByPk|ById|Unique|First|Many|All|OrFail|AndCount).*$
+      - patterns:
+          - pattern: $DB.query(...)
+          - metavariable-regex:
+              metavariable: $DB
+              regex: (?i)^(this\.)?_?(.*db|.*pool|.*client|conn|connection|knex|sequelize|.*sql)$
+      # Passed to a check of the project's own.
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $CHECK($X, ...)
+              - pattern: $O.$CHECK($X, ...)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^_?(is|safe|assert|check|validate|verify|ensure|allow)_?.*(safe|valid|allow|local|trusted|redirect|url|host|path).*$
+          - focus-metavariable: $X
+      # The same, as one part of a longer condition.
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $CHECK($X, ...) ...>) { ... }
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^_?(is|safe|assert|check|validate|verify|ensure|allow)_?.*(safe|valid|allow|local|trusted|redirect|url|host|path).*$
+          - pattern: $X
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X.startsWith(...)
+              - pattern: path.relative($ROOT, $X)
+              - pattern: $LIST.includes($X)
+              - pattern: $LIST.has($X)
+          - focus-metavariable: $X
+
+  - id: levi.js.ssrf
+    mode: taint
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      The request decides which address the server connects to, so it can reach internal services or cloud
+      credentials. Compare the host with a list of allowed ones, and do not follow redirects. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-918: Server-Side Request Forgery"]
+      owasp: ["A01:2025 - Broken Access Control"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources: *js-request
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: fetch($X, ...)
+              - pattern: axios($X, ...)
+              - pattern: axios.$M($X, ...)
+              - pattern: got($X, ...)
+              - pattern: got.$M($X, ...)
+              - pattern: http.get($X, ...)
+              - pattern: http.request($X, ...)
+              - pattern: https.get($X, ...)
+              - pattern: https.request($X, ...)
+              - pattern: undici.fetch($X, ...)
+              - pattern: undici.request($X, ...)
+              - pattern: needle.get($X, ...)
+              - pattern: superagent.get($X, ...)
+              - pattern: ky.get($X, ...)
+              - pattern: ky($X, ...)
+          # In an object of options, only the address counts, not the path or the headers. See below.
+          - pattern-not: "$F({ ... }, ...)"
+          - pattern-not: "$O.$F({ ... }, ...)"
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.hostname) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.hostname) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.hostname) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.host) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.host) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.host) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.origin) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.origin) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.origin) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.hostname) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.hostname) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.hostname) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.host) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.host) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.host) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.origin) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.origin) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.origin) ...>) throw ...;
+              ...
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: "axios({ url: $X }, ...)"
+              - pattern: "axios({ baseURL: $X }, ...)"
+              - pattern: "axios({ host: $X }, ...)"
+              - pattern: "axios({ hostname: $X }, ...)"
+              - pattern: "axios.request({ url: $X }, ...)"
+              - pattern: "axios.request({ baseURL: $X }, ...)"
+              - pattern: "axios.request({ host: $X }, ...)"
+              - pattern: "axios.request({ hostname: $X }, ...)"
+              - pattern: "got({ url: $X }, ...)"
+              - pattern: "got({ baseURL: $X }, ...)"
+              - pattern: "got({ host: $X }, ...)"
+              - pattern: "got({ hostname: $X }, ...)"
+              - pattern: "http.request({ url: $X }, ...)"
+              - pattern: "http.request({ baseURL: $X }, ...)"
+              - pattern: "http.request({ host: $X }, ...)"
+              - pattern: "http.request({ hostname: $X }, ...)"
+              - pattern: "https.request({ url: $X }, ...)"
+              - pattern: "https.request({ baseURL: $X }, ...)"
+              - pattern: "https.request({ host: $X }, ...)"
+              - pattern: "https.request({ hostname: $X }, ...)"
+              - pattern: "http.get({ url: $X }, ...)"
+              - pattern: "http.get({ baseURL: $X }, ...)"
+              - pattern: "http.get({ host: $X }, ...)"
+              - pattern: "http.get({ hostname: $X }, ...)"
+              - pattern: "https.get({ url: $X }, ...)"
+              - pattern: "https.get({ baseURL: $X }, ...)"
+              - pattern: "https.get({ host: $X }, ...)"
+              - pattern: "https.get({ hostname: $X }, ...)"
+              - pattern: "undici.request({ url: $X }, ...)"
+              - pattern: "undici.request({ baseURL: $X }, ...)"
+              - pattern: "undici.request({ host: $X }, ...)"
+              - pattern: "undici.request({ hostname: $X }, ...)"
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.hostname) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.hostname) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.hostname) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.host) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.host) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.host) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.origin) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.origin) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.origin) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.hostname) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.hostname) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.hostname) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.host) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.host) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.host) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.origin) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.origin) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.origin) ...>) throw ...;
+              ...
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      # The host is fixed: only the path or the query comes from the request.
+      - pattern-regex: '`https?://[^/`${}]+[/?][^`]*`'
+      - pattern-regex: '`\$\{(?:[A-Z][A-Z0-9_]*|process\.env\.\w+|(?:this\.)?(?:config|settings|env)\.\w+)\}/[^`]*`'
+      - pattern: '"=~/^https?:\/\/[^\/?#]+[\/?]/" + $X'
+      - patterns:
+          - pattern: $BASE + $X
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^(?:[A-Z][A-Z0-9_]*|process\.env\.\w+|(?:this\.)?(?:config|settings|env)\.\w+)$
+      - pattern: encodeURIComponent(...)
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+      # A record from the database is not the request's data.
+      - patterns:
+          - pattern: $MODEL.$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^find(One|ByPk|ById|Unique|First|Many|All|OrFail|AndCount).*$
+      - patterns:
+          - pattern: $DB.query(...)
+          - metavariable-regex:
+              metavariable: $DB
+              regex: (?i)^(this\.)?_?(.*db|.*pool|.*client|conn|connection|knex|sequelize|.*sql)$
+      # Passed to a check of the project's own.
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $CHECK($X, ...)
+              - pattern: $O.$CHECK($X, ...)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^_?(is|safe|assert|check|validate|verify|ensure|allow)_?.*(safe|valid|allow|local|trusted|redirect|url|host|path).*$
+          - focus-metavariable: $X
+      # The same, as one part of a longer condition.
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $CHECK($X, ...) ...>) { ... }
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^_?(is|safe|assert|check|validate|verify|ensure|allow)_?.*(safe|valid|allow|local|trusted|redirect|url|host|path).*$
+          - pattern: $X
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $LIST.includes($X)
+              - pattern: $LIST.has($X)
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $LIST.includes($X.$HOST)
+              - pattern: $LIST.has($X.$HOST)
+          - focus-metavariable: $X
+
+  - id: levi.js.open-redirect
+    mode: taint
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      The request decides where the visitor is sent, which helps phishing and can leak login codes.
+      Redirect to fixed paths, or compare the host with a list of allowed ones. A leading / is not enough:
+      //evil.example is another site. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-601: URL Redirection to Untrusted Site"]
+      owasp: ["A01:2025 - Broken Access Control"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
+    options:
+      # The address often comes from a function of the project's own that checks or builds it.
+      taint_assume_safe_functions: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources: *js-request
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: $RES.redirect($X)
+              - pattern: $RES.redirect($CODE, $X)
+          - metavariable-regex:
+              metavariable: $RES
+              regex: ^(res|response|reply|ctx|c|context|NextResponse|Response)$
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.hostname) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.hostname) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.hostname) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.host) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.host) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.host) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.origin) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.origin) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.origin) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.hostname) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.hostname) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.hostname) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.host) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.host) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.host) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.origin) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.origin) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.origin) ...>) throw ...;
+              ...
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: redirect($X, ...)
+              - pattern: permanentRedirect($X)
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.hostname) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.hostname) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.hostname) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.host) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.host) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.host) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.origin) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.origin) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.has($U.origin) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.hostname) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.hostname) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.hostname) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.host) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.host) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.host) ...>) throw ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.origin) ...>) { ... }
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.origin) ...>) return ...;
+              ...
+          - pattern-not-inside: |
+              if (<... $LIST.includes($U.origin) ...>) throw ...;
+              ...
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      # The host is fixed: only the path or the query comes from the request.
+      - pattern-regex: '`https?://[^/`${}]+[/?][^`]*`'
+      - pattern-regex: '`\$\{(?:[A-Z][A-Z0-9_]*|process\.env\.\w+|(?:this\.)?(?:config|settings|env)\.\w+)\}/[^`]*`'
+      - pattern: '"=~/^https?:\/\/[^\/?#]+[\/?]/" + $X'
+      - patterns:
+          - pattern: $BASE + $X
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^(?:[A-Z][A-Z0-9_]*|process\.env\.\w+|(?:this\.)?(?:config|settings|env)\.\w+)$
+      - pattern: encodeURIComponent(...)
+      # A path on this site. "/" alone is no protection: //evil.example is another site.
+      - pattern-regex: '`/[^/\\`$][^`]*`'
+      - pattern: '"=~/^\/[A-Za-z0-9_.?#~-]/" + $X'
+      - pattern: $U.origin
+      - pattern: $U.pathname
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+      - pattern: parseFloat(...)
+      # Only used to look something up.
+      - patterns:
+          - pattern: $STORE.get($KEY)
+          - focus-metavariable: $KEY
+      # A record from the database is not the request's data.
+      - patterns:
+          - pattern: $MODEL.$FIND(...)
+          - metavariable-regex:
+              metavariable: $FIND
+              regex: ^find(One|ByPk|ById|Unique|First|Many|All|OrFail|AndCount).*$
+      - patterns:
+          - pattern: $DB.query(...)
+          - metavariable-regex:
+              metavariable: $DB
+              regex: (?i)^(this\.)?_?(.*db|.*pool|.*client|conn|connection|knex|sequelize|.*sql)$
+      # Passed to a check of the project's own.
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $CHECK($X, ...)
+              - pattern: $O.$CHECK($X, ...)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^_?(is|safe|assert|check|validate|verify|ensure|allow)_?.*(safe|valid|allow|local|trusted|redirect|url|host|path).*$
+          - focus-metavariable: $X
+      # The same, as one part of a longer condition.
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if (<... $CHECK($X, ...) ...>) { ... }
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^_?(is|safe|assert|check|validate|verify|ensure|allow)_?.*(safe|valid|allow|local|trusted|redirect|url|host|path).*$
+          - pattern: $X
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $LIST.includes($X)
+              - pattern: $LIST.has($X)
+              - pattern: $X.startsWith("//")
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $LIST.includes($X.$HOST)
+              - pattern: $LIST.has($X.$HOST)
+          - focus-metavariable: $X
+
+  - id: levi.python.path-traversal
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Data from the request decides which file is used, so ../ can reach files outside the intended
+      folder. Look the file up by an id, or resolve the path and check it with is_relative_to(). See
+      https://cheatsheetseries.owasp.org/cheatsheets/Path_Traversal_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-22: Improper Limitation of a Pathname to a Restricted Directory"]
+      owasp: ["A01:2025 - Broken Access Control"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Path_Traversal_Prevention_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.args
+              - pattern: $REQ.form
+              - pattern: $REQ.values
+              - pattern: $REQ.json
+              - pattern: $REQ.get_json(...)
+              - pattern: $REQ.data
+              - pattern: $REQ.cookies
+              - pattern: $REQ.headers
+              - pattern: $REQ.view_args
+              - pattern: $REQ.GET
+              - pattern: $REQ.POST
+              - pattern: $REQ.COOKIES
+              - pattern: $REQ.body
+              - pattern: $REQ.META
+              - pattern: $REQ.query_params
+              - pattern: $REQ.path_params
+              - pattern: $REQ.form()
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(self\.)?(flask\.)?(request|req)$
+      # Text parameters of a FastAPI route.
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  def $F(..., $P: $T, ...):
+                      ...
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  async def $F(..., $P: $T, ...):
+                      ...
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  def $F(..., $P: $T = $D, ...):
+                      ...
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  async def $F(..., $P: $T = $D, ...):
+                      ...
+          - metavariable-regex:
+              metavariable: $VERB
+              regex: ^(get|post|put|patch|delete|api_route|route)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^((typing\.)?(Optional|Annotated|Union)\[)*str\b
+          - focus-metavariable: $P
+      # Untyped parameters of a Flask route.
+      - patterns:
+          - pattern-inside: |
+              @$APP.route($ROUTE, ...)
+              def $F(..., $P, ...):
+                  ...
+          - metavariable-regex:
+              metavariable: $ROUTE
+              regex: '.*<path:.*'
+          - focus-metavariable: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: open($X, ...)
+              - pattern: io.open($X, ...)
+              - pattern: os.remove($X)
+              - pattern: os.unlink($X)
+              - pattern: os.listdir($X)
+              - pattern: shutil.rmtree($X, ...)
+              - pattern: shutil.copy($X, ...)
+              - pattern: shutil.copyfile($X, ...)
+              - pattern: shutil.move($X, ...)
+              - pattern: aiofiles.open($X, ...)
+              - pattern: flask.send_file($X, ...)
+              - pattern: fastapi.responses.FileResponse($X, ...)
+              - pattern: fastapi.responses.FileResponse(path=$X, ...)
+              - pattern: starlette.responses.FileResponse($X, ...)
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: $X.$M(...)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(read_text|read_bytes|write_text|write_bytes|unlink|iterdir)$
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern: os.path.basename(...)
+      - pattern: werkzeug.utils.secure_filename(...)
+      - pattern: werkzeug.utils.safe_join(...)
+      - pattern: werkzeug.security.safe_join(...)
+      - pattern: flask.safe_join(...)
+      - pattern: django.utils._os.safe_join(...)
+      - pattern: pathlib.Path(...).name
+      - pattern: uuid.UUID(...)
+      - pattern: int(...)
+      # Only used to look something up.
+      - patterns:
+          - pattern: $STORE.get($KEY)
+          - focus-metavariable: $KEY
+      # A record from the database is not the request's data.
+      - pattern: $MODEL.objects
+      - pattern: django.shortcuts.get_object_or_404(...)
+      - pattern: django.shortcuts.get_list_or_404(...)
+      - pattern: $MODEL.query
+      - pattern: $FORM.save(...)
+      - pattern: $OBJ.get_absolute_url(...)
+      # Passed to a check of the project's own.
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $CHECK($X, ...)
+              - pattern: $O.$CHECK($X, ...)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^_?(is|safe|assert|check|validate|verify|ensure|allow)_?.*(safe|valid|allow|local|trusted|redirect|url|host|path).*$
+          - focus-metavariable: $X
+      # The same, as one part of a longer condition.
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if <... $CHECK($X, ...) ...>:
+                      ...
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^_?(is|safe|assert|check|validate|verify|ensure|allow)_?.*(safe|valid|allow|local|trusted|redirect|url|host|path).*$
+          - pattern: $X
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X.is_relative_to(...)
+              - pattern: $X.relative_to(...)
+              - pattern: $X.startswith(...)
+              - pattern: os.path.commonpath([..., $X, ...])
+              - pattern: os.path.commonprefix([..., $X, ...])
+              - pattern: $X in $LIST
+              - pattern: $X not in $LIST
+          - focus-metavariable: $X
+
+  - id: levi.python.ssrf
+    mode: taint
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The request decides which address the server connects to, so it can reach internal services or cloud
+      credentials. Compare the host with a list of allowed ones, and do not follow redirects. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-918: Server-Side Request Forgery"]
+      owasp: ["A01:2025 - Broken Access Control"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Server_Side_Request_Forgery_Prevention_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources: &python-request
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.args
+              - pattern: $REQ.form
+              - pattern: $REQ.values
+              - pattern: $REQ.json
+              - pattern: $REQ.get_json(...)
+              - pattern: $REQ.data
+              - pattern: $REQ.cookies
+              - pattern: $REQ.headers
+              - pattern: $REQ.view_args
+              - pattern: $REQ.GET
+              - pattern: $REQ.POST
+              - pattern: $REQ.COOKIES
+              - pattern: $REQ.body
+              - pattern: $REQ.META
+              - pattern: $REQ.query_params
+              - pattern: $REQ.path_params
+              - pattern: $REQ.form()
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(self\.)?(flask\.)?(request|req)$
+      # Text parameters of a FastAPI route.
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  def $F(..., $P: $T, ...):
+                      ...
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  async def $F(..., $P: $T, ...):
+                      ...
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  def $F(..., $P: $T = $D, ...):
+                      ...
+              - pattern-inside: |
+                  @$APP.$VERB(...)
+                  async def $F(..., $P: $T = $D, ...):
+                      ...
+          - metavariable-regex:
+              metavariable: $VERB
+              regex: ^(get|post|put|patch|delete|api_route|route)$
+          - metavariable-regex:
+              metavariable: $T
+              regex: ^((typing\.)?(Optional|Annotated|Union)\[)*str\b
+          - focus-metavariable: $P
+      # Untyped parameters of a Flask route.
+      - patterns:
+          - pattern-inside: |
+              @$APP.route($ROUTE, ...)
+              def $F(..., $P, ...):
+                  ...
+          - metavariable-regex:
+              metavariable: $ROUTE
+              regex: '.*<.*'
+          - focus-metavariable: $P
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: requests.$M($X, ...)
+              - pattern: requests.request($V, $X, ...)
+              - pattern: httpx.$M($X, ...)
+              - pattern: httpx.request($V, $X, ...)
+              - pattern: urllib.request.urlopen($X, ...)
+              - pattern: urllib.request.Request($X, ...)
+              - pattern: aiohttp.request($V, $X, ...)
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname not in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname == $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname != $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc not in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc == $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc != $LIST ...>:
+                      ...
+                  ...
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-inside: |
+              async with aiohttp.ClientSession(...) as $S:
+                  ...
+          - pattern-either:
+              - pattern: $S.$M($X, ...)
+              - pattern: $S.request($V, $X, ...)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|patch|delete|head|options|stream)$
+          - focus-metavariable: $X
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname not in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname == $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname != $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc not in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc == $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc != $LIST ...>:
+                      ...
+                  ...
+      - patterns:
+          - pattern-inside: |
+              async with httpx.AsyncClient(...) as $S:
+                  ...
+          - pattern-either:
+              - pattern: $S.$M($X, ...)
+              - pattern: $S.request($V, $X, ...)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|patch|delete|head|options|stream)$
+          - focus-metavariable: $X
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname not in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname == $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname != $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc not in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc == $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc != $LIST ...>:
+                      ...
+                  ...
+      - patterns:
+          - pattern-inside: |
+              with httpx.Client(...) as $S:
+                  ...
+          - pattern-either:
+              - pattern: $S.$M($X, ...)
+              - pattern: $S.request($V, $X, ...)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|patch|delete|head|options|stream)$
+          - focus-metavariable: $X
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname not in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname == $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname != $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc not in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc == $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc != $LIST ...>:
+                      ...
+                  ...
+      - patterns:
+          - pattern-inside: |
+              with requests.Session(...) as $S:
+                  ...
+          - pattern-either:
+              - pattern: $S.$M($X, ...)
+              - pattern: $S.request($V, $X, ...)
+          - metavariable-regex:
+              metavariable: $M
+              regex: ^(get|post|put|patch|delete|head|options|stream)$
+          - focus-metavariable: $X
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname not in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname == $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname != $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc not in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc == $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc != $LIST ...>:
+                      ...
+                  ...
+    pattern-sanitizers:
+      # The host is fixed: only the path or the query comes from the request.
+      - pattern-regex: 'f"https?://[^/"{}]+[/?][^"]*"'
+      - pattern-regex: "f'https?://[^/'{}]+[/?][^']*'"
+      - pattern-regex: 'f"\{(?:[A-Z][A-Z0-9_]*|(?:self\.|app\.)?(?:config|settings)\.\w+)\}/[^"]*"'
+      - pattern-regex: "f'\\{(?:[A-Z][A-Z0-9_]*|(?:self\\.|app\\.)?(?:config|settings)\\.\\w+)\\}/[^']*'"
+      - pattern: '"=~/^https?:\/\/[^\/?#{}%]+[\/?]/" + $X'
+      - pattern: '"=~/^https?:\/\/[^\/?#{}%]+[\/?]/" % $X'
+      - pattern: '"=~/^https?:\/\/[^\/?#{}%]+[\/?]/".format(...)'
+      - patterns:
+          - pattern: $BASE + $X
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^(?:[A-Z][A-Z0-9_]*|(?:self\.|app\.)?(?:config|settings)\.\w+)$
+      - pattern: int(...)
+      # A record from the database is not the request's data.
+      - pattern: $MODEL.objects
+      - pattern: django.shortcuts.get_object_or_404(...)
+      - pattern: django.shortcuts.get_list_or_404(...)
+      - pattern: $MODEL.query
+      - pattern: $FORM.save(...)
+      - pattern: $OBJ.get_absolute_url(...)
+      # Passed to a check of the project's own.
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $CHECK($X, ...)
+              - pattern: $O.$CHECK($X, ...)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^_?(is|safe|assert|check|validate|verify|ensure|allow)_?.*(safe|valid|allow|local|trusted|redirect|url|host|path).*$
+          - focus-metavariable: $X
+      # The same, as one part of a longer condition.
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if <... $CHECK($X, ...) ...>:
+                      ...
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^_?(is|safe|assert|check|validate|verify|ensure|allow)_?.*(safe|valid|allow|local|trusted|redirect|url|host|path).*$
+          - pattern: $X
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $X in $LIST
+              - pattern: $X not in $LIST
+              - pattern: $X.$HOST in $LIST
+              - pattern: $X.$HOST not in $LIST
+          - focus-metavariable: $X
+
+  - id: levi.python.open-redirect
+    mode: taint
+    languages: [python]
+    severity: WARNING
+    message: >-
+      The request decides where the visitor is sent, which helps phishing and can leak login codes.
+      Redirect to fixed paths, or check the address with url_has_allowed_host_and_scheme() or a list of
+      allowed hosts. A leading / is not enough: //evil.example is another site. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-601: URL Redirection to Untrusted Site"]
+      owasp: ["A01:2025 - Broken Access Control"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Unvalidated_Redirects_and_Forwards_Cheat_Sheet.html"]
+    options:
+      # The address often comes from a function of the project's own that checks or builds it.
+      taint_assume_safe_functions: true
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources: *python-request
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: flask.redirect($X, ...)
+              - pattern: django.shortcuts.redirect($X, ...)
+              - pattern: django.http.HttpResponseRedirect($X, ...)
+              - pattern: django.http.HttpResponsePermanentRedirect($X, ...)
+              - pattern: fastapi.responses.RedirectResponse($X, ...)
+              - pattern: fastapi.responses.RedirectResponse(url=$X, ...)
+              - pattern: starlette.responses.RedirectResponse($X, ...)
+              - pattern: starlette.responses.RedirectResponse(url=$X, ...)
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname not in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname == $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.hostname != $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc not in $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc == $LIST ...>:
+                      ...
+                  ...
+          - pattern-not-inside: |
+              def $FN(...):
+                  ...
+                  if <... $U.netloc != $LIST ...>:
+                      ...
+                  ...
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      # The host is fixed: only the path or the query comes from the request.
+      - pattern-regex: 'f"https?://[^/"{}]+[/?][^"]*"'
+      - pattern-regex: "f'https?://[^/'{}]+[/?][^']*'"
+      - pattern-regex: 'f"\{(?:[A-Z][A-Z0-9_]*|(?:self\.|app\.)?(?:config|settings)\.\w+)\}/[^"]*"'
+      - pattern-regex: "f'\\{(?:[A-Z][A-Z0-9_]*|(?:self\\.|app\\.)?(?:config|settings)\\.\\w+)\\}/[^']*'"
+      - pattern: '"=~/^https?:\/\/[^\/?#{}%]+[\/?]/" + $X'
+      - pattern: '"=~/^https?:\/\/[^\/?#{}%]+[\/?]/" % $X'
+      - pattern: '"=~/^https?:\/\/[^\/?#{}%]+[\/?]/".format(...)'
+      - patterns:
+          - pattern: $BASE + $X
+          - metavariable-regex:
+              metavariable: $BASE
+              regex: ^(?:[A-Z][A-Z0-9_]*|(?:self\.|app\.)?(?:config|settings)\.\w+)$
+      - pattern: int(...)
+      # A path on this site. "/" alone is no protection: //evil.example is another site.
+      - pattern-regex: 'f"/[^/\\"{][^"]*"'
+      - pattern-regex: "f'/[^/\\\\'{][^']*'"
+      - pattern: '"=~/^\/[A-Za-z0-9_.?#~-]/" + $X'
+      - pattern: flask.url_for(...)
+      - pattern: django.urls.reverse(...)
+      - pattern: urllib.parse.urlencode(...)
+      - pattern: urllib.parse.quote(..., safe="")
+      # Only used to look something up.
+      - patterns:
+          - pattern: $STORE.get($KEY)
+          - focus-metavariable: $KEY
+      # A record from the database is not the request's data.
+      - pattern: $MODEL.objects
+      - pattern: django.shortcuts.get_object_or_404(...)
+      - pattern: django.shortcuts.get_list_or_404(...)
+      - pattern: $MODEL.query
+      - pattern: $FORM.save(...)
+      - pattern: $OBJ.get_absolute_url(...)
+      # Passed to a check of the project's own.
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: $CHECK($X, ...)
+              - pattern: $O.$CHECK($X, ...)
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^_?(is|safe|assert|check|validate|verify|ensure|allow)_?.*(safe|valid|allow|local|trusted|redirect|url|host|path).*$
+          - focus-metavariable: $X
+      # The same, as one part of a longer condition.
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  if <... $CHECK($X, ...) ...>:
+                      ...
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^_?(is|safe|assert|check|validate|verify|ensure|allow)_?.*(safe|valid|allow|local|trusted|redirect|url|host|path).*$
+          - pattern: $X
+      - by-side-effect: true
+        patterns:
+          - pattern-either:
+              - pattern: django.utils.http.url_has_allowed_host_and_scheme($X, ...)
+              - pattern: django.utils.http.url_has_allowed_host_and_scheme(url=$X, ...)
+              - pattern: $X in $LIST
+              - pattern: $X not in $LIST
+              - pattern: $X.$HOST in $LIST
+              - pattern: $X.$HOST not in $LIST
+              - pattern: $X.startswith("//")
+          - focus-metavariable: $X

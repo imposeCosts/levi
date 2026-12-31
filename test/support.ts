@@ -107,6 +107,9 @@ export function isolate(): string {
   process.env.XDG_DATA_HOME = path.join(home, ".local", "share");
   process.env.XDG_STATE_HOME = path.join(home, ".local", "state");
   process.env.LEVI_TARIFF_URL = "off";
+  // The default rules include p/default, which a scan downloads.
+  const real = globalThis.fetch;
+  globalThis.fetch = (input, init) => ((input instanceof Request ? input.url : String(input)).startsWith("https://semgrep.dev/") ? Promise.reject(new Error("offline in tests")) : real(input, init));
   for (const k of Object.keys(process.env)) if (/^(SOCKET_|ANTHROPIC_|OPENAI_|CURSOR_|OPENCODE_|GH_|GITHUB_|LEVI_DEBUG|CI$)/.test(k)) delete process.env[k];
   setTty(false);
   afterAll(() => made.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })));

@@ -1,0 +1,598 @@
+# levi's own rules, written from the OWASP Cheat Sheets that each one names. What they cover, and what
+# not: docs/rule-coverage.md. Examples, vulnerable and safe: test/fixtures/rules/.
+# &name marks a list that later rules use again as *name.
+rules:
+  - id: levi.js.next-unsafe-config
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      This setting of Next.js opens more than it needs to: images from any host, addresses inside your
+      network, scripts in SVG files, server actions called from any site, or your source code for
+      everyone. Name what you need instead. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Nextjs_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-1188: Initialization of a Resource with an Insecure Default"]
+      owasp: ["A02:2025 - Security Misconfiguration"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Nextjs_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: '{ dangerouslyAllowLocalIP: $X }'
+                  - pattern: '{ productionBrowserSourceMaps: $X }'
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: '^true$'
+          - patterns:
+              - pattern: '{ dangerouslyAllowSVG: $X }'
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: '^true$'
+              - pattern-not: '{ dangerouslyAllowSVG: true, contentSecurityPolicy: $C }'
+          - patterns:
+              - pattern-either:
+                  - pattern: '{ remotePatterns: [..., { hostname: $X }, ...] }'
+                  - pattern: '{ serverActions: { allowedOrigins: [..., $X, ...] } }'
+              - metavariable-regex:
+                  metavariable: $X
+                  regex: '^[\"''`][*]{1,2}[\"''`]$'
+      - focus-metavariable: $X
+    paths:
+      exclude: &js-tests ["*.test.*", "*.spec.*", "**/__tests__/**", "**/tests/**", "**/e2e/**", "**/playwright/**"]
+
+  - id: levi.js.next-open-rewrite
+    languages: [javascript, typescript]
+    severity: ERROR
+    message: >-
+      The visitor's address decides which server Next.js fetches this from, so it can reach internal
+      services. Put a fixed host in the destination. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Nextjs_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-918: Server-Side Request Forgery (SSRF)"]
+      owasp: ["A01:2025 - Broken Access Control"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Nextjs_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern: '{ source: $S, destination: "$D" }'
+      - metavariable-regex:
+          metavariable: $D
+          regex: '^https?://[^/]*:[A-Za-z_].*$'
+    paths:
+      exclude: *js-tests
+
+  - id: levi.js.next-open-draft-mode
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Anyone who opens this address sees drafts that are not published yet. Compare a secret first, and
+      stop if it is wrong. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Nextjs_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-862: Missing Authorization"]
+      owasp: ["A01:2025 - Broken Access Control"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Nextjs_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: 'draftMode().enable()'
+          - pattern: '(await draftMode()).enable()'
+          - pattern: '$RES.setDraftMode({ enable: true })'
+          - pattern: '$RES.setPreviewData(...)'
+          - patterns:
+              - pattern-either:
+                  - pattern-inside: |
+                      const $D = await draftMode();
+                      ...
+                  - pattern-inside: |
+                      const $D = draftMode();
+                      ...
+              - pattern: $D.enable()
+      - pattern-not-inside: 'if (...) { ... } else { ... }'
+      - pattern-not-inside: |
+          if (...) { return ...; }
+          ...
+      - pattern-not-inside: |
+          if (...) return ...;
+          ...
+      - pattern-not-inside: |
+          if (...) { throw ...; }
+          ...
+      - pattern-not-inside: |
+          if (...) throw ...;
+          ...
+      - pattern-not-inside: |
+          if (...) { ... return ...; }
+          ...
+      - pattern-not-inside: 'if (...) { ... }'
+      - pattern-not-inside: |
+          $OK = await $CHECK(...);
+          if (...) { ... }
+          ...
+    paths:
+      exclude: *js-tests
+
+  - id: levi.js.next-open-server-action
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      A server action is an address that anyone can call, also without the page it belongs to, and this
+      one changes data without a sign of a login check. Look up who is logged in, and whether they may
+      change this, inside the action. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Nextjs_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-862: Missing Authorization"]
+      owasp: ["A01:2025 - Broken Access Control"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Nextjs_Security_Cheat_Sheet.html"]
+    patterns:
+      # Only files with the directive: reading all others as code takes long.
+      - pattern-regex: '(?s)\A.*["''\x60]use server["''\x60].*\Z'
+      - pattern-either:
+          - pattern-inside: |
+              "use server";
+              ...
+          - pattern-inside: 'async function $F(...) { "use server"; ... }'
+          - pattern-inside: 'async (...) => { "use server"; ... }'
+      - pattern-either:
+          - pattern: 'async function $NAME(...) { ... }'
+          - pattern: 'const $NAME = async (...) => { ... }'
+      # It saves, changes or removes rows, with Prisma, Drizzle or Supabase.
+      - pattern-either:
+          - pattern: 'async function $NAME(...) { ... <... $DB.$TABLE.$OP(...) ...>; ... }'
+          - pattern: 'const $NAME = async (...) => { ... <... $DB.$TABLE.$OP(...) ...>; ... }'
+          - pattern: 'async function $NAME(...) { ... <... $DB.$OP($TABLE) ...>; ... }'
+      - metavariable-regex:
+          metavariable: $OP
+          regex: '^(create|createMany|update|updateMany|upsert|delete|deleteMany|insert)$'
+      - metavariable-regex:
+          metavariable: $DB
+          regex: '(?i)^(this\.)?_?(prisma|db|database|drizzle|supabase|tx)\w*(\.from\(.*\))?$'
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: '(?i)^(?!.*(log_?in|log_?out|sign_?(in|up|out)|register|subscribe|contact|password|verify|webhook)).*$'
+      - pattern-not-regex: '(?i)(auth|session|current_?user|get_?user|user_?id|token|clerk|jwt|cookie|permission|protect|require|assert|unauthorized|forbidden)'
+      - focus-metavariable: $NAME
+    paths:
+      exclude: *js-tests
+
+  - id: levi.js.record-to-browser
+    mode: taint
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      The whole user record goes to the browser, with fields such as the password hash. Select the fields
+      that the page needs. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Nextjs_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-200: Exposure of Sensitive Information to an Unauthorized Actor"]
+      owasp: ["A01:2025 - Broken Access Control"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Nextjs_Security_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+      taint_assume_safe_functions: true
+    pattern-sources:
+      - patterns:
+          - pattern: $DB.$MODEL.$OP(...)
+          - pattern-not: '$DB.$MODEL.$OP({ select: $S }, ...)'
+          - pattern-not: '$DB.$MODEL.$OP({ omit: $S }, ...)'
+          - pattern-not: '$DB.$MODEL.$OP({ columns: $S }, ...)'
+          - pattern-either:
+              - pattern: '$DB.$MODEL.$OP({ ... }, ...)'
+              - pattern: $DB.$MODEL.$OP()
+          - metavariable-regex:
+              metavariable: $OP
+              regex: '^(findUnique|findUniqueOrThrow|findFirst|findFirstOrThrow|findMany)$'
+          - metavariable-regex:
+              metavariable: $MODEL
+              regex: '(?i)^\w*(user|account|customer|member|patient|employee|credential)s?$'
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: '$RES.json($X, ...)'
+              - pattern: '$RES.json({ $K: $X }, ...)'
+              - pattern: '$RES.send($X)'
+              - pattern: '$RES.status(...).json($X)'
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: 'return { props: { $K: $X } }'
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      # One field, not all of them.
+      - patterns:
+          - pattern: $B.$F
+          - pattern-not: $B.$F(...)
+          - metavariable-regex:
+              metavariable: $F
+              regex: ^(?!(user|users|account|accounts|customer|customers|member|members|patient|patients|employee|employees)$)\w+$
+    paths:
+      exclude: *js-tests
+
+  - id: levi.js.react-unsafe-html
+    mode: taint
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      This HTML is put in the page as it is, so scripts in it run in the visitor's browser. Clean it with
+      DOMPurify first, or show it as text. See
+      https://cheatsheetseries.owasp.org/cheatsheets/React_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: LOW
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/React_Security_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern-inside: |
+                  function $C({ ..., $P, ... }) { ... }
+              - pattern-inside: |
+                  function $C({ ..., $P, ... }: $T) { ... }
+              - pattern-inside: |
+                  ({ ..., $P, ... }) => { ... }
+              - pattern-inside: |
+                  ({ ..., $P, ... }: $T) => { ... }
+          - pattern: $P
+          - metavariable-regex:
+              metavariable: $P
+              regex: '(?i)^(?!(t|className|children|ref|nonce|css|styles?|.*(safe|saniti).*)$).*$'
+      - patterns:
+          - pattern: props.$P
+          - metavariable-regex:
+              metavariable: $P
+              regex: '(?i)^(?!.*(safe|saniti|children)).*$'
+      - pattern: await $R.json()
+    pattern-sinks:
+      - patterns:
+          - pattern: '<$EL dangerouslySetInnerHTML={{ __html: $X }} />'
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: '$REF.current.innerHTML = $X'
+              - pattern: '$REF.current.outerHTML = $X'
+              - pattern: '$REF.current.insertAdjacentHTML($W, $X)'
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - patterns:
+          - pattern-either:
+              - pattern: $CLEAN(...)
+              - pattern: $O.$CLEAN(...)
+          - metavariable-regex:
+              metavariable: $CLEAN
+              regex: (?i)^.*(sanitiz|sanitis|purify|safe|rendersvg|escape|highlight|codetohtml|rendertostring|katex|clean|stringify).*$
+    paths:
+      exclude: *js-tests
+
+  - id: levi.js.react-markdown-html
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      rehype-raw lets HTML in the Markdown through, with scripts in it. Add rehype-sanitize after it, or
+      leave it out. See https://cheatsheetseries.owasp.org/cheatsheets/React_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/React_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern: '<$MD rehypePlugins={[..., rehypeRaw, ...]} />'
+      - pattern-not: '<$MD rehypePlugins={[..., rehypeSanitize, ...]} />'
+      - pattern-not: '<$MD rehypePlugins={[..., [rehypeSanitize, ...], ...]} />'
+    paths:
+      exclude: *js-tests
+
+  - id: levi.js.react-state-in-script
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      JSON.stringify() leaves </script> as it is, so text in the data can end this script and start
+      another. Replace < with \u003c in the result. See
+      https://cheatsheetseries.owasp.org/cheatsheets/React_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/React_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: '<script dangerouslySetInnerHTML={{ __html: JSON.stringify($X) }} />'
+          - pattern: '<Script dangerouslySetInnerHTML={{ __html: JSON.stringify($X) }} />'
+          - pattern: '<script dangerouslySetInnerHTML={{ __html: `...${JSON.stringify($X)}...` }} />'
+          - pattern: '<Script dangerouslySetInnerHTML={{ __html: `...${JSON.stringify($X)}...` }} />'
+      # Settings of the server, not text from visitors.
+      - metavariable-regex:
+          metavariable: $X
+          regex: '(?i)^(?!.*(env|config|nonce|rules)).*$'
+      - focus-metavariable: $X
+    paths:
+      exclude: *js-tests
+
+  - id: levi.js.react-unsafe-url
+    mode: taint
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      This address comes from the link that the visitor opened. A link that starts with javascript: runs a
+      script, and any other site can be opened from yours. Allow only paths on your own site. See
+      https://cheatsheetseries.owasp.org/cheatsheets/React_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/React_Security_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+      taint_assume_safe_functions: true
+    pattern-sources:
+      - pattern: useSearchParams().get(...)
+      - patterns:
+          - pattern: $S.get(...)
+          - pattern-either:
+              - pattern-inside: |
+                  const $S = useSearchParams();
+                  ...
+              - pattern-inside: |
+                  const [$S] = useSearchParams();
+                  ...
+              - pattern-inside: |
+                  const [$S, $SET] = useSearchParams();
+                  ...
+              - pattern-inside: |
+                  const $S = new URLSearchParams(...);
+                  ...
+      - pattern: new URLSearchParams(...).get(...)
+      - pattern: router.query
+      - pattern: useRouter().query
+    pattern-sinks:
+      - patterns:
+          - pattern: '<a href={$X} />'
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: '<Link href={$X} />'
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: '<iframe src={$X} />'
+          - focus-metavariable: $X
+      - patterns:
+          - pattern: '<form action={$X} />'
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: window.location.href = $X
+              - pattern: window.location = $X
+              - pattern: location.href = $X
+              - pattern: window.location.assign($X)
+              - pattern: window.location.replace($X)
+              - pattern: window.open($X, ...)
+          - focus-metavariable: $X
+      - patterns:
+          - pattern-either:
+              - pattern: '$R.push($X, ...)'
+              - pattern: '$R.replace($X, ...)'
+          - metavariable-regex:
+              metavariable: $R
+              regex: '(?i)^\w*router$'
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - pattern-regex: '`/[^/\\`$][^`]*`'
+      - pattern: '"=~/^[\/][A-Za-z0-9_.?#~-]/" + $Y'
+      - pattern-regex: '`https?://[^/$`]+/[^`]*`'
+      - pattern: encodeURIComponent(...)
+      - by-side-effect: true
+        patterns:
+          - pattern: '$X.startsWith(...)'
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: '$CHECK($X)'
+          - metavariable-regex:
+              metavariable: $CHECK
+              regex: (?i)^(is|assert|check|validate|has).*
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: '$L.includes($X)'
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: '$L.has($X)'
+          - focus-metavariable: $X
+      - by-side-effect: true
+        patterns:
+          - pattern: 'new URL($X, ...)'
+          - focus-metavariable: $X
+    paths:
+      exclude: *js-tests
+
+  - id: levi.js.angular-trusts-value
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Angular no longer cleans this value, so scripts in it can run. Bind it in the ordinary way; Angular
+      then removes what is unsafe. See
+      https://cheatsheetseries.owasp.org/cheatsheets/JavaScript_and_TypeScript_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-79: Improper Neutralization of Input During Web Page Generation"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/JavaScript_and_TypeScript_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern: $S.$TRUST($X)
+      - metavariable-regex:
+          metavariable: $TRUST
+          regex: '^bypassSecurityTrust(Html|Script|Url|ResourceUrl)$'
+      - pattern-not: '$S.$TRUST("...")'
+    paths:
+      exclude: *js-tests
+
+  - id: levi.js.regex-from-request
+    mode: taint
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      The visitor writes the regular expression. One that takes very long to match stops the whole server.
+      Escape the text first, or search without a regular expression. See
+      https://cheatsheetseries.owasp.org/cheatsheets/JavaScript_and_TypeScript_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-1333: Inefficient Regular Expression Complexity"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/JavaScript_and_TypeScript_Security_Cheat_Sheet.html"]
+    options:
+      taint_assume_safe_booleans: true
+      taint_assume_safe_numbers: true
+      taint_assume_safe_comparisons: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: $REQ.query
+              - pattern: $REQ.body
+              - pattern: $REQ.params
+              - pattern: $REQ.nextUrl.searchParams
+              - pattern: $REQ.json()
+          - metavariable-regex:
+              metavariable: $REQ
+              regex: ^(_?req|request|ctx|(ctx|context)\.request|(c|ctx|context)\.req)$
+    pattern-sinks:
+      - patterns:
+          - pattern-either:
+              - pattern: 'new RegExp($X, ...)'
+              - pattern: 'RegExp($X, ...)'
+              - pattern: '{ $regex: $X }'
+          - focus-metavariable: $X
+    pattern-sanitizers:
+      - patterns:
+          - pattern-either:
+              - pattern: $ESC(...)
+              - pattern: $O.$ESC(...)
+          - metavariable-regex:
+              metavariable: $ESC
+              regex: (?i)^.*(escape|quote).*$
+      - pattern: $X.replace(...)
+      - pattern: Number(...)
+      - pattern: parseInt(...)
+    paths:
+      exclude: *js-tests
+
+  - id: levi.js.slow-regex
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Text that almost matches this regular expression can take it very long, as repeats inside repeats
+      are tried in every combination. Write it without them, or limit how long the text may be. See
+      https://cheatsheetseries.owasp.org/cheatsheets/JavaScript_and_TypeScript_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-1333: Inefficient Regular Expression Complexity"]
+      owasp: ["A05:2025 - Injection"]
+      category: security
+      confidence: HIGH
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/JavaScript_and_TypeScript_Security_Cheat_Sheet.html"]
+    options:
+      constant_propagation: false
+    patterns:
+      - pattern: '/$RE/'
+      # Only files with something like it: reading all others as code takes long.
+      - pattern-regex: '(?s)\A.*[+*]\)([+*]|\{[0-9]+,\}).*\Z'
+      # One repeat directly inside another, as in (a+)+
+      - metavariable-regex:
+          metavariable: $RE
+          regex: '^.*\((\?:)?(\[[^\]]+\]|\\?[^\\()\[\]])[+*]\)([+*]|\{[0-9]+,\}).*$'
+    paths:
+      exclude: *js-tests
+
+  - id: levi.js.message-without-origin-check
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      Any site that opens or embeds this page can send it messages, and it does not look who sent them.
+      Compare event.origin with your own address first. See
+      https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-345: Insufficient Verification of Data Authenticity"]
+      owasp: ["A08:2025 - Software or Data Integrity Failures"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: 'window.addEventListener("message", $FN, ...)'
+          - pattern: 'addEventListener("message", $FN, ...)'
+      # Written here, and says nothing about where the message is from.
+      - metavariable-regex:
+          metavariable: $FN
+          regex: '(?s)^(?!.*(\borigin\b|\.source\b|isTrusted)).*(=>|\bfunction\b).*$'
+      # Messages between workers.
+      - pattern-not-inside: |
+          self.onmessage = $ANY;
+          ...
+    paths:
+      exclude: *js-tests
+
+  - id: levi.js.message-to-any-origin
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      With "*", whichever site is open in the other window gets this message, and it seems to hold
+      something secret. Name the origin that it is for. See
+      https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-345: Insufficient Verification of Data Authenticity"]
+      owasp: ["A08:2025 - Software or Data Integrity Failures"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/HTML5_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: '$W.postMessage($M, "*", ...)'
+          - pattern: '$W.postMessage($M, { targetOrigin: "*" })'
+      # Harmless for a message that anyone may see, which pages that are embedded send a lot.
+      - metavariable-regex:
+          metavariable: $M
+          regex: '(?is)^.*(token|passw|secret|jwt|session|credential|api_?key).*$'
+    paths:
+      exclude: *js-tests
+
+  - id: levi.js.huge-body-limit
+    languages: [javascript, typescript]
+    severity: WARNING
+    message: >-
+      A few requests of this size can use up the memory of the server. Set a small limit, and a larger one
+      only for the routes that need it. See
+      https://cheatsheetseries.owasp.org/cheatsheets/Nodejs_Security_Cheat_Sheet.html
+    metadata:
+      cwe: ["CWE-770: Allocation of Resources Without Limits or Throttling"]
+      owasp: ["A06:2025 - Insecure Design"]
+      category: security
+      confidence: MEDIUM
+      references: ["https://cheatsheetseries.owasp.org/cheatsheets/Nodejs_Security_Cheat_Sheet.html"]
+    patterns:
+      - pattern-either:
+          - pattern: '$X.json({ limit: $L })'
+          - pattern: '$X.urlencoded({ limit: $L })'
+          - pattern: '$X.text({ limit: $L })'
+          - pattern: '$X.raw({ limit: $L })'
+      - metavariable-regex:
+          metavariable: $L
+          regex: '(?i)^([\"`'']([0-9]{3,}\s*mb|[0-9.]+\s*[gt]b)[\"`'']|Infinity)$'
+    paths:
+      exclude: *js-tests

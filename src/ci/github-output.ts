@@ -2,7 +2,7 @@ import { appendFileSync } from "node:fs";
 import type { LedgerEntry } from "../config/schema.js";
 import { severityRank } from "../config/schema.js";
 import { code } from "../git/pr.js";
-import { otherPlace } from "../scanners/normalize.js";
+import { isSecretFinding, otherPlace } from "../scanners/normalize.js";
 import { VERSION } from "../util/version.js";
 
 /**
@@ -12,7 +12,7 @@ import { VERSION } from "../util/version.js";
  */
 
 /** gitleaks titles are search patterns; its message names the kind of secret. */
-export const headline = (f: LedgerEntry): string => (f.tool.startsWith("gitleaks") ? f.message : f.title);
+export const headline = (f: LedgerEntry): string => (isSecretFinding(f) ? f.message : f.title);
 
 const SCORE = { critical: "9.5", high: "8.0", medium: "5.5", low: "3.0", info: "0.0" } as const;
 const LEVEL = { critical: "error", high: "error", medium: "warning", low: "note", info: "note" } as const;

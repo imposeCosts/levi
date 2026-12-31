@@ -1,12 +1,13 @@
 import { checkbox, confirm } from "@inquirer/prompts";
 import { ProjectState } from "../config/state.js";
 import { loadUserConfigRaw, saveUserSettings, userConfigFile } from "../config/user.js";
-import { installSkills, skillsHome, skillsInstalled, TOB_COMMIT, TOB_COMMIT_DATE, TOB_REPO } from "../skills/trailofbits.js";
+import { installSkills, skillsHome, TOB_COMMIT, TOB_COMMIT_DATE, TOB_REPO, trailofbitsSkills } from "../skills/trailofbits.js";
 import { currentPlatform, fetchReleases, hashSource, installPick, isCurrent, ownVersion, type Pick, pickRelease, type Platform, TOOLS, toolsHome, zipBlocked } from "../setup/tools.js";
 import { type GuardDogPlan, guardDogCurrent, installGuardDog, planGuardDog } from "../setup/guarddog.js";
 import { markUpdated } from "../setup/reminder.js";
 import { pullRules, ruleRepos } from "../setup/rule-repos.js";
 import { versionOf, which } from "../util/exec.js";
+import { installPack, packInstalled, RULE_PACKS, type RulePack, rulesHome } from "../scanners/rules.js";
 import { bold, dim, log } from "../util/log.js";
 import { canAsk } from "../util/ask.js";
 
@@ -20,6 +21,7 @@ export interface SetupOptions {
   trailofbitsSkills?: boolean;
   /** `levi update`: newer versions of what is here, and nothing that is not. */
   update?: boolean;
+  semgrepRules?: boolean;
 }
 
 async function setupSkills(opts: SetupOptions): Promise<number> {
@@ -32,6 +34,21 @@ async function setupSkills(opts: SetupOptions): Promise<number> {
   }
   log.ok(`${await installSkills()} skills installed; to remove them, delete ${skillsHome()} (or set LEVI_SKILLS=off)`);
   return 0;
+}
+
+/** The rule packs that were asked for by name. A plain setup has none: their licences limit what you may do. */
+function wantedPacks(opts: SetupOptions): RulePack[] {
+  return RULE_PACKS.filter((p) => {
+    if (!opts.tools?.includes(p.name)) return false;
+    if (!packInstalled(p) || opts.force) return true;
+    log.info(`  ${dim("·")} ${p.name.padEnd(12)} already installed (${p.commit.slice(0, 12)}); --force to replace`);
+    return false;
+  });
+}
+
+function showPack(p: RulePack): void {
+  log.info(`  ${bold("+")} ${p.name.padEnd(12)} ${p.commit.slice(0, 12)} (${p.date})  ${p.repo}  ${dim("[pinned commit]")}`);
+  log.info(`    ${p.licence}. ${p.terms}`);
 }
 
 /** Installing Joern by name means wanting it: switch it on, unless your settings say something about it. */
@@ -64,7 +81,7 @@ async function chooseTools(platform: Platform, force: boolean): Promise<string[]
   }
   if (!(await which("guarddog")) || force) offer("guarddog", "heuristics for malicious packages; 120 MB, needs uv", false);
   else here.push("guarddog");
-  if (!skillsInstalled() || force) offer(SKILLS, "security skills that levi's agents read as instructions", false);
+  if (!trailofbitsSkills().length || force) offer(SKILLS, "security skills that levi's agents read as instructions", false);
   else here.push(SKILLS);
   if (here.length) log.info(dim(`  already installed: ${here.join(", ")}`));
   if (!choices.length) return keep;
@@ -78,9 +95,11 @@ async function chooseTools(platform: Platform, force: boolean): Promise<string[]
  */
 export async function setup(root: string, opts: SetupOptions): Promise<number> {
   if (opts.trailofbitsSkills) return setupSkills(opts);
+  if (opts.semgrepRules) opts = { ...opts, tools: ["semgrep-rules"] };
   const platform = currentPlatform();
   const state = new ProjectState(root);
   const minAge = opts.minAge ?? (state.exists() ? state.depPolicy().cooldownDays : 7);
+  const packNames = RULE_PACKS.map((p) => p.name);
   const choose = !opts.tools?.length && !opts.update && !opts.yes && !opts.dryRun && canAsk();
   const chosen = choose ? await chooseTools(platform, !!opts.force) : null;
   if (chosen?.length === 0) {
@@ -88,9 +107,13 @@ export async function setup(root: string, opts: SetupOptions): Promise<number> {
     return 0;
   }
   const skills = !!chosen?.includes(SKILLS);
-  const wanted = chosen ? chosen.filter((n) => n !== SKILLS) : opts.tools?.length ? opts.tools : TOOLS.filter((t) => !t.optional && (!t.only || t.only === platform.os)).map((t) => t.name);
+  const wanted = chosen
+    ? chosen.filter((n) => n !== SKILLS)
+    : opts.tools?.length
+      ? opts.tools.filter((t) => !packNames.includes(t))
+      : TOOLS.filter((t) => !t.optional && (!t.only || t.only === platform.os)).map((t) => t.name);
   const unknown = wanted.filter((w) => w !== "guarddog" && !TOOLS.some((t) => t.name === w));
-  if (unknown.length) throw new Error(`unknown tool(s): ${unknown.join(", ")} (known: ${[...TOOLS.map((t) => t.name), "guarddog"].join(", ")})`);
+  if (unknown.length) throw new Error(`unknown tool(s): ${unknown.join(", ")} (known: ${[...TOOLS.map((t) => t.name), "guarddog", ...packNames].join(", ")})`);
 
   if (opts.update || wanted.length)
     log.step(
@@ -173,11 +196,14 @@ export async function setup(root: string, opts: SetupOptions): Promise<number> {
 
   if (skills) log.info(`  ${bold("+")} ${SKILLS}  ${TOB_REPO} at ${TOB_COMMIT.slice(0, 12)} (${TOB_COMMIT_DATE}), CC BY-SA 4.0`);
 
-  const total = picks.length + (dog ? 1 : 0) + (skills ? 1 : 0) + repos.length;
+  const packs = wantedPacks(opts);
+  packs.forEach(showPack);
+
+  const total = picks.length + (dog ? 1 : 0) + (skills ? 1 : 0) + repos.length + packs.length;
   const finish = () => {
     if (!failures && !opts.dryRun && (opts.update || !opts.tools?.length)) markUpdated();
     if (opts.update) {
-      log.info(dim("  always current, nothing to update: osv.dev, CISA KEV, trivy's checks, Semgrep's online rules (semgrep only)"));
+      log.info(dim("  always current, nothing to update: osv.dev, CISA KEV, trivy's checks; Semgrep's online rules once a week"));
       log.info(dim("  the packages of a project are its own: levi deps --outdated"));
     }
     return failures ? 1 : 0;
@@ -186,11 +212,13 @@ export async function setup(root: string, opts: SetupOptions): Promise<number> {
     log.ok(failures ? "nothing installable" : opts.update ? "everything levi installed is up to date" : "everything is already installed");
     return finish();
   }
+  if (packs.length) log.info(dim(`\n  rules go to ${rulesHome()}; levi scans use them from then on`));
   if (picks.length) log.info(dim(`\n  binaries go to ${toolsHome()}/<tool>/<version>/, linked from ~/.local/bin`));
   if (opts.dryRun) return 0;
   if (!opts.yes) {
     if (!canAsk()) throw new Error("not a terminal: pass --yes to install, or --dry-run to only show the plan");
-    if (!(await confirm({ message: opts.update ? `Update ${total}?` : `Install ${total} tool(s)?`, default: true }))) return 1;
+    const names = [...picks.map((p) => p.tool.name), ...(dog ? ["guarddog"] : []), ...packs.map((p) => p.name)];
+    if (!(await confirm({ message: opts.update ? `Update ${total}?` : packs.length ? `Install ${names.join(", ")}?` : `Install ${total} tool(s)?`, default: true }))) return 1;
   }
 
   for (const p of picks) {
@@ -227,6 +255,15 @@ export async function setup(root: string, opts: SetupOptions): Promise<number> {
       log.ok(`rules in ${d}: ${(await pullRules(d)) ? "updated" : "up to date"}`);
     } catch (e) {
       log.error((e as Error).message);
+      failures++;
+    }
+  }
+  for (const p of packs) {
+    try {
+      const n = await installPack(p);
+      log.ok(`${p.name} ${p.commit.slice(0, 12)}: ${n} security rules → ${rulesHome()}/${p.name}  (verified: commit id)`);
+    } catch (e) {
+      log.error(`${p.name}: ${(e as Error).message}`);
       failures++;
     }
   }

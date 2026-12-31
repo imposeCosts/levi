@@ -10,7 +10,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 - `levi setup` at a terminal lets you tick what to install. The usual tools start ticked; Joern, GuardDog and the Trail of Bits skills start unticked. `-y`, `--dry-run` and named tools work as before.
 - **Vulnerabilities and fixes tried in a real browser.** Set `browser.start` in `.levi/config.yaml` to the command that starts your app. A new `browser` agent then writes an exploit and a normal use of the same page, and levi carries both out in Chrome or Chromium. `levi fix` commits a patch only when an exploit that worked before now fails and the page still works. `levi validate` tries open findings, and `levi scan` new ones of high severity. Off by default; needs Linux with bubblewrap. [How it works](docs/fix-gates.md#in-a-real-browser). So far tested with a small demo app and scripted agents, not yet with a real model or a larger app.
 - `levi setup guarddog` installs GuardDog with uv: versions past the cooldown, ready-made builds only.
-- `levi doctor` shows when levi last updated, and that opengrep has only levi's own few rules when no others are set.
+- `levi doctor` shows when levi last updated.
 - **YARA scan of package files.** Before a new or updated npm, PyPI or Cargo package is let through, its files are checked against the [YARA Forge](https://github.com/YARAHQ/yara-forge) core rules for known malware, compiled files too, which no agent can read. A match is held for a person. `levi setup` installs `yara-x` and `yara-rules`; `yara: on`, `auto` (default: when installed) or `off` in `.levi/dep-policy.yaml`. See [the dependency gate](docs/dependency-gate.md#yara-known-malware-in-the-files).
 
 ### Changed
@@ -23,12 +23,33 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 - **The Cryptogrep scanner** (`scanners.cryptogrep`). To list where your code uses cryptography, run [cryptogrep](https://github.com/trailofbits/cryptogrep) yourself.
 - Settings for either in a config file are ignored, and saved findings still load. The next scan marks open Cryptogrep findings as accepted, with a note that they were not fixed, because nothing can check them any more.
 
+## 0.5.0 (2026-12-30)
+
+### Added
+
+- **More rules for code scanning.** All are optional: `levi setup opengrep-rules`, whose licence limits selling, `levi setup trailofbits-rules`, the rules of Trail of Bits (AGPL 3.0), and `levi setup --semgrep-rules`, Semgrep's own rules, for internal use only. See [Rules](README.md#rules).
+- **87 rules of levi's own from the OWASP cheat sheets**, for JavaScript, TypeScript and Python, with a few for PHP: NoSQL, LDAP, XPath and template injection, cross-site scripting, path traversal, server-side request forgery, open redirects, CORS, login cookies, JWTs, TLS, password hashing, XML entities, deserialisation, prototype pollution, mass assignment and uploads; unsafe settings and open views in Django, Django REST framework, FastAPI, Express and Next.js; unsafe HTML and links in React; and secrets and stack traces that leak. [Rule coverage](docs/rule-coverage.md) says what is done with each of the 146 sheets.
+- **JavaScript in PHP files is scanned**, too, with all configured rules. Findings name the PHP file and its line.
+- **`levi deps` uses Trail of Bits' skills** when they are installed (`levi setup --trailofbits-skills`): the agent that judges unclear updates first reads `supply-chain-risk-auditor`, and can read the others.
+- The [Opengrep skill](https://github.com/opengrep/skills), as guidance for levi's agents.
+
+### Changed
+
+- **`p/default` now also runs with opengrep**, which skipped it before. Expect new findings, and more work for the agents that verify them, on the next scan; `levi scan --baseline` records them as known. levi downloads the pack from semgrep.dev once a week. Without a copy and offline, the scan is reported as partly done and marks no code finding as fixed.
+- **Code scanning skips the top-level `docs/` folder.** Secrets in it are still found. To scan it, set `scanners.exclude` without `"/docs"`.
+- A finding stays open when its rule pack is not installed on the machine that scans.
+- Reports of the same rule from several packs count once, as do pipeline checks that zizmor makes, too. Secrets found by community rules are treated as such: their text is not kept.
+
 ## 0.4.0 (2026-12-30)
 
 ### Added
 
 - **Google Antigravity as a backend** (`-b antigravity`, `backends.antigravity`), over the Agent Client Protocol (`agy acp`) with its print mode as the backup. It has none of its own tools for files, commands or the web, and gets a temporary home directory, because Antigravity otherwise starts the MCP servers and hooks from your own settings. It needs Antigravity CLI 1.6.6, and levi uses it only when you choose it.
 - `agents.lockdown`, and a line about it in `levi doctor`.
+
+### Added
+
+- `levi scan` has a second agent read each file again for what the first one missed, and merges the results. On by default: reading your code takes about twice as long and costs twice as much as before. `--passes 1` or `triage.hunt.passes: 1` reads once.
 
 ### Changed
 
@@ -37,6 +58,7 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 - When Tariff is over its rate limit or busy, levi waits as it asks and tries again, and no longer treats it as down.
 - `tariff_get` can read one section of a long document, such as an OWASP Cheat Sheet.
 - The fix and review agents look up the finding's OWASP Cheat Sheet when a Tariff is configured.
+- Agents that read your code now also look for protections that are missing: limits on attempts, unguessable values, ownership checks.
 - Agents look harder at filters that take out characters, and read files with one earlier.
 
 ### Fixed

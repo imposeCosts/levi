@@ -1,6 +1,6 @@
 {
   "name": "levi",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Local security agent CLI: scan, triage, patch, and gate dependency updates against supply-chain compromise",
   "private": true,
   "license": "UNLICENSED",
@@ -12,6 +12,7 @@
   "files": [
     "dist",
     "rules",
+    "skills",
     "data",
     "VERSION",
     "CHANGES.md"

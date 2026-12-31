@@ -1,8 +1,12 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Config } from "../src/config/schema.js";
 import { rescanDependencies, rescanFiles, sastBinary, scanRepo } from "../src/scanners/run.js";
+import { parseSarif } from "../src/scanners/normalize.js";
+import { RULE_PACKS, rulesHome } from "../src/scanners/rules.js";
+import { mergeScan } from "../src/triage/ledger.js";
+import * as exec from "../src/util/exec.js";
 import { capture, git, isolate, levi, osvJson, programs, ran, repo, sarif, stubFetch, tmp, write } from "./support.js";
 
 vi.mock("../src/util/exec.js", async (orig) => (await import("./support.js")).fakeExec(await orig()));
@@ -83,20 +87,122 @@ describe("full scan", () => {
 describe("SAST", () => {
   const sast = (rules: string[], extra = {}) => scanRepo(root, cfgWith({ sast: "auto", rules, ...extra }), work);
 
-  it("skips Semgrep registry rules with opengrep", async () => {
-    programs.set("opengrep", () => sarif([]));
-    await sast(["builtin", "p/default"]);
-    expect(io.err()).not.toContain("skips Semgrep registry rules");
-    await sast(["./rules.yaml", "p/default"]);
-    expect(io.err()).toContain("opengrep skips Semgrep registry rules (p/default)");
-    expect((await sast(["p/default"])).skipped[0]!.reason).toBe("opengrep: no usable rules configured");
+  it("scans the scripts in PHP files, too, and reports them there", async () => {
+    write(root, { "page.php": "<p>\n<script>\nel.innerHTML = location.hash\n</script>" });
+    let script = "";
+    programs.set("opengrep", (args, { cwd }) => {
+      if (!args.includes("--no-git-ignore")) return sarif([]);
+      script = readFileSync(path.join(cwd!, "page.php.0.js"), "utf8");
+      return sarif([{ ruleId: "xss", file: "page.php.0.js", line: 3 }]);
+    });
+    const full = (await sast(["builtin"])).findings;
+    expect(full).toMatchObject([{ ruleId: "xss", file: "page.php", line: 3 }]);
+    expect(script.split("\n")[2]).toBe("el.innerHTML = location.hash");
+    // After a fix, only that file is scanned: the same finding must have the same fingerprint.
+    const cfg = cfgWith({ sast: "auto", rules: ["builtin"] });
+    expect((await rescanFiles(root, cfg, work, ["page.php"])).findings.map((f) => f.fingerprint)).toEqual(full.map((f) => f.fingerprint));
+    ran.length = 0;
+    await rescanFiles(root, cfg, work, ["src/db.js"]);
+    expect(ran.filter((x) => x.cmd === "opengrep")).toHaveLength(1);
   });
 
-  it("passes registry rules and excludes to semgrep", async () => {
+  const PACK = "rules:\n- id: x\n  pattern: eval(...)\n";
+  const JSON_PACK = '{"rules":[{"id":"x","pattern":"eval(...)"}]}'; // what the registry sends to Node
+  const registry = () => path.join(rulesHome(), "levi-registry");
+  const configs = () => ran.filter((x) => x.cmd === "opengrep").map((x) => x.args[x.args.indexOf("--config") + 1]!);
+
+  for (const bin of ["opengrep", "semgrep"])
+    it(`gives ${bin} a saved copy of a registry pack, and excludes`, async () => {
+      const urls = stubFetch([[/semgrep\.dev\/c\/p\/default$/, bin === "semgrep" ? JSON_PACK : PACK]]);
+      programs.set(bin, () => sarif([{ ruleId: "home.me.levi.rules.levi-registry.python.sqli.sqli" }]));
+      const r = await sast(["p/default"], { exclude: ["dist"] });
+      expect(r.findings).toMatchObject([{ ruleId: "python.sqli.sqli", rulePack: "p/default" }]);
+      expect(r.completeTools).toEqual([bin]);
+      const { args } = ran.find((x) => x.cmd === bin)!;
+      expect(args).toEqual(expect.arrayContaining(["--exclude", "dist"]));
+      expect(args.includes("--metrics=off")).toBe(bin === "semgrep");
+      expect(readFileSync(args[args.indexOf("--config") + 1]!, "utf8")).toBe(bin === "semgrep" ? JSON_PACK : PACK);
+      await sast(["p/default"]);
+      expect(urls.length).toBeLessThanOrEqual(1); // once a week
+      rmSync(rulesHome(), { recursive: true, force: true });
+    });
+
+  it("leaves the download to Semgrep's snap, which cannot read the copy", async () => {
+    const urls = stubFetch([]);
     programs.set("semgrep", () => sarif([]));
-    await sast(["p/default"], { exclude: ["dist"] });
-    const { args } = ran.find((x) => x.cmd === "semgrep")!;
-    expect(args).toEqual(expect.arrayContaining(["p/default", "--metrics=off", "--exclude", "dist"]));
+    vi.spyOn(exec, "which").mockImplementation(async (c) => (c === "semgrep" ? "/snap/bin/semgrep" : null));
+    await sast(["p/default"]);
+    expect(ran.find((x) => x.cmd === "semgrep")!.args).toContain("p/default");
+    expect(urls).toEqual([]);
+  });
+
+  it("checks a fix with the rules of the project's last scan, also after a new download", async () => {
+    programs.set("opengrep", () => sarif([]));
+    stubFetch([[/p\/default/, PACK]]);
+    await sast(["p/default"]);
+    const meta = path.join(registry(), "p-default.json");
+    writeFileSync(meta, JSON.stringify({ ...(JSON.parse(readFileSync(meta, "utf8")) as object), at: 0 }));
+    stubFetch([[/p\/default/, `${PACK}  message: new\n`]]);
+    const other = levi(repo({ "a.js": "" }));
+    await scanRepo(other.root, cfgWith({ sast: "auto", rules: ["p/default"] }), other.workDir);
+    await rescanFiles(root, cfgWith({ sast: "auto", rules: ["p/default"] }), work, ["src/db.js"]);
+    const [first, second, again] = configs();
+    expect(second).not.toBe(first);
+    expect(again).toBe(first);
+    // The registry is down when a new copy is due: the old one still works, and the scan counts.
+    writeFileSync(meta, JSON.stringify({ ...(JSON.parse(readFileSync(meta, "utf8")) as object), at: 0 }));
+    stubFetch([]);
+    expect((await sast(["p/default"])).completeTools).toEqual(["opengrep"]);
+    expect(io.err()).toContain("p/default: no new copy");
+    rmSync(rulesHome(), { recursive: true, force: true });
+  });
+
+  it("says what was missed when a pack cannot be downloaded, and runs the others", async () => {
+    programs.set("opengrep", () => sarif([{ ruleId: "sqli" }]));
+    for (const reply of [503, "<html>", { rules: [] }, "{oops", new Error("offline")]) {
+      stubFetch([[/p\/default/, reply]]);
+      const r = await sast(["builtin", "p/default"]);
+      expect(r.findings).toHaveLength(1);
+      expect(r.completeTools).toEqual([]); // nothing may be marked fixed
+      expect(r.skipped[0]).toMatchObject({ scanner: "sast (partly)", reason: expect.stringContaining("p/default: could not download it") });
+    }
+  });
+
+  it("does not send the project's address for automatic rules", async () => {
+    programs.set("opengrep", () => sarif([]));
+    expect((await sast(["auto"])).skipped[0]!.reason).toBe("opengrep: no usable rules configured");
+    expect(io.err()).toContain('"auto" is skipped');
+  });
+
+  it("uses an installed pack, and never a folder of that name in the repository", async () => {
+    programs.set("opengrep", () => sarif([]));
+    write(root, { "opengrep-rules/python/security/x.yaml": "rules: []" });
+    const before = await sast(["builtin", "opengrep-rules"]);
+    expect(before.missingPacks).toEqual(["opengrep-rules"]);
+    expect(before.completeTools).toEqual(["opengrep"]);
+    expect(configs()).toHaveLength(1);
+    const dir = path.join(rulesHome(), "opengrep-rules", RULE_PACKS[0]!.commit);
+    write(dir, { "levi-rules.json": "{}" });
+    ran.length = 0;
+    expect((await sast(["opengrep-rules"])).missingPacks).toEqual([]);
+    expect(configs()).toEqual([path.join(dir, "levi-rules.json")]);
+    rmSync(rulesHome(), { recursive: true, force: true });
+  });
+
+  it("keeps a secret's text out of findings of the community rules", async () => {
+    programs.set("opengrep", () => sarif([{ ruleId: "generic.secrets.security.detected-key.detected-key", text: "found hunter2", snippet: "key = hunter2" }]));
+    const r = await sast(["builtin"]);
+    expect(r.findings).toHaveLength(1);
+    expect(JSON.stringify(r.findings)).not.toContain("hunter2");
+  });
+
+  it("does not call a finding fixed when its pack is not installed", async () => {
+    const f = { ...parseSarif(JSON.parse(sarif([{ ruleId: "a.b" }])) as never, root, "opengrep")[0]!, rulePack: "opengrep-rules" };
+    const ledger = levi(root).ledger();
+    const opts = { cfg: cfgWith({}), project: null, suppressions: { version: 1 as const, suppressions: [] }, root, completeTools: ["opengrep"] };
+    await mergeScan(ledger, [f], opts);
+    expect((await mergeScan(ledger, [], { ...opts, missingPacks: ["opengrep-rules"] })).fixed).toBe(0);
+    expect((await mergeScan(ledger, [], { ...opts, missingPacks: [] })).fixed).toBe(1);
   });
 
   it("keeps the findings of the packs that worked", async () => {

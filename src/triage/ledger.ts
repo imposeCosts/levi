@@ -127,7 +127,7 @@ function dueDate(from: Date, sev: Severity, cfg: Config): string {
 export async function mergeScan(
   ledger: Ledger,
   findings: Finding[],
-  opts: { cfg: Config; project: ProjectFacts | null; suppressions: Suppressions; root: string; completeTools: string[] },
+  opts: { cfg: Config; project: ProjectFacts | null; suppressions: Suppressions; root: string; completeTools: string[]; missingPacks?: string[] },
 ): Promise<MergeSummary> {
   const now = new Date();
   const iso = now.toISOString();
@@ -190,6 +190,7 @@ export async function mergeScan(
         continue;
       }
       if (seen.has(e.fingerprint) || !complete.has(e.tool)) continue;
+      if (e.rulePack && opts.missingPacks?.includes(e.rulePack)) continue;
       if (e.status === "open" || e.status === "triaged" || e.status === "reopened") {
         e.status = "fixed";
         e.fixedAt = iso;

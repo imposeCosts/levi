@@ -1,8 +1,6 @@
 import path from "node:path";
 import { yaraRules } from "../setup/tools.js";
 import { daysSinceUpdate, lastUpdateText, remindDays } from "../setup/reminder.js";
-import { REGISTRY_RULES } from "../config/user.js";
-import { sastBinary } from "../scanners/run.js";
 import { BackendName } from "../config/schema.js";
 import { readOutcomes, scores } from "../agents/outcomes.js";
 import { ROLE_TIER, routingTable } from "../agents/router.js";
@@ -11,6 +9,7 @@ import { ProjectState } from "../config/state.js";
 import { getBackend } from "../agents/backend.js";
 import { noSandbox, sandboxUnavailable } from "../agents/sandbox.js";
 import { GH_SECURE_REPO, ghSecureVersion } from "../scanners/gh-secure.js";
+import { packInstalled, RULE_PACKS } from "../scanners/rules.js";
 import { run, versionOf, which } from "../util/exec.js";
 import { homePackageSettings } from "../detect/home-packages.js";
 import { cveMcpStatus } from "../knowledge/cve-mcp.js";
@@ -97,15 +96,13 @@ export async function doctor(root: string, opts: { json?: boolean; packageSettin
       detail: `${lastUpdateText(days)}${days !== null && days <= (every || 30) ? "" : " — levi update"}`,
     });
   }
-  if ((await sastBinary(cfg)) === "opengrep") {
-    const others = cfg.scanners.rules.filter((r) => r !== "builtin" && !REGISTRY_RULES.test(r));
-    if (!others.length)
-      checks.push({
-        name: "opengrep rules",
-        role: "what opengrep looks for",
-        ok: "warn",
-        detail: "only levi's own few: opengrep cannot load Semgrep's online rules. For more, install semgrep and set scanners.sast: semgrep, or add rule folders to scanners.rules",
-      });
+  for (const p of RULE_PACKS) {
+    checks.push({
+      name: p.name,
+      role: "more code scanning rules",
+      ok: packInstalled(p) ? true : "warn",
+      detail: packInstalled(p) ? `commit ${p.commit.slice(0, 12)}` : `optional: levi setup ${p.name} (${p.licence})`,
+    });
   }
   const semgrepPath = await which("semgrep");
   if (semgrepPath?.startsWith("/snap/")) {

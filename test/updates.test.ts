@@ -151,10 +151,9 @@ describe("levi update", () => {
   });
 });
 
-it("doctor says when that was, and that opengrep has few rules", async () => {
+it("doctor says when that was", async () => {
   programs.set("opengrep", () => "1.0");
   await doctor(tmp(), { json: true });
   const { checks } = JSON.parse(io.out()) as { checks: Array<{ name: string; detail: string }> };
   expect(checks.find((c) => c.name === "last update")!.detail).toBe("never — levi update");
-  expect(checks.find((c) => c.name === "opengrep rules")!.detail).toContain("cannot load Semgrep's online rules");
 });
