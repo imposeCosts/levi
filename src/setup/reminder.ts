@@ -59,7 +59,7 @@ export async function remindToUpdate(update: () => Promise<number>, o: { ask: bo
   const { updated = 0, asked = 0 } = read();
   if (!every || now - Math.max(updated, asked) < every * DAY) return;
   // With nothing installed there is nothing to update; `levi doctor` and `levi go` name what is missing.
-  if (!(await Promise.all(TOOLS.map((t) => (t.kind === "data" ? null : which(t.bin))))).some(Boolean)) return;
+  if (!(await Promise.all(TOOLS.flatMap((t) => (t.kind === "data" ? [] : [which(t.bin)])))).some(Boolean)) return;
   save({ asked: now });
   const when = `Scanners and malware rules were last updated with levi: ${lastUpdateText(daysSinceUpdate(now))}.`;
   if (!o.ask || !canAsk()) {

@@ -60,7 +60,11 @@ export interface Located {
 
 /** The first line that shows an agent could not work, when there is one. */
 export function agentOutage(log: string): string | undefined {
-  return log.split("\n").find((l) => /(failed|pausing):.*(hit your [^·]*limit|usage limit|not logged in|authentication required|rate.?limit)/i.test(l))?.trim().slice(0, 400);
+  return log
+    .split("\n")
+    .find((l) => /(failed|pausing):.*(hit your [^·]*limit|usage limit|not logged in|authentication required|rate.?limit)/i.test(l))
+    ?.trim()
+    .slice(0, 400);
 }
 
 /** The place an agent named, when it is a real file inside the checkout. */
