@@ -41,12 +41,12 @@
     "eval:cwe-bench": "pnpm run build && evals/cwe-bench/run.sh"
   },
   "dependencies": {
-    "@agentclientprotocol/claude-agent-acp": "0.119.0",
-    "@agentclientprotocol/codex-acp": "2.16.1",
-    "@agentclientprotocol/sdk": "2.15.0",
-    "@anthropic-ai/sdk": "^1.21.0",
-    "@inquirer/prompts": "^10.0.0",
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@agentclientprotocol/claude-agent-acp": "0.119.2",
+    "@agentclientprotocol/codex-acp": "2.18.0",
+    "@agentclientprotocol/sdk": "2.16.1",
+    "@anthropic-ai/sdk": "^1.25.0",
+    "@inquirer/prompts": "^10.0.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "commander": "^15.1.0",
     "execa": "^10.2.1",
     "yaml": "^2.9.1",
@@ -55,10 +55,10 @@
   "devDependencies": {
     "@types/node": "^26.6.12",
     "oxfmt": "0.84.0",
-    "oxlint": "1.98.0",
+    "oxlint": "1.99.0",
     "oxlint-tsgolint": "7.1.2000",
     "tsx": "^4.23.16",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   }
 }
