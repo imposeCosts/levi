@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import os from "node:os";
+import { baseVector } from "../util/cvss.js";
 import type { LedgerEntry } from "../config/schema.js";
 import { redact } from "../util/events.js";
 import { run } from "../util/exec.js";
@@ -197,12 +198,14 @@ export async function prBody(cwd: string, base: string, branch: string, notes: s
         .slice(0, 2)
         .filter((c) => /^CWE-\d+$/.test(c))
         .map((c) => `[${c}](https://cwe.mitre.org/data/definitions/${c.slice(4)}.html)`);
+      // Only the base: who can reach the system and what it holds are nobody else's business.
+      const score = e?.cvss ? `CVSS ${e.cvss.source === "estimate" ? "about " : ""}${e.cvss.base.toFixed(1)} (${code(baseVector(e.cvss.vector), 200)})` : "";
       const p = parts(f.change);
       const plain = !!(p.Problem || p.Fix);
       // An agent's finding ends with how to attack it: that does not belong in public before the fix is merged.
       const found = (e?.message ?? "").replace(/ ?\bHow: [\s\S]*$/, "");
       const say = (title: string, text: string | undefined, max = 900) => (text ? out.push("", `**${title}** ${prose(text, max)}`) : 0);
-      out.push("", `### ${i + 1}. ${prose(e?.title ?? f.title, 200)}`, "", [e?.severity ? `Severity: **${e.severity}**` : "", ...cwe, code(f.place, 200)].filter(Boolean).join(" · "));
+      out.push("", `### ${i + 1}. ${prose(e?.title ?? f.title, 200)}`, "", [e?.severity ? `Severity: **${e.severity}**` : "", score, ...cwe, code(f.place, 200)].filter(Boolean).join(" · "));
       say("What was wrong.", p.Problem ?? (found !== e?.title ? found : ""));
       say("What it could lead to.", p.Impact);
       say("How it is fixed.", p.Fix ?? (plain ? p.Details : (p.Details ?? f.change)));

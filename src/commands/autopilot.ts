@@ -367,6 +367,7 @@ export async function applyPlan(root: string, plan: Plan, planFile: string, opts
         suppressions: state.suppressions(),
         root: wt.path,
         completeTools: outcome.completeTools,
+        threatModel: state.threatModel(),
         missingPacks: outcome.missingPacks,
       });
       // A scanner cannot say that what an agent or a report found is gone; the fix was checked before it was committed.

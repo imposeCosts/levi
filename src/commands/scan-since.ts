@@ -64,7 +64,7 @@ export async function scanSince(root: string, baseRef: string, opts: { minSeveri
 
     const known = new Set(before.findings.flatMap((f) => [f.fingerprint, ...f.absorbed]));
     const ledger = base.ledger();
-    await mergeScan(ledger, after.findings, { cfg, project, suppressions: base.suppressions(), root, completeTools: [] });
+    await mergeScan(ledger, after.findings, { cfg, project, suppressions: base.suppressions(), root, completeTools: [], threatModel: base.exists() ? base.threatModel() : null });
     const now = new Set(after.findings.map((f) => f.fingerprint));
     const added: LedgerEntry[] = [];
     for (const f of openFindings(ledger)) {

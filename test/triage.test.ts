@@ -16,7 +16,7 @@ vi.mock("../src/util/exec.js", async (orig) => (await import("./support.js")).fa
 isolate();
 
 const CODE = "const a = 1;\nexports.q = (x) => db.query('SELECT ' + x);\nexports.r = (x) => x;\n";
-const YES = "VERDICT: TRUE_POSITIVE\nCONFIDENCE: 9\nPRECONDITIONS: none\nACCESS: none\nRATIONALE: src/db.js:2 is built from input";
+const YES = "VERDICT: TRUE_POSITIVE\nCONFIDENCE: 9\nPRECONDITIONS: none\nACCESS: none\nCVSS: AV:N/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:N\nRATIONALE: src/db.js:2 is built from input";
 const NO = "VERDICT: FALSE_POSITIVE\nCONFIDENCE: 9\nREFUTED_BY: src/db.js:1\nRATIONALE: constant";
 
 let root: string;
@@ -98,8 +98,11 @@ describe("levi triage", () => {
     expect(io.err()).toContain("1 finding(s) left out");
     expect(io.err()).toContain("Session does not end  @ https://app.test/logout");
     expect(io.err()).toContain("1 confirmed, 1 false, 0 need a look, 1 known already, 1 without a place");
-    expect(report()).toContain("| no place in this code | medium | Session does not end |");
+    expect(report()).toContain("| no place in this code | medium | — | Session does not end |");
     expect(report()).toContain("| known already (accepted) |");
+    // The vector is the agent's; that no login is needed comes from its other answer. A closed finding has no score.
+    expect(report()).toContain("| true positive | high | 9.1 | SQL injection |");
+    expect(report()).toContain("| false positive | medium | — | Wrong one |");
 
     // The same file again adds nothing.
     expect(await run(csv("P1,SQL injection,high,open,CWE-89,src/db.js:2,Input in a query"))).toBe(0);

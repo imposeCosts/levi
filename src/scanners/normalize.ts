@@ -4,6 +4,7 @@ import path from "node:path";
 import type { Finding, Severity } from "../config/schema.js";
 import { severityRank } from "../config/schema.js";
 import { mapOwasp, normalizeCwe } from "../owasp/mapping.js";
+import { baseScore, parseVector } from "../util/cvss.js";
 import { relPath } from "../util/paths.js";
 
 export type FindingKind = "code" | "dependency" | "secret" | "config";
@@ -222,6 +223,7 @@ interface OsvScannerJson {
         id: string;
         summary?: string;
         aliases?: string[];
+        severity?: Array<{ type?: string; score?: string }>;
         database_specific?: { severity?: string; cwe_ids?: string[] };
         affected?: Array<{
           package?: { name?: string };
@@ -231,6 +233,17 @@ interface OsvScannerJson {
       groups?: Array<{ ids?: string[]; max_severity?: string; experimental_analysis?: Record<string, { called?: boolean }> | null }>;
     }>;
   }>;
+}
+
+/** The vector to go by of those an advisory gives: the worst of version 3, else one of version 4 with the scanner's score. */
+export function vectorOf(vectors: string[], score: number): Finding["publishedCvss"] {
+  const v3 = vectors.flatMap((v) => {
+    const m = parseVector(v);
+    return m ? [{ vector: v, score: baseScore(m) }] : [];
+  });
+  if (v3.length) return { vector: v3.reduce((a, b) => (b.score > a.score ? b : a)).vector };
+  const v4 = vectors.find((v) => /^CVSS:4\.0(\/[A-Z]{1,3}:[A-Za-z]+)+$/.test(v));
+  return v4 && Number.isFinite(score) ? { vector: v4, score } : undefined;
 }
 
 export function parseOsvScannerJson(json: OsvScannerJson, root: string): Finding[] {
@@ -257,6 +270,10 @@ export function parseOsvScannerJson(json: OsvScannerJson, root: string): Finding
         const malicious = ids.some((id) => id.startsWith("MAL-"));
         const severity: Severity = malicious ? "critical" : g.max_severity ? normalizeSeverity(Number(g.max_severity)) : normalizeSeverity(primary.database_specific?.severity ?? "medium");
         const owasp = mapOwasp(cwes, [], "dependency");
+        const publishedCvss = vectorOf(
+          vulns.flatMap((v) => (v.severity ?? []).flatMap((s) => s.score ?? [])),
+          Number(g.max_severity || NaN),
+        );
         // osv-scanner follows the calls in Go modules when Go is installed. Nothing here: not analysed.
         const called = Object.values(g.experimental_analysis ?? {}).flatMap((a) => (typeof a?.called === "boolean" ? [a.called] : []));
         out.push({
@@ -275,6 +292,7 @@ export function parseOsvScannerJson(json: OsvScannerJson, root: string): Finding
           cwe: [...new Set(cwes)],
           owaspTop10: owasp.owaspTop10,
           asvs: owasp.asvs,
+          ...(publishedCvss ? { publishedCvss } : {}),
           ...(called.length ? { usage: { status: called.includes(true) ? ("called" as const) : ("not-called" as const) } } : {}),
           absorbed: [],
         });

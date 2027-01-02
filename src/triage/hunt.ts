@@ -19,6 +19,7 @@ import { log, plain } from "../util/log.js";
 import { confine, IGNORED_DIRS } from "../util/paths.js";
 import { mapLimit } from "../util/pool.js";
 import { prepareIndexes } from "../index/prepare.js";
+import { filesOf, threatsTo } from "./entry-points.js";
 import { openFindings } from "./ledger.js";
 
 /**
@@ -157,8 +158,7 @@ export function byEntryPoint(files: CodeFile[], tm: ThreatModel | null): AimedBa
   const out: AimedBatch[] = [];
   const entries = (tm?.entryPoints ?? []).toSorted((a, b) => REACH_ORDER.indexOf(a.reach) - REACH_ORDER.indexOf(b.reach));
   for (const e of entries) {
-    // Paths in the threat model are as an agent or a person wrote them: "./src/a.js:12" too.
-    const mine = [...new Set(e.files.map((f) => path.posix.normalize(f.trim().replace(/:\d+(-\d+)?$/, ""))))].flatMap((f) => left.get(f) ?? []);
+    const mine = filesOf(e).flatMap((f) => left.get(f) ?? []);
     for (const f of mine) left.delete(f.file);
     for (const batch of makeBatches(mine)) {
       const size = (b: CodeFile[]) => b.reduce((n, f) => n + f.lines, 0);
@@ -170,10 +170,7 @@ export function byEntryPoint(files: CodeFile[], tm: ThreatModel | null): AimedBa
       }
     }
   }
-  for (const b of out) {
-    const names = b.aim.entries!.map((e) => e.name.toLowerCase());
-    b.aim.threats = tm!.threats.filter((t) => t.surface.some((s) => s.trim() && names.some((n) => n.includes(s.trim().toLowerCase()) || s.toLowerCase().includes(n))));
-  }
+  for (const b of out) b.aim.threats = threatsTo(tm!, b.aim.entries!);
   return [...out, ...makeBatches([...left.values()]).map((b) => ({ files: b, aim: {} }))];
 }
 

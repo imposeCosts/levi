@@ -7,6 +7,7 @@ import { reachabilityPrompt, reachabilitySystem } from "../agents/prompts.js";
 import { backendFor } from "../agents/router.js";
 import type { BackendName, LedgerEntry } from "../config/schema.js";
 import { severityRank } from "../config/schema.js";
+import { scoreFindings } from "./cvss.js";
 import type { ProjectState } from "../config/state.js";
 import { ADVISORY_ID, advisory } from "../deps/osv.js";
 import { isIgnored } from "../util/gitignore.js";
@@ -117,13 +118,15 @@ export async function checkReachability(root: string, state: ProjectState, opts:
       log.warn(`  not traced ${name}: ${(e as Error).message.split("\n")[0]} (retried on the next scan)`);
     }
   });
+  // The path can lead through an entry point that the threat model knows.
+  scoreFindings(ledger, state.project(), state.threatModel());
   state.saveLedger(ledger);
 }
 
-/** Most severe first; within a severity, what your code reaches before what nobody knows, and what no path was found to last. */
-export function workOrder(a: Pick<LedgerEntry, "severity" | "reachability">, b: Pick<LedgerEntry, "severity" | "reachability">): number {
+/** Most severe first; within a severity, what your code reaches before what nobody knows, and what no path was found to last; then by CVSS. */
+export function workOrder(a: Pick<LedgerEntry, "severity" | "reachability" | "cvss">, b: Pick<LedgerEntry, "severity" | "reachability" | "cvss">): number {
   const rank = (f: Pick<LedgerEntry, "reachability">) => (f.reachability?.verdict === "reachable" ? 0 : f.reachability?.verdict === "not-found" ? 2 : 1);
-  return severityRank(b.severity) - severityRank(a.severity) || rank(a) - rank(b);
+  return severityRank(b.severity) - severityRank(a.severity) || rank(a) - rank(b) || (b.cvss?.score ?? 0) - (a.cvss?.score ?? 0);
 }
 
 export function reachText(f: Pick<LedgerEntry, "reachability">): string | undefined {

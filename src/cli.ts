@@ -600,6 +600,8 @@ program
     main(async () => {
       const state = new ProjectState(root());
       const ledger = state.ledger();
+      // As the project and the threat model are now.
+      if (state.exists()) (await import("./triage/cvss.js")).scoreFindings(ledger, state.project(), state.threatModel());
       const pr = o.progress ? await import("./report/progress.js") : null;
       const measures = pr && (await pr.progress(root(), ledger));
       if (o.json) console.log(JSON.stringify(measures ?? ledger, null, 2));

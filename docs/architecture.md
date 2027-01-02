@@ -84,6 +84,7 @@ levi is a deterministic pipeline that calls an LLM only at specific steps. Scann
 | `src/commands/triage.ts` | `levi triage`: findings of other tools, placed in this code, merged and verified |
 | `src/context/security-history.ts` | past security fixes (git log) and published advisories (`gh`), for the threat model |
 | `src/fix/attack.ts` | another agent attacks a patch with tests; levi runs them |
+| `src/triage/cvss.ts`, `src/util/cvss.ts` | the CVSS 3.1 of a finding: base from advisory, verifier or CWE; environment from profile and threat model; the arithmetic |
 | `src/triage/verify.ts` | agents that try to disprove a finding: votes, what a "no" must show, and the rating that follows from what an attack needs |
 | `src/agents/` | the eight backends behind one `Backend` interface, the prompts per role, and output parsing (tags, fields, JSON) |
 | `src/tools/registry.ts` | every tool an agent can call, with zod-validated input and the roles allowed to use it |

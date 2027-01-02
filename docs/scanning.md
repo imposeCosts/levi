@@ -58,6 +58,30 @@ It never drops more than one step below what was claimed, because text in your c
 
 Turn it off with `--no-verify` for one run, or `triage.verifiers: 0` always; both also stop agents from reading the code. Without any agent backend the scan still completes and warns that nothing was verified.
 
+### CVSS
+
+Open vulnerabilities get a CVSS 3.1 score for this project, with its vector and what it rests on. Reports show it as `8.1 (base 9.8)`: first the score here, then the vulnerability by itself.
+
+**The base** comes from the first of these that exists:
+
+1. the published advisory, for packages and images. An advisory with only a CVSS 4.0 score is shown as published and not adjusted;
+2. the agent that confirmed the finding. It gives the vector, levi does the arithmetic, and the login an attack needs follows its answer on that (see above);
+3. what is typical for the kind of weakness (CWE). This is an estimate, marked `~`.
+
+**The environment** comes from your project profile and threat model. When the finding is in a file of an entry point, that entry point decides; otherwise the project does.
+
+| what levi knows | what it changes |
+|---|---|
+| only reached from inside, or only on the machine | attack vector: adjacent (`MAV:A`) or local (`MAV:L`) |
+| personal, financial or health data, or secrets; sensitive assets or serious threats behind the entry point | confidentiality, integrity or availability counts more (`CR:H`, `IR:H`, `AR:H`) |
+| no sensitive data, or only minor threats | it counts less (`CR:L`, ...) |
+
+The score is information. **levi's own severity still decides** what fails a scan, the deadline and the order; CVSS only orders findings of the same severity. The two can differ, for example for a flaw on an internal system: levi does not lower a severity for that, CVSS does.
+
+Malicious or outdated packages, settings on GitHub and GitLab, and weaknesses that say too little get no score. Neither do pipeline files until an agent has confirmed the finding. `--json` has all of it under `cvss`, SARIF under each result's `properties`. Pull requests show only the base, because the rest says something about your systems.
+
+Change the profile or the threat model, and `levi report` shows the new scores.
+
 ### Findings from other tools: `levi triage`
 
 ```bash

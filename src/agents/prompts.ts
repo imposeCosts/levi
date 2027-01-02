@@ -204,6 +204,8 @@ CANNOT_VERIFY: the answer depends on something you cannot read here, such as a s
 
 Then say what an attack needs, separately from whether the finding is true. PRECONDITIONS are the things that must be so and that the attacker cannot bring about: a setting that is not the default, a victim who clicks, knowing an id that cannot be guessed. Do not list what the attacker does, nor the login, which goes under ACCESS.
 
+CVSS is the base vector of CVSS 3.1, for the vulnerability by itself, in the worst case that is realistic for this code. Leave out where this system runs and how sensitive its data is: levi adds both from the threat model, and would count them twice. AC:H when success depends on something the attacker cannot control. UI:R when a victim has to do something. S:C only when the harm is outside the vulnerable part, such as in a visitor's browser with cross-site scripting. C, I and A are H when the attacker gets, changes or stops everything there or the part that matters most, L for some of it, N for nothing.
+
 End your answer with exactly these lines:
 VERDICT: TRUE_POSITIVE | FALSE_POSITIVE | CANNOT_VERIFY
 CONFIDENCE: <1-10>
@@ -211,6 +213,7 @@ REFUTED_BY: <file:line, or an exclusion such as E3, or none>
 FIRST_LINK: <file:line where attacker input first enters, or none>
 PRECONDITIONS: <none, or each one in a few words, separated by ";">
 ACCESS: <none (anyone who can reach the system) | login (an ordinary user) | admin | local (an account on the machine)>
+CVSS: <AV:_/AC:_/PR:_/UI:_/S:_/C:_/I:_/A:_, or none for a false positive>
 RATIONALE: <2-4 sentences citing file:line>`;
 }
 

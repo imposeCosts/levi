@@ -612,6 +612,8 @@ export const Finding = z.object({
   absorbed: z.array(z.string()).default([]),
   /** For what an agent found by reading: the file's hash, and the commit, when an agent last saw it there. */
   checked: z.object({ file: z.string(), head: z.string().optional() }).optional(),
+  /** The CVSS vector of the advisory. `score` for versions that levi does not calculate (4.0). */
+  publishedCvss: z.object({ vector: z.string(), score: z.number().optional() }).optional(),
   /** 1 to 10: how sure the agent is that found it by reading. */
   confidence: z.number().optional(),
 });
@@ -641,8 +643,12 @@ export const LedgerEntry = Finding.extend({
       /** What has to be true for an attack to work, and who can carry it out. Absent: the verifier did not say. */
       preconditions: z.array(z.string()).optional(),
       access: VerifiedAccess.optional(),
+      /** The CVSS 3.1 base vector that the verifier gave. */
+      cvss: z.string().optional(),
     })
     .optional(),
+  /** CVSS in this project (triage/cvss.ts): `base` is the vulnerability by itself, `score` adds who can reach it and what is behind it. */
+  cvss: z.object({ vector: z.string(), score: z.number(), base: z.number(), source: z.enum(["advisory", "verifier", "estimate"]), why: z.array(z.string()) }).optional(),
   fix: z.object({ branch: z.string(), commit: z.string().optional(), patch: z.string().optional() }).optional(),
   /** Whether your code reaches the vulnerable part of this package, as an agent traced it. Says where to look first, nothing more. */
   reachability: z.object({ verdict: z.enum(["reachable", "not-found", "unknown"]), path: z.array(z.string()), why: z.string(), version: z.string(), at: z.string() }).optional(),

@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { Config, Finding, Ledger, LedgerEntry, ProjectFacts, Severity, Suppressions } from "../config/schema.js";
+import type { Config, Finding, Ledger, LedgerEntry, ProjectFacts, Severity, Suppressions, ThreatModel } from "../config/schema.js";
 import { SEVERITY_ORDER, severityRank } from "../config/schema.js";
 import { isSecretFinding } from "../scanners/normalize.js";
 import { run } from "../util/exec.js";
+import { scoreFindings } from "./cvss.js";
 
 // ---------------------------------------------------------------------------
 // Threat-model aware severity
@@ -152,7 +153,7 @@ function dueDate(from: Date, sev: Severity, cfg: Config): string {
 export async function mergeScan(
   ledger: Ledger,
   findings: Finding[],
-  opts: { cfg: Config; project: ProjectFacts | null; suppressions: Suppressions; root: string; completeTools: string[]; missingPacks?: string[] },
+  opts: { cfg: Config; project: ProjectFacts | null; suppressions: Suppressions; root: string; completeTools: string[]; missingPacks?: string[]; threatModel?: ThreatModel | null },
 ): Promise<MergeSummary> {
   const now = new Date();
   const iso = now.toISOString();
@@ -225,6 +226,7 @@ export async function mergeScan(
       }
     }
   }
+  scoreFindings(ledger, opts.project, opts.threatModel ?? null);
   ledger.updatedAt = iso;
   return summary;
 }

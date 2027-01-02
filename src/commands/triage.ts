@@ -9,6 +9,7 @@ import { oneLine } from "../report/plain.js";
 import { fingerprint } from "../scanners/normalize.js";
 import { IMPORT_TOOL, reported, sha } from "../triage/hunt.js";
 import { mergeScan, openFindings } from "../triage/ledger.js";
+import { cvssText } from "../triage/cvss.js";
 import { verifyFindings } from "../triage/verify.js";
 import { redact } from "../util/events.js";
 import { isIgnored } from "../util/gitignore.js";
@@ -140,7 +141,7 @@ export async function triage(root: string, args: string[], o: { backend?: Backen
   list("no place in this code, so not checked. Look at these yourself", unplaced.map(named));
 
   if (fresh.length) {
-    const sum = await mergeScan(ledger, fresh, { cfg: state.config(), project: state.project(), suppressions: state.suppressions(), root, completeTools: [] });
+    const sum = await mergeScan(ledger, fresh, { cfg: state.config(), project: state.project(), suppressions: state.suppressions(), root, completeTools: [], threatModel: state.threatModel() });
     state.saveLedger(ledger);
     log.ok(`ledger: ${sum.new} new, ${sum.reopened} reopened, ${sum.suppressed} suppressed`);
     // Levels that do not count for the exit code are checked too: that is what the command is for.
@@ -154,14 +155,14 @@ export async function triage(root: string, args: string[], o: { backend?: Backen
   const section = [
     "## Findings from your reports",
     "",
-    "| result | severity | finding | place | why |",
-    "|---|---|---|---|---|",
+    "| result | severity | CVSS | finding | place | why |",
+    "|---|---|---|---|---|---|",
     ...entries.map(
       (f) =>
-        `| ${f.verification?.verdict.replaceAll("_", " ") ?? "not checked"} | ${f.severity} | ${cell(f.title)} | \`${cell(`${f.file}:${f.line ?? "?"}`)}\` | ${cell(f.verification?.rationale ?? "—")} |`,
+        `| ${f.verification?.verdict.replaceAll("_", " ") ?? "not checked"} | ${f.severity} | ${cvssText(f.cvss) ?? "—"} | ${cell(f.title)} | \`${cell(`${f.file}:${f.line ?? "?"}`)}\` | ${cell(f.verification?.rationale ?? "—")} |`,
     ),
-    ...known.map((f) => `| known already (${f.status}) | ${f.severity} | ${cell(f.title)} | \`${cell(`${f.file}:${f.line ?? "?"}`)}\` | — |`),
-    ...unplaced.map(({ p }) => `| no place in this code | ${p.severity} | ${cell(p.title)} | ${cell(p.location) || "—"} | look at it yourself |`),
+    ...known.map((f) => `| known already (${f.status}) | ${f.severity} | ${cvssText(f.cvss) ?? "—"} | ${cell(f.title)} | \`${cell(`${f.file}:${f.line ?? "?"}`)}\` | — |`),
+    ...unplaced.map(({ p }) => `| no place in this code | ${p.severity} | — | ${cell(p.title)} | ${cell(p.location) || "—"} | look at it yourself |`),
     "",
   ];
   log.ok(`report: ${state.writeReport(`triage-${runStamp()}.md`, ledgerReport(final, `levi triage — ${state.project().name}`, section))}`);

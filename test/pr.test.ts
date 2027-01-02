@@ -110,6 +110,14 @@ describe("pull request description", () => {
     message: "The name goes into the query. How: send ' OR 1=1",
   } as unknown as LedgerEntry;
 
+  it("gives the CVSS of the problem, without what it says about the systems of the owner", async () => {
+    branch("levi/a", FIX);
+    const cvss = { vector: "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/CR:H/MAV:A", score: 8.8, base: 9.8, source: "verifier" as const, why: ["reached only from inside"] };
+    const body = await prBody(root, "main", "levi/a", [], [{ ...finding, cvss }]);
+    expect(body).toContain("Severity: **high** · CVSS 9.8 (`CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H`) · [CWE-89]");
+    expect(body).not.toMatch(/MAV|8\.8|inside/);
+  });
+
   it("explains each fix: problem, place, change and test, without the attack", async () => {
     branch("levi/a", FIX, "deps: bump lodash from 4.17.20 to 4.17.21\n\nReason: GHSA-1 | x\nGate: ok", "docs: mine\n\nprivate words");
     const body = await prBody(root, "main", "levi/a", ["Tests pass."], [finding, { ...finding, fingerprint: "fp-2", title: "STILL OPEN" }]);

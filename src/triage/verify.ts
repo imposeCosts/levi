@@ -7,6 +7,8 @@ import type { ProjectState } from "../config/state.js";
 import { agentBadge } from "../util/agent-ui.js";
 import { log, plain } from "../util/log.js";
 import { mapLimit } from "../util/pool.js";
+import { parseVector } from "../util/cvss.js";
+import { cvssOf, cvssText } from "./cvss.js";
 import { needsVerifier, openFindings, rerate } from "./ledger.js";
 import { realPlace } from "./reachability.js";
 
@@ -39,6 +41,7 @@ export function readVote(text: string, root: string): Vote {
   const refutedBy = exclusion && Object.hasOwn(EXCLUSIONS, exclusion) ? exclusion : place("REFUTED_BY");
   const needs = field(text, "PRECONDITIONS");
   const access = VerifiedAccess.safeParse(/^\W*([a-z]+)/i.exec(field(text, "ACCESS") ?? "")?.[1]?.toLowerCase());
+  const cvss = /(?:CVSS:3\.[01]\/)?AV:[A-Z](?:\/[A-Z]{1,3}:[A-Z])+/i.exec(field(text, "CVSS") ?? "")?.[0];
   const no = verdict.startsWith("FALSE");
   return {
     says: verdict.startsWith("TRUE") ? "tp" : no && refutedBy ? "fp" : "unsure",
@@ -46,6 +49,7 @@ export function readVote(text: string, root: string): Vote {
     rationale: `${field(text, "RATIONALE") ?? ""}${no && !refutedBy ? " (called a false positive without a line or exclusion that shows it, so not closed)" : ""}`.trim(),
     refutedBy: no ? refutedBy : undefined,
     firstLink: place("FIRST_LINK"),
+    cvss: cvss && parseVector(cvss) ? cvss.toUpperCase() : undefined,
     // Both or neither: a rating needs the whole answer.
     ...(needs !== undefined && access.success
       ? {
@@ -152,7 +156,8 @@ export async function verifyFindings(root: string, state: ProjectState, opts: { 
     return;
   }
   const project = state.project();
-  const context = threatContext(state.threatModel(), project, state.priorReports().reports);
+  const threatModel = state.threatModel();
+  const context = threatContext(threatModel, project, state.priorReports().reports);
   const ctx = { root, cfg, depPolicy: state.depPolicy(), workDir: state.workDir };
   log.step(
     `verifying ${targets.length} findings with ${n} verifier(s) each via ${[...new Set(voters.map((v) => v.name))].map(agentBadge).join(" + ")}${pending.length > targets.length ? ` (${pending.length - targets.length} more on the next scan)` : ""}`,
@@ -186,8 +191,10 @@ export async function verifyFindings(root: string, state: ProjectState, opts: { 
     const { says: _says, confidence: _confidence, rationale, ...detail } = best;
     applyVotes(f, tally, rationale, cfg.triage.noiseTolerance, detail);
     const was = rerate(f, project, cfg);
+    f.cvss = f.status === "false_positive" ? undefined : cvssOf(f, project, threatModel);
+    const score = cvssText(f.cvss);
     log.info(
-      `  ${f.verification!.verdict.padEnd(20)} ${f.file}:${f.line ?? "?"} ${f.ruleId} (tp ${tally.tp} / fp ${tally.fp} / ? ${tally.unsure})${was ? `  ${was} → ${f.severity}: ${needs(f.verification!)}` : ""}`,
+      `  ${f.verification!.verdict.padEnd(20)} ${f.file}:${f.line ?? "?"} ${f.ruleId} (tp ${tally.tp} / fp ${tally.fp} / ? ${tally.unsure})${was ? `  ${was} → ${f.severity}: ${needs(f.verification!)}` : ""}${score ? `  CVSS ${score}` : ""}`,
     );
   });
   if (skipped) log.warn(`stopped checking: no answer for ${GIVE_UP} findings in a row. ${skipped} more follow on the next scan`);
