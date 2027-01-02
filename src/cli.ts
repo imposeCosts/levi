@@ -336,6 +336,12 @@ program
       })
       .conflicts(["since"]),
   )
+  .addOption(
+    new Option("--focus <path or words>", 'agents read only this file or directory, or what has to do with these words, e.g. src/billing or "password reset"; also what they read before').conflicts([
+      "since",
+      "readAll",
+    ]),
+  )
   .addOption(backendOpt())
   .addOption(new Option("--min-severity <level>", "exit non-zero only for findings at or above this").choices(Severity.options).default("medium"))
   .option("--history", "also look for secrets in every commit, including deleted files (slow on large repositories)")

@@ -253,9 +253,14 @@ export function markBaseline(ledger: Ledger): number {
   return n;
 }
 
-/** Findings that fail a scan: open, at or above the severity, and not baseline unless asked. */
+/** Below this, the agent that reported a finding had not settled it. */
+const SURE_ENOUGH = 4;
+/** A guess of the agent that read the code, which nobody has checked yet. Listed, and no reason to fail a scan. */
+export const onlyGuessed = (f: LedgerEntry): boolean => f.confidence !== undefined && f.confidence < SURE_ENOUGH && !f.verification;
+
+/** Findings that fail a scan: open, at or above the severity, more than a guess, and not baseline unless asked. */
 export function failingFindings(ledger: Ledger, minRank: (f: LedgerEntry) => boolean, includeBaseline = false): LedgerEntry[] {
-  return openFindings(ledger).filter((f) => minRank(f) && (includeBaseline || !f.baseline));
+  return openFindings(ledger).filter((f) => minRank(f) && !onlyGuessed(f) && (includeBaseline || !f.baseline));
 }
 
 export function openFindings(ledger: Ledger): LedgerEntry[] {

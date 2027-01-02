@@ -2,7 +2,7 @@ import type { Ledger, LedgerEntry } from "../config/schema.js";
 import { SEVERITY_ORDER } from "../config/schema.js";
 import { asvsLabel, top10Label } from "../owasp/mapping.js";
 import { otherPlace } from "../scanners/normalize.js";
-import { needsVerifier, openFindings } from "../triage/ledger.js";
+import { needsVerifier, onlyGuessed, openFindings } from "../triage/ledger.js";
 import { browserText } from "../triage/browser.js";
 import { reachText, workOrder } from "../triage/reachability.js";
 import { usageText } from "../deps/usage.js";
@@ -13,7 +13,7 @@ const esc = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
 export function findingRow(f: LedgerEntry): string {
   const where = f.packageName ? `${f.packageName}@${f.packageVersion}` : f.file ? `${f.file}:${f.line ?? "?"}` : (otherPlace(f) ?? "?");
   const overdue = f.dueAt && new Date(f.dueAt) < new Date() ? " ⚠ overdue" : "";
-  const usage = browserText(f) ?? reachText(f) ?? usageText(f.usage);
+  const usage = browserText(f) ?? reachText(f) ?? usageText(f.usage) ?? (onlyGuessed(f) ? "a guess, not checked yet" : undefined);
   return `| ${f.severity}${f.knownExploited ? " (exploited)" : ""} | ${esc(f.title).slice(0, 90)}${usage ? ` _(${esc(usage)})_` : ""} | \`${esc(where)}\` | ${f.owaspTop10.join(", ") || "—"} | ${f.status} | ${f.dueAt ?? "—"}${overdue} | ${esc(f.ownerHint ?? "—").slice(0, 40)} | \`${f.fingerprint}\` |`;
 }
 

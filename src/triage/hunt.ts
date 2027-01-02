@@ -4,7 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 import type { Backend } from "../agents/backend.js";
 import { extractList, field, type ListAnswer } from "../agents/parse.js";
-import { huntPrompt, huntRepairPrompt, huntSystem, threatContext, verifyPrompt, verifySystem } from "../agents/prompts.js";
+import { type HuntAim, huntPrompt, huntRepairPrompt, huntSystem, threatContext, verifyPrompt, verifySystem } from "../agents/prompts.js";
 import { backendFor } from "../agents/router.js";
 import { type BackendName, type Finding, type LedgerEntry, Severity, type ThreatModel } from "../config/schema.js";
 import type { ProjectState } from "../config/state.js";
@@ -137,6 +137,66 @@ export function makeBatches(files: CodeFile[]): CodeFile[][] {
   return out;
 }
 
+interface AimedBatch {
+  files: CodeFile[];
+  aim: HuntAim;
+}
+
+const REACH_ORDER = ["internet", "unknown", "internal", "local"];
+
+/**
+ * For a second reading: what serves one entry point together, whatever directory it is in, and the
+ * rest as in makeBatches. Each file once, so that it costs no more. Small entry points share a batch.
+ */
+export function byEntryPoint(files: CodeFile[], tm: ThreatModel | null): AimedBatch[] {
+  const left = new Map(files.map((f) => [f.file, f]));
+  const out: AimedBatch[] = [];
+  const entries = (tm?.entryPoints ?? []).toSorted((a, b) => REACH_ORDER.indexOf(a.reach) - REACH_ORDER.indexOf(b.reach));
+  for (const e of entries) {
+    // Paths in the threat model are as an agent or a person wrote them: "./src/a.js:12" too.
+    const mine = [...new Set(e.files.map((f) => path.posix.normalize(f.trim().replace(/:\d+(-\d+)?$/, ""))))].flatMap((f) => left.get(f) ?? []);
+    for (const f of mine) left.delete(f.file);
+    for (const batch of makeBatches(mine)) {
+      const size = (b: CodeFile[]) => b.reduce((n, f) => n + f.lines, 0);
+      const room = out.find((b) => b.files.length + batch.length <= BATCH_FILES && size(b.files) + size(batch) <= BATCH_LINES);
+      if (!room) out.push({ files: batch, aim: { entries: [e] } });
+      else {
+        room.files.push(...batch);
+        if (!room.aim.entries!.includes(e)) room.aim.entries!.push(e);
+      }
+    }
+  }
+  for (const b of out) {
+    const names = b.aim.entries!.map((e) => e.name.toLowerCase());
+    b.aim.threats = tm!.threats.filter((t) => t.surface.some((s) => s.trim() && names.some((n) => n.includes(s.trim().toLowerCase()) || s.toLowerCase().includes(n))));
+  }
+  return [...out, ...makeBatches([...left.values()]).map((b) => ({ files: b, aim: {} }))];
+}
+
+/**
+ * `--focus`: a file or directory limits what is read; anything else is words, which pick the files that
+ * have them and tell the agents what to look for. Throws for a path without code.
+ */
+export function focusOn(files: CodeFile[], focus: string, root: string): { files: CodeFile[]; words?: string } {
+  const asked = focus.trim();
+  const rel = path.posix.normalize((path.isAbsolute(asked) ? path.relative(root, asked) : asked).replaceAll("\\", "/")).replace(/\/$/, "");
+  const under = rel === "." ? files : files.filter((f) => f.file === rel || f.file.startsWith(`${rel}/`));
+  if (under.length) return { files: under };
+  if (!/\s/.test(asked) && /[/\\]|\.\w+$/.test(asked)) throw new Error(`--focus ${asked}: no code there that agents read (ignored files, tests and generated files do not count)`);
+  const words = asked.toLowerCase().match(/[\p{L}\p{N}_-]{3,}/gu) ?? [];
+  const hits = files.flatMap((f) => {
+    let text = f.file.toLowerCase();
+    try {
+      text += `\n${readFileSync(path.join(root, f.file), "utf8").toLowerCase()}`;
+    } catch {
+      /* gone: its name still counts */
+    }
+    const n = words.filter((w) => text.includes(w)).length;
+    return n ? [{ f, n }] : [];
+  });
+  return { files: hits.length ? hits.sort((a, b) => b.n - a.n).map((h) => h.f) : files, words: asked };
+}
+
 // ---------------------------------------------------------------------------
 // Which files were read: kept with the user's settings, because a repository could
 // commit a record that says "all of it was read".
@@ -179,6 +239,7 @@ const Claim = z.object({
   title: z.string().min(3),
   problem: z.string().default(""),
   attack: z.string().default(""),
+  confidence: z.coerce.number().min(1).max(10).optional().catch(undefined),
 });
 
 const squash = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -187,7 +248,7 @@ const squash = (s: string) => s.replace(/\s+/g, " ").trim();
 export function toFinding(raw: unknown, root: string, files: Map<string, CodeFile>): Finding | null {
   const c = Claim.safeParse(raw);
   if (!c.success) return null;
-  const { quote, title, problem, attack, severity } = c.data;
+  const { quote, title, problem, attack, severity, confidence } = c.data;
   const file = path.posix.normalize(c.data.file.trim().replaceAll("\\", "/")).replace(/^\.\//, "");
   const known = files.get(file);
   if (!known) return null; // not code that agents may see
@@ -226,6 +287,7 @@ export function toFinding(raw: unknown, root: string, files: Map<string, CodeFil
     asvs: owasp.asvs,
     absorbed: [],
     checked: { file: known.hash },
+    ...(confidence === undefined ? {} : { confidence }),
   };
 }
 
@@ -267,7 +329,7 @@ export interface HuntResult {
   left: number;
 }
 
-export async function hunt(root: string, state: ProjectState, leads: Finding[], opts: { backend?: BackendName; all?: boolean; passes?: number }): Promise<HuntResult | null> {
+export async function hunt(root: string, state: ProjectState, leads: Finding[], opts: { backend?: BackendName; all?: boolean; passes?: number; focus?: string }): Promise<HuntResult | null> {
   const cfg = state.config();
   const tm = state.threatModel();
   const files = codeFiles(root, leads, tm);
@@ -276,8 +338,10 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
     return null;
   }
   const record = readRecord(root);
-  const todo = opts.all ? files : files.filter((f) => record[f.file] !== f.hash);
-  const before = files.length - todo.length;
+  // A focus is a request to look there, read before or not.
+  const focus = opts.focus?.trim() ? focusOn(files, opts.focus, root) : null;
+  const todo = focus?.files ?? (opts.all ? files : files.filter((f) => record[f.file] !== f.hash));
+  const before = focus ? 0 : files.length - todo.length;
   if (!todo.length) {
     log.info(`agents have read all ${files.length} code files, and none changed since (--read-all reads them again)`);
     return null;
@@ -293,13 +357,13 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
 
   await prepareIndexes(root, cfg);
   const all = makeBatches(todo);
-  const batches = opts.all ? all : all.slice(0, cfg.triage.hunt.maxBatches);
+  const batches = (opts.all ? all : all.slice(0, cfg.triage.hunt.maxBatches)).map((b): AimedBatch => ({ files: b, aim: { focus: focus?.words } }));
   const byName = new Map(files.map((f) => [f.file, f]));
   const context = threatContext(tm, state.project(), state.priorReports().reports);
   const ledger = state.ledger();
   const open = openFindings(ledger);
   log.step(
-    `reading ${batches.reduce((n, b) => n + b.length, 0)} of ${todo.length} code files for vulnerabilities with ${agentBadge(backend.name)} (${batches.length} batch${batches.length === 1 ? "" : "es"}, riskiest first)`,
+    `reading ${batches.reduce((n, b) => n + b.files.length, 0)} of ${todo.length} code files${focus ? ` for --focus "${plain(opts.focus!.trim(), 80)}"` : " for vulnerabilities"} with ${agentBadge(backend.name)} (${batches.length} batch${batches.length === 1 ? "" : "es"}, riskiest first)`,
   );
 
   const found: Finding[] = [];
@@ -307,7 +371,7 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
   let failed = 0;
   let dropped = 0;
   const passes = opts.passes ?? cfg.triage.hunt.passes;
-  const readBatch = async (batch: CodeFile[], earlier: Finding[] | null) => {
+  const readBatch = async ({ files: batch, aim }: AimedBatch, earlier: Finding[] | null) => {
     if (failed >= 2) return; // the agent or its quota is gone: the rest follows on the next scan
     const names = new Set(batch.map((f) => f.file));
     const here = (f: Finding) => !!f.file && names.has(f.file);
@@ -344,7 +408,7 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
           leads.filter(here),
           [...(earlier ?? []).filter(here).map((f) => ({ ...f, status: "found by the earlier pass" })), ...ledger.findings.filter((f) => here(f) && f.status !== "fixed")],
           context,
-          !!earlier,
+          { ...aim, again: !!earlier },
         ),
         `${earlier ? "read again" : "read"} ${name}`,
       );
@@ -376,8 +440,9 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
   };
   await mapLimit(batches, 2, (batch) => readBatch(batch, null));
   for (let pass = 2; pass <= passes && failed < 2 && read.size; pass++) {
-    // The other way round, so that big directories are cut into other batches. Only what was read: the rest is due anyway.
-    const again = makeBatches(todo.filter((f) => read.has(f.file)).reverse());
+    // By entry point where the threat model knows the files, and the rest the other way round, so that
+    // big directories are cut into other batches. Only what was read: the rest is due anyway.
+    const again = byEntryPoint(todo.filter((f) => read.has(f.file)).reverse(), tm).map((b) => ({ ...b, aim: { ...b.aim, focus: focus?.words } }));
     const earlier = [...found];
     log.step(`reading ${read.size} code files again for what was missed (pass ${pass} of ${passes}, ${again.length} batch${again.length === 1 ? "" : "es"})`);
     await mapLimit(again, 2, (batch) => readBatch(batch, earlier));
@@ -394,6 +459,7 @@ export async function hunt(root: string, state: ProjectState, leads: Finding[], 
     before,
     left,
     commit: () => {
+      if (focus?.words) return; // read for one thing: the next scan reads them for everything
       const now = readRecord(root);
       saveRecord(root, Object.fromEntries(files.flatMap((f) => (read.has(f.file) ? [[f.file, f.hash]] : now[f.file] ? [[f.file, now[f.file]!]] : []))));
     },

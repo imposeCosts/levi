@@ -545,6 +545,8 @@ export const ThreatModel = z.object({
         /** Who can reach this entry point: a public API and an internal admin page can live in one system. */
         reach: z.enum(["internet", "internal", "local", "unknown"]).catch("unknown").default("unknown"),
         reachableAssets: z.array(z.string()).default([]),
+        /** The files that handle it, so that agents read them together. */
+        files: z.array(z.string()).default([]),
       }),
     )
     .default([]),
@@ -610,6 +612,8 @@ export const Finding = z.object({
   absorbed: z.array(z.string()).default([]),
   /** For what an agent found by reading: the file's hash, and the commit, when an agent last saw it there. */
   checked: z.object({ file: z.string(), head: z.string().optional() }).optional(),
+  /** 1 to 10: how sure the agent is that found it by reading. */
+  confidence: z.number().optional(),
 });
 export type Finding = z.infer<typeof Finding>;
 

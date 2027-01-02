@@ -14,6 +14,10 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 - **YARA scan of package files.** Before a new or updated npm, PyPI or Cargo package is let through, its files are checked against the [YARA Forge](https://github.com/YARAHQ/yara-forge) core rules for known malware, compiled files too, which no agent can read. A match is held for a person. `levi setup` installs `yara-x` and `yara-rules`; `yara: on`, `auto` (default: when installed) or `off` in `.levi/dep-policy.yaml`. See [the dependency gate](docs/dependency-gate.md#yara-known-malware-in-the-files).
 - **Another agent attacks the patch.** For high and critical findings it looks for a way around the fix, in the browser or with a test. One that works sends the patch back. One it only suspects is in your local report. Turn it off with `fix.attack: off`; it costs about one more run of a strong model per fix. [How it works](docs/fix-gates.md#an-attack-on-the-patch).
 
+- **`levi scan --focus <path or words>`**: agents read only that place, or what has to do with those words. [How it works](docs/scanning.md#agents-read-your-code).
+- Agents that read your code say how sure they are, and also report what they could not settle. A guess does not fail the scan until it was checked.
+- The second reading goes by entry point, across directories, when the threat model lists the files of each.
+
 ### Changed
 
 - **Confirmed findings are rated by what an attack needs**: conditions, a login, access to the machine. A finding can go down one step, and being on the internet no longer makes a high finding critical once it was checked. **A scan that fails today can pass after this**, when `--min-severity` is above the new rating. [How it works](docs/scanning.md#verification).

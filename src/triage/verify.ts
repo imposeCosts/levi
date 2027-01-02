@@ -122,7 +122,7 @@ async function ask(
   return { votes, failures };
 }
 
-/** Checks open code findings that no agent has checked, most severe first. Used by `levi scan`. */
+/** Checks open code findings that no agent has checked, most severe and surest first. Used by `levi scan`. */
 export async function verifyFindings(root: string, state: ProjectState, opts: { backend?: BackendName; minSeverity: Severity }): Promise<void> {
   const cfg: Config = state.config();
   if (cfg.triage.verifiers === 0) {
@@ -134,7 +134,7 @@ export async function verifyFindings(root: string, state: ProjectState, opts: { 
   const pending = openFindings(ledger)
     .filter((f) => f.status !== "triaged" && !f.verification && needsVerifier(f))
     .filter((f) => severityRank(f.severity) >= severityRank(opts.minSeverity))
-    .sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
+    .sort((a, b) => severityRank(b.severity) - severityRank(a.severity) || (b.confidence ?? 10) - (a.confidence ?? 10));
   const targets = pending.slice(0, cfg.triage.maxVerify);
   if (targets.length === 0) {
     log.info("no new code findings to verify");

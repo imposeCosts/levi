@@ -34,7 +34,7 @@ Return ONLY a JSON object in a \`\`\`json block with exactly these fields:
 {
   "system": string, "context": string (1-3 paragraphs),
   "assets": [{"name", "description", "sensitivity": "low|medium|high|critical"}],
-  "entryPoints": [{"name", "description", "trustBoundary", "reach": "internet|internal|local|unknown", "reachableAssets": [string]}],
+  "entryPoints": [{"name", "description", "trustBoundary", "reach": "internet|internal|local|unknown", "reachableAssets": [string], "files": [string (paths of the files that handle it: route, checks, data access; at most 8)]}],
   "threats": [{"id": "T1", "threat", "stride": ["spoofing|tampering|repudiation|information_disclosure|denial_of_service|elevation_of_privilege"],
      "actor": "remote_unauth|remote_auth|adjacent_network|local_user|local_admin|supply_chain|insider",
      "surface": [string], "assets": [string], "impact": "low|medium|high|critical|existential",
@@ -102,7 +102,7 @@ Return ONLY a JSON object in a \`\`\`json block:
      "controls": [string], "owaspTop10": ["A01"], "asvs": ["V8"], "evidence": ["R1/PT-03 or R2, and file paths"]}],
   "covers": [{"threatId": "T1", "evidence": ["R1/PT-03"]}],
   "assets": [{"name", "description", "sensitivity": "low|medium|high|critical"}],
-  "entryPoints": [{"name", "description", "trustBoundary", "reach": "internet|internal|local|unknown", "reachableAssets": [string]}],
+  "entryPoints": [{"name", "description", "trustBoundary", "reach": "internet|internal|local|unknown", "reachableAssets": [string], "files": [string (paths of the files that handle it: route, checks, data access; at most 8)]}],
   "openQuestions": [string]
 }
 Empty lists are a good answer when nothing is new.`;
@@ -128,7 +128,8 @@ export function threatUpdatePrompt(tm: ThreatModel, findings: string, facts: str
 }
 
 /** Compact threat-model summary given to fix/verify agents as context. */
-const short = (s: string, max: number) => s.replace(/\s+/g, " ").trim().slice(0, max);
+/** Text on one line, cut. */
+const clean = (s: string, max: number) => s.replace(/\s+/g, " ").trim().slice(0, max);
 
 export function threatContext(tm: ThreatModel | null, project: ProjectFacts | null, reports: PriorReport[] = []): string {
   const lines: string[] = [];
@@ -138,7 +139,7 @@ export function threatContext(tm: ThreatModel | null, project: ProjectFacts | nu
   if (tm) {
     lines.push(`System: ${tm.system}`);
     if (tm.entryPoints.length) lines.push("Entry points, and who can reach them:");
-    for (const e of tm.entryPoints.slice(0, 20)) lines.push(`- ${short(e.name, 120)} [${e.reach}] ${short(e.trustBoundary, 200)}`);
+    for (const e of tm.entryPoints.slice(0, 20)) lines.push(`- ${clean(e.name, 120)} [${e.reach}] ${clean(e.trustBoundary, 200)}`);
     if (tm.entryPoints.length && tm.threats.length) lines.push("Threats:");
     for (const t of tm.threats.slice(0, 10)) lines.push(`- ${t.id} [${t.impact}/${t.likelihood}] ${t.threat} (actor ${t.actor})`);
   }
@@ -239,19 +240,31 @@ How to work:
    - proof of intent on a change made with a cookie session (CSRF), and asking for the old password before setting a new one.
    Quote the line that does the unprotected action, and name in "problem" where you looked for the protection.
 5. Check leads in your files, and use them to see where to look closer. Do not repeat a lead or a known problem.
-6. Try to disprove each problem before you report it: find the validation upstream, the framework's protection, the caller that makes it unreachable. Report it when an attacker can really use it, also when that needs a common way of using the code; say which. Do not report style, tests, a hardening setting whose absence harms nobody by itself, or what "might" be wrong somewhere. A missing protection from step 4 is a vulnerability, not hardening, when you can say what an attacker gets.
+6. Try to disprove each problem before you report it: find the validation upstream, the framework's protection, the caller that makes it unreachable. Drop what you disproved. What you could not settle, report with a low confidence, and say in "problem" what you could not find out: another agent checks it. Report it when an attacker can really use it, also when that needs a common way of using the code; say which. Do not report style, tests, a hardening setting whose absence harms nobody by itself, or what "might" be wrong somewhere. A missing protection from step 4 is a vulnerability, not hardening, when you can say what an attacker gets.
 
 Never quote a secret: name the place only.
 
 Return ONLY a JSON object in a \`\`\`json block:
 {"read": ["every file of the batch that you read completely"],
  "findings": [{"file": "path from the project root", "line": <number>, "quote": "that one line of code, copied exactly",
-   "cwe": "CWE-639", "severity": "critical|high|medium|low", "title": "what is wrong, in one line",
+   "cwe": "CWE-639", "severity": "critical|high|medium|low", "confidence": <1-10: 8 or more = you followed every step in the code; 4 to 7 = one step is assumed; below 4 = you could not settle it>,
+   "title": "what is wrong, in one line",
    "problem": "what the code does and why that is wrong, with file:line for each step", "attack": "what an attacker sends, and what they get"}]}
-At most 10 findings, worst first. An empty list is a good answer when the code is sound.`;
+At most 10 findings, worst first and, among equals, surest first. An empty list is a good answer when the code is sound.`;
 }
 
-export function huntPrompt(files: Array<{ file: string; lines: number }>, leads: Finding[], known: Array<Finding & { status: string }>, context: string, again = false): string {
+/** What a batch is read for, beyond its files. */
+export interface HuntAim {
+  /** The user's own words for what to look for. */
+  focus?: string;
+  /** Another agent has read the files before. */
+  again?: boolean;
+  /** The entry points that these files serve, and the threats that name them. */
+  entries?: ThreatModel["entryPoints"];
+  threats?: ThreatModel["threats"];
+}
+
+export function huntPrompt(files: Array<{ file: string; lines: number }>, leads: Finding[], known: Array<Finding & { status: string }>, context: string, aim: HuntAim = {}): string {
   const short = (f: Finding) => ({ file: f.file, line: f.line, title: f.title, cwe: f.cwe, by: f.tool });
   const ids = new Set(leads.map((f) => f.fingerprint));
   const old = known.filter((f) => !ids.has(f.fingerprint)).slice(0, 40);
@@ -269,7 +282,17 @@ export function huntPrompt(files: Array<{ file: string; lines: number }>, leads:
           "earlier findings",
         )}`
       : "",
-    again
+    aim.entries?.length
+      ? `These files serve the entry points below. For each one, follow a request from the boundary to the end, across files, and ask of every threat whether this code lets it happen:\n${wrapUntrusted(
+          [
+            ...aim.entries.map((e) => `- ${clean(e.name, 120)} [${e.reach}] ${clean(e.trustBoundary, 200)}: ${clean(e.description, 300)}`),
+            ...(aim.threats ?? []).slice(0, 12).map((t) => `- threat ${t.id} [${t.impact}]: ${clean(t.threat, 300)}`),
+          ].join("\n"),
+          ".levi/threat-model.yaml",
+        )}`
+      : "",
+    aim.focus ? `The user asks you to look for this above all, and to report other serious problems only when you come across them: ${clean(aim.focus, 300)}` : "",
+    aim.again
       ? "Another agent has read these files already. What it reported is in the list of known problems, if it reported anything. Expect that it missed some: read every file yourself, and spend your time on the places and kinds of problem that are not in the list."
       : "",
   ]

@@ -32,12 +32,15 @@ Most serious bugs match no scanner rule, so agents read your code whatever the s
 - **What counts as a finding:** it must quote a line that exists at the place it names. A second agent then tries to disprove it. The ledger lists it with the tool `levi-hunt`. An agent closes one only on a clear no, looking at the changed code.
 - **How much per scan:** at most `triage.hunt.maxBatches` batches (default 12), each an agent run over up to 8 files. levi remembers which files were read, in your user settings and not in the project, and every scan says how many are unread. `--read-all` reads everything again.
 - **A second look:** another agent then reads the same files again for what the first one missed, and levi merges the results, because agents find different problems each time. So a scan can take twice as many agent runs as it has batches. `--passes 1`, or `triage.hunt.passes: 1`, reads once: about half the time and cost.
+- **Aim it:** `--focus src/billing` reads only that file or directory. `--focus "password reset"` reads the files with those words, and tells the agents to look for that above all. Both read files again that were read before. Files read for words still count as unread, because nobody looked for anything else in them.
+- **By entry point:** the second look takes the files of one entry point together (route, checks, database), with the threats that name it, when the threat model lists those files. A threat model made before this version does not; the second look then goes by directory. To add them, write a `files:` list under an entry point yourself, or delete `.levi/threat-model.yaml` and run `levi init` to draft it again.
+- **Doubt:** each finding has a confidence from 1 to 10. Agents also report what they could not settle. Such a guess (below 4) is listed, but does not fail the scan, and is not in `--json` or `--sarif`, until an agent has checked it.
 - **Cost and data:** this uses your strongest model and sends your code to its provider unless the model is local.
 - **Turn it off:** `--no-hunt`, or `triage.hunt.enabled: false`. `--since` runs no agent.
 
 ### Verification
 
-A sceptical agent checks each new code finding (SAST, secrets, CI/CD) against the code and the threat model. False positives are closed, confirmed ones become `triaged`. Each finding is verified once, at most `triage.maxVerify` per scan (default 60), most severe first. The report says how many are still unchecked.
+A sceptical agent checks each new code finding (SAST, secrets, CI/CD) against the code and the threat model. False positives are closed, confirmed ones become `triaged`. Each finding is verified once, at most `triage.maxVerify` per scan (default 60), most severe first, and surest first among equals. The report says how many are still unchecked.
 
 **A "no" needs a reason.** To call a finding false, the agent must name the line that stops the attack, or one of a fixed list of exclusions (for example: code that never runs in production). levi checks that the line exists, not that it does what the agent says. Without a reason the finding stays open for you to look at. Closing a high or critical finding takes two agents that say no, on different backends when you have more than one.
 

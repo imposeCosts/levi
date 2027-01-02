@@ -7,7 +7,7 @@ import { runScan } from "../src/commands/scan.js";
 import type { ProjectState } from "../src/config/state.js";
 import { scanRepo } from "../src/scanners/run.js";
 import { toolsFor } from "../src/tools/registry.js";
-import { codeFiles, HUNT_TOOL, makeBatches, readRecord, recheckHunted, STRIPS_CHARACTERS, toFinding } from "../src/triage/hunt.js";
+import { byEntryPoint, codeFiles, focusOn, HUNT_TOOL, makeBatches, readRecord, recheckHunted, STRIPS_CHARACTERS, toFinding } from "../src/triage/hunt.js";
 import { agents } from "./agents.js";
 import { capture, finding, isolate, levi, repo, saveFindings, stubFetch, tmp, write } from "./support.js";
 
@@ -406,5 +406,93 @@ describe("filters that take out characters", () => {
     const t0 = Date.now();
     for (const s of ["str_replace([" + "'a',".repeat(50_000), "preg_replace('" + "[;".repeat(50_000), ".replace(/" + "[;".repeat(50_000)]) STRIPS_CHARACTERS.test(s);
     expect(Date.now() - t0).toBeLessThan(2_000);
+  });
+});
+
+describe("doubt, focus and entry points", () => {
+  it("lists a guess nobody checked without failing the scan, and checks the surest first", async () => {
+    write(root, { "src/b.js": ROUTE });
+    levi(root, { triage: { maxVerify: 1 } });
+    const guess = claim({ confidence: 2, title: "Perhaps open" });
+    const a = agents({ "claude-code": by({ hunt: answer([guess, claim({ file: "src/b.js", confidence: 9, title: "Surely open" })], ["src/api.js", "src/b.js"]), verify: FALSE }) });
+    expect((await scan()).exitCode).toBe(0);
+    const checks = a["claude-code"].calls.filter((c) => c.role === "verify");
+    expect(checks.every((c) => c.prompt.includes("Surely open"))).toBe(true);
+    expect(st.ledger().findings.find((f) => f.title === "Perhaps open")).toMatchObject({ status: "open", confidence: 2 });
+    // Checked and confirmed, it counts like any other.
+    agents({ "claude-code": by({ verify: TRUE }) });
+    expect((await scan()).exitCode).toBe(2);
+  });
+
+  it("takes a confidence only when it is one", () => {
+    const files = new Map(codeFiles(root, [], null).map((f) => [f.file, f]));
+    const read = (confidence: unknown) => toFinding(claim({ confidence }), root, files)?.confidence;
+    expect([read("7"), read(11), read("high"), read(undefined)]).toEqual([7, undefined, undefined, undefined]);
+  });
+
+  it("reads only the place or the subject asked for, also when it was read before", async () => {
+    write(root, { "src/pay/card.js": ROUTE, "src/reset.js": "// password reset\nexport const x = 1;\n" });
+    const asked = async (focus: string) => {
+      const a = agents({ "claude-code": by({ hunt: answer([], ["src/api.js", "src/pay/card.js", "src/reset.js"]) }) });
+      await scan({ focus });
+      const prompt = a["claude-code"].calls.find((c) => c.role === "hunt")!.prompt;
+      return { prompt, files: [...prompt.matchAll(/^(\S+) \(\d+ lines\)$/gm)].map((m) => m[1]) };
+    };
+    expect((await asked("src/pay/")).files).toEqual(["src/pay/card.js"]);
+    expect(Object.keys(readRecord(root))).toEqual(["src/pay/card.js"]);
+    expect((await asked("./src/pay/card.js")).files).toEqual(["src/pay/card.js"]);
+    const words = await asked("password reset");
+    expect(words.files).toEqual(["src/reset.js"]);
+    expect(words.prompt).toContain("look for this above all, and to report other serious problems only when you come across them: password reset");
+    // Read for one thing is not read.
+    expect(Object.keys(readRecord(root))).toEqual(["src/pay/card.js"]);
+    expect((await asked("quantum teleport")).files).toHaveLength(3);
+    await expect(scan({ focus: "src/nope.js" })).rejects.toThrow("no code there that agents read");
+    await expect(scan({ focus: "../elsewhere/" })).rejects.toThrow("no code there");
+    expect(focusOn(codeFiles(root, [], null), path.join(root, "src/pay"), root).files).toHaveLength(1);
+  });
+
+  it("reads again by entry point, each file once", async () => {
+    write(root, { "routes/pay.js": ROUTE, "db/pay.js": ROUTE, "lib/util.js": ROUTE });
+    const entry = (name: string, reach: string, files: string[]) => ({ name, description: "d", trustBoundary: "b", reach, reachableAssets: [], files });
+    const threat = (id: string, surface: string[]) => ({
+      id,
+      threat: `threat ${id}`,
+      stride: ["tampering"],
+      actor: "remote_unauth",
+      surface,
+      impact: "high",
+      likelihood: "likely",
+      status: "unmitigated",
+    });
+    st.saveThreatModel({
+      version: 1,
+      system: "s",
+      context: "c",
+      entryPoints: [entry("Admin", "internal", ["src/api.js", "db/pay.js"]), entry("Payments API", "internet", ["./routes/pay.js:12", "db/pay.js", "gone.js"])],
+      threats: [threat("T1", ["payments api"]), threat("T2", ["somewhere else"])],
+      provenance: { mode: "bootstrap", date: "2026-01-01" },
+    } as never);
+    const files = codeFiles(root, [], null);
+    const batches = byEntryPoint(files, st.threatModel());
+    expect(batches.map((b) => b.files.map((f) => f.file))).toEqual([["routes/pay.js", "db/pay.js", "src/api.js"], ["lib/util.js"]]);
+    expect(batches[0]!.aim.entries!.map((e) => e.name)).toEqual(["Payments API", "Admin"]);
+    expect(batches[0]!.aim.threats!.map((t) => t.id)).toEqual(["T1"]);
+    expect(byEntryPoint(files, null).map((b) => b.files)).toEqual(makeBatches(files));
+
+    const a = agents({
+      "claude-code": by({
+        hunt: answer(
+          [],
+          files.map((f) => f.file),
+        ),
+      }),
+    });
+    await scan({ passes: 2 });
+    const hunts = a["claude-code"].calls.filter((c) => c.role === "hunt").map((c) => c.prompt);
+    expect(hunts[0]).not.toContain("These files serve the entry points below");
+    expect(hunts[1]).toContain("- Payments API [internet] b: d");
+    expect(hunts[1]).toContain("- threat T1 [high]: threat T1");
+    expect(hunts[1]).toContain("Another agent has read these files already");
   });
 });
