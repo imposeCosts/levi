@@ -179,25 +179,32 @@ export function destination(name: BackendName, cfg: Config): string {
   return t.local ? "stays on this machine" : name === "opencode" ? `goes to ${t.where}, as set in opencode` : `goes to ${t.where}`;
 }
 
+/** Who reads the documents that levi cannot parse itself. Says where the text goes, and asks at a terminal; null: no. */
+export async function documentReader(state: ProjectState, queue: Source[], override?: BackendName): Promise<{ backend?: Backend; agent?: ReadWith } | null> {
+  const cfg = state.config();
+  const n = queue.filter(needsAgent).length;
+  if (!n) return {};
+  const b = await backendFor("threat-model", cfg, { override });
+  const what = `the text of ${n} document${n === 1 ? "" : "s"} ${destination(b.name, cfg)}`;
+  if (canAsk()) {
+    const { confirm } = await import("@inquirer/prompts");
+    if (!(await confirm({ message: `${b.name} reads what you add: ${what}. Go on?`, default: true }))) return null;
+  } else log.info(`${agentBadge(b.name)} reads what you add: ${what}`);
+  return {
+    backend: b,
+    agent: (t) => b.run({ role: "threat-model", ...t, ctx: { root: state.root, cfg, depPolicy: state.depPolicy(), workDir: state.workDir }, stateRoot: state.root, label: "read a document" }),
+  };
+}
+
 export async function contextAdd(root: string, args: string[], o: { backend?: BackendName; update?: boolean }): Promise<number> {
   const state = new ProjectState(root);
   if (!state.exists()) throw new Error("run `levi init` first (`levi init --report <file>` reads documents right away)");
   const cfg = state.config();
   const queue = args.map(parseSource).flatMap(expandSource);
   const known = state.priorReports();
-  let backend: Backend | undefined;
-  let agent: ReadWith | undefined;
-  if (queue.some(needsAgent)) {
-    const b = await backendFor("threat-model", cfg, { override: o.backend });
-    const n = queue.filter(needsAgent).length;
-    const what = `the text of ${n} document${n === 1 ? "" : "s"} ${destination(b.name, cfg)}`;
-    if (canAsk()) {
-      const { confirm } = await import("@inquirer/prompts");
-      if (!(await confirm({ message: `${b.name} reads what you add: ${what}. Go on?`, default: true }))) return 1;
-    } else log.info(`${agentBadge(b.name)} reads what you add: ${what}`);
-    backend = b;
-    agent = (t) => b.run({ role: "threat-model", ...t, ctx: { root, cfg, depPolicy: state.depPolicy(), workDir: state.workDir }, stateRoot: root, label: "read a document" });
-  }
+  const reader = await documentReader(state, queue, o.backend);
+  if (!reader) return 1;
+  const { backend, agent } = reader;
   const added = await readSources(queue, known, agent);
   if (!added.length) {
     log.warn("nothing was added");

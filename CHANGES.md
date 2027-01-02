@@ -12,9 +12,21 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 - `levi setup guarddog` installs GuardDog with uv: versions past the cooldown, ready-made builds only.
 - `levi doctor` shows when levi last updated.
 - **YARA scan of package files.** Before a new or updated npm, PyPI or Cargo package is let through, its files are checked against the [YARA Forge](https://github.com/YARAHQ/yara-forge) core rules for known malware, compiled files too, which no agent can read. A match is held for a person. `levi setup` installs `yara-x` and `yara-rules`; `yara: on`, `auto` (default: when installed) or `off` in `.levi/dep-policy.yaml`. See [the dependency gate](docs/dependency-gate.md#yara-known-malware-in-the-files).
+- **Another agent attacks the patch.** For high and critical findings it looks for a way around the fix, in the browser or with a test. One that works sends the patch back. One it only suspects is in your local report. Turn it off with `fix.attack: off`; it costs about one more run of a strong model per fix. [How it works](docs/fix-gates.md#an-attack-on-the-patch).
+
+- **A CVSS 3.1 score for each vulnerability, for your project.** The base comes from the advisory, from the agent that confirmed the finding, or is an estimate; who can reach it and how much its data matters come from the project profile and threat model. In reports, pull requests (base only), `--json` and SARIF. It changes no severity and no exit code. [How it works](docs/scanning.md#cvss).
+- **`levi triage <file>`** checks the findings of another scanner, a pentest or a bug bounty export like levi's own. Those that name a place in your code go into the ledger; the rest is listed. [How it works](docs/scanning.md#findings-from-other-tools-levi-triage).
+- `levi init` shows the agent past security fixes from the git log, and with `gh` the advisories your repository published. It asks once more about entry points that no threat names.
+- **`levi scan --focus <path or words>`**: agents read only that place, or what has to do with those words. [How it works](docs/scanning.md#agents-read-your-code).
+- Agents that read your code say how sure they are, and also report what they could not settle. A guess does not fail the scan until it was checked.
+- The second reading goes by entry point, across directories, when the threat model lists the files of each.
 
 ### Changed
 
+- **Confirmed findings are rated by what an attack needs**: conditions, a login, access to the machine. A finding can go down one step, and being on the internet no longer makes a high finding critical once it was checked. **A scan that fails today can pass after this**, when `--min-severity` is above the new rating. [How it works](docs/scanning.md#verification).
+- **A false positive needs a reason.** The agent that checks a finding must name the line that stops the attack, or an exclusion from a fixed list, and levi checks that the line exists. Closing a high or critical finding takes two agents. So fewer findings are closed by mistake, and more stay open for you to look at.
+- **`levi scan` checks up to 60 findings**, three at a time, instead of 25 one by one (`triage.maxVerify`), and the report says how many are still unchecked. This costs more on a first scan.
+- Agents that check findings are told which entry points exist and who can reach them, and no longer dismiss a missing limit on logins or one-time codes, which the agents that read your code are asked to look for.
 - **GuardDog runs when it is installed** (`guarddog: auto`, the new default; `true` also reviews what it could not scan, `false` switches it off). For npm, PyPI and Cargo it now scans the file that levi downloaded and checked: its own download fails on some systems. Only scores above 5 count, not above 3, and for an update only what the version in use did not already have.
 
 ### Removed

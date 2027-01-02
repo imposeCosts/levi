@@ -6,14 +6,15 @@ import type { z } from "zod";
 import type { AgentTask, Backend as AgentBackend } from "../agents/backend.js";
 import { backendFor, candidates, withLightModel } from "../agents/router.js";
 import { extractJson } from "../agents/parse.js";
-import { threatModelPrompt, threatModelSystem } from "../agents/prompts.js";
+import { threatGapPrompt, threatModelPrompt, threatModelSystem, threatUpdateSystem } from "../agents/prompts.js";
 import { type BackendName, Config, DepPolicy, Exposure, type PriorReports, type ProjectFacts, type ReportKind, Suppressions, ThreatModel } from "../config/schema.js";
 import { analyzeCi, type CiReport, ciSummary } from "../detect/cicd.js";
 import { factsDigest, priorFindingsDigest } from "../reports/ingest.js";
-import { expandSource, needsAgent as readsWithAgent, parseSource, readSources, type Source } from "./context-add.js";
+import { expandSource, mergeAdditions, needsAgent as readsWithAgent, parseSource, readSources, type Source } from "./context-add.js";
 import { ProjectState } from "../config/state.js";
 import { setupAgent } from "./agent-setup.js";
 import { writeContextPack } from "../context/pack.js";
+import { securityHistory } from "../context/security-history.js";
 import { trustValue } from "../config/user.js";
 import { detectStack, detectTestFileCommand } from "../detect/stack.js";
 import { headCommit, isGitRepo } from "../git/worktree.js";
@@ -349,7 +350,14 @@ async function draftThreatModel(
   const task: AgentTask = {
     role: "threat-model",
     system: threatModelSystem(),
-    prompt: threatModelPrompt(project, { ci: ciSummary(ci), ciFindings: ci.findings.length, priorFindings: priorFindingsDigest(prior.reports), facts: factsDigest(prior.reports), exposure }),
+    prompt: threatModelPrompt(project, {
+      ci: ciSummary(ci),
+      ciFindings: ci.findings.length,
+      priorFindings: priorFindingsDigest(prior.reports),
+      facts: factsDigest(prior.reports),
+      exposure,
+      history: await securityHistory(root),
+    }),
     ctx: { root, cfg, depPolicy: state.depPolicy(), workDir: state.workDir },
     stateRoot: root,
   };
@@ -359,7 +367,7 @@ async function draftThreatModel(
     try {
       const raw = extractJson(text) as Record<string, unknown>;
       const parsed = ThreatModel.safeParse({ ...raw, provenance: { mode: "bootstrap", date: today(), commit, backend } });
-      if (parsed.success) return { tm: parsed.data, profile: parseProfile(raw.profile) };
+      if (parsed.success) return { tm: await fillGaps(parsed.data, task, runAgent), profile: parseProfile(raw.profile) };
       last = parsed.error.issues
         .slice(0, 10)
         .map((i) => `${i.path.join(".")}: ${i.message}`)
@@ -369,6 +377,33 @@ async function draftThreatModel(
     }
   }
   throw new Error(`agent output did not match the threat-model schema: ${last}`);
+}
+
+/** Entry points that no threat names, and that were not set aside either. */
+export function withoutThreat(tm: ThreatModel): ThreatModel["entryPoints"] {
+  const plainly = (s: string) => s.toLowerCase().replace(/\W+/g, " ").trim();
+  const said = [...tm.threats.flatMap((t) => [t.threat, ...t.surface]), ...tm.deprioritized.flatMap((d) => [d.threat, d.reason])].map(plainly).filter(Boolean);
+  return tm.entryPoints.filter((e) => {
+    const name = plainly(e.name);
+    return name && !said.some((s) => s.includes(name) || (s.length > 5 && name.includes(s)));
+  });
+}
+
+/** One more question when entry points have no threat. The answer only adds; without one the draft stands. */
+async function fillGaps(tm: ThreatModel, task: AgentTask, runAgent: (t: AgentTask) => Promise<{ text: string }>): Promise<ThreatModel> {
+  const missing = withoutThreat(tm);
+  if (!missing.length) return tm;
+  log.info(`no threat for ${missing.length} of ${tm.entryPoints.length} entry points: asking about ${missing.length === 1 ? "it" : "them"}`);
+  try {
+    const { text } = await runAgent({ ...task, system: threatUpdateSystem(), prompt: threatGapPrompt(tm, missing.slice(0, 15)), label: "entry points without a threat" });
+    const { threats } = extractJson(text) as { threats?: unknown };
+    const more = mergeAdditions(tm, { threats });
+    log.info(`  ${more.threats.length} threat${more.threats.length === 1 ? "" : "s"} added`);
+    return more.tm;
+  } catch (e) {
+    log.warn(`  nothing added: ${(e as Error).message.split("\n")[0]}`);
+    return tm;
+  }
 }
 
 async function interview(root: string, project: ProjectFacts, tm: ThreatModel, cfg: Config, hints: string[] = []): Promise<{ project: ProjectFacts; tm: ThreatModel }> {

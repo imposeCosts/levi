@@ -4,7 +4,7 @@ import { type Finding, SEVERITY_ORDER, type Severity, severityRank } from "../co
 import { run, which } from "../util/exec.js";
 import { githubRepoOf, verifyImage } from "../deps/verify.js";
 import { log } from "../util/log.js";
-import { fingerprint, normalizeSeverity } from "./normalize.js";
+import { fingerprint, normalizeSeverity, vectorOf } from "./normalize.js";
 
 /** `levi scan --image`: what is in a built image, operating system included, with `trivy image`. */
 interface TrivyJson {
@@ -12,7 +12,15 @@ interface TrivyJson {
   Results?: Array<{
     Target?: string;
     Type?: string;
-    Vulnerabilities?: Array<{ VulnerabilityID?: string; PkgName?: string; InstalledVersion?: string; FixedVersion?: string; Severity?: string; PrimaryURL?: string }>;
+    Vulnerabilities?: Array<{
+      VulnerabilityID?: string;
+      PkgName?: string;
+      InstalledVersion?: string;
+      FixedVersion?: string;
+      Severity?: string;
+      PrimaryURL?: string;
+      CVSS?: Record<string, { V3Vector?: string } | null>;
+    }>;
     Secrets?: Array<{ RuleID?: string; Title?: string; Severity?: string }>;
   }>;
 }
@@ -31,7 +39,7 @@ export function parseTrivyImage(json: TrivyJson, name: string): { findings: Find
   const tool = `trivy-image:${name}`;
   const base = { tool, scannerSeverity: undefined as unknown as Severity, asvs: ["V15"], absorbed: [] as string[] };
   // One finding per package: an image can have forty CVEs in one library with one fix.
-  const groups = new Map<string, { target: string; pkg: string; version: string; ids: string[]; fixed: Set<string>; severity: Severity; url?: string; worst: string }>();
+  const groups = new Map<string, { target: string; pkg: string; version: string; ids: string[]; fixed: Set<string>; severity: Severity; url?: string; worst: string; cvss: string[] }>();
   const findings: Finding[] = [];
   let unfixed = 0;
   for (const r of json.Results ?? []) {
@@ -44,10 +52,11 @@ export function parseTrivyImage(json: TrivyJson, name: string): { findings: Find
       const severity = normalizeSeverity(v.Severity);
       const target = r.Target ?? "";
       const key = `${r.Type}:${v.PkgName}@${v.InstalledVersion}`;
-      const g = groups.get(key) ?? { target, pkg: v.PkgName, version: v.InstalledVersion ?? "?", ids: [], fixed: new Set<string>(), severity, url: v.PrimaryURL, worst: v.VulnerabilityID };
+      const g = groups.get(key) ?? { target, pkg: v.PkgName, version: v.InstalledVersion ?? "?", ids: [], fixed: new Set<string>(), severity, url: v.PrimaryURL, worst: v.VulnerabilityID, cvss: [] };
       if (severityRank(severity) > severityRank(g.severity)) Object.assign(g, { severity, url: v.PrimaryURL, worst: v.VulnerabilityID });
       if (!g.ids.includes(v.VulnerabilityID)) g.ids.push(v.VulnerabilityID);
       g.fixed.add(v.FixedVersion);
+      g.cvss.push(...Object.values(v.CVSS ?? {}).flatMap((c) => c?.V3Vector ?? []));
       groups.set(key, g);
     }
     for (const s of r.Secrets ?? []) {
@@ -70,6 +79,7 @@ export function parseTrivyImage(json: TrivyJson, name: string): { findings: Find
     }
   }
   for (const [key, g] of groups) {
+    const publishedCvss = vectorOf(g.cvss, NaN);
     findings.push({
       ...base,
       // The version is left out: an update that does not fix it is still the same problem.
@@ -84,6 +94,7 @@ export function parseTrivyImage(json: TrivyJson, name: string): { findings: Find
       cwe: ["CWE-1395"],
       owaspTop10: ["A03"],
       helpUri: g.url,
+      ...(publishedCvss ? { publishedCvss } : {}),
     });
   }
   findings.sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity) || a.title.localeCompare(b.title));

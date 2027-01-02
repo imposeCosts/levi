@@ -6,6 +6,9 @@ Part of the [levi README](../README.md).
 
 - **`scanners.github`** was tried on a public repository without admin rights, where most settings cannot be read; the rest was tested with stand-in answers. **`scanners.gitlab`**: its query was accepted by gitlab.com, without a login; `glab` itself and the answers a maintainer gets were tested with stand-ins only.
 - **Agents that read your code** miss bugs, and two runs can find different ones: a scan without findings is not proof that the code is sound. That a file was read is what the agent says. This was tested with stand-in agents only, not yet with a real model.
+- **Verification and its ratings** rest on what an agent says. levi checks that the line it names exists, not that it stops the attack. The stricter questions were tested with stand-in agents only; whether they close fewer real bugs was not measured yet.
+- **CVSS scores** are as good as the vector and the threat model behind them. An agent chooses the vector of a confirmed finding, and an estimate (`~`) knows only the kind of weakness. A threat model that wrongly calls an entry point internal lowers its scores, so look at the base as well. Not yet tried with a real model.
+- **The attack on a patch** finds some ways around it, not all: "none shown" is no proof. And levi checks that an attack works, not that it is the same problem as the finding, so an attacker agent that wanders off can send a good patch back.
 - **"Not called" and "no import found"** are hints, not proof. The npm search reads text and does not follow aliases.
 - **End-of-life checks** need network access to endoflife.date the first time; offline, they are skipped with a note and earlier end-of-life findings are not marked fixed.
 - **Known-exploited check** covers vulnerabilities with a CVE id. Without network access and without an earlier copy it is skipped with a note; ratings it raised before stay.
@@ -15,7 +18,7 @@ Part of the [levi README](../README.md).
 
 - **Publishing checks** (`ci.publish.long-lived-token`) read GitHub Actions and GitLab files. A token that is only in the CI system's settings is found with `scanners.github` or `scanners.gitlab`, by its name; one with an unusual name is missed.
 - **CI/CD rules** are line-based pattern checks, not a YAML or expression evaluator; they can miss indirect cases (e.g. untrusted input passed through a step output). zizmor is the deeper option for GitHub Actions. Other CI systems get the tooling inventory, the `curl | sh` check and the install checks only. An install inside a script or Makefile that the pipeline calls is not seen.
-- **Earlier reports**: scanned PDFs (images without text), `.docx` and portal links are not read; export as text, PDF with text, Markdown or CSV. Agent extraction reads the first 120,000 characters of a report. Prior findings inform the threat model; they are not added to the findings ledger, because no scanner can confirm them fixed.
+- **Earlier reports**: scanned PDFs (images without text), `.docx` and portal links are not read; export as text, PDF with text, Markdown or CSV. Agent extraction reads the first 120,000 characters of a report. With `levi init --report` and `levi context add`, prior findings inform the threat model and do not go into the findings ledger; `levi triage` is for that. It can only check findings that name a file in your code: for a URL or an endpoint it cannot tell the place, and lists them for you. Whether such a finding is fixed is an agent's judgement, as no scanner has a rule for it.
 
 ## Dependencies and supply chain
 

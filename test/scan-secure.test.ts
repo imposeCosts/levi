@@ -1,10 +1,11 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { applyVotes, scan } from "../src/commands/scan.js";
+import { scan } from "../src/commands/scan.js";
 import { secure } from "../src/commands/secure.js";
 import { ThreatModel } from "../src/config/schema.js";
 import { findingRow, ledgerReport } from "../src/report/markdown.js";
+import { applyVotes, readVote } from "../src/triage/verify.js";
 import { agents } from "./agents.js";
 import { answers, capture, commit, ctrlC, finding, git, isolate, levi, programs, ran, repo, sarif, setTty, tmp, write } from "./support.js";
 
@@ -16,7 +17,7 @@ const only = { rules: ["builtin"], secrets: false, sca: false, trivy: false, ci:
 let root: string;
 let io: ReturnType<typeof capture>;
 
-const verdict = (v: string, conf = 8) => `VERDICT: ${v}\nCONFIDENCE: ${conf}\nRATIONALE: because ${v}`;
+const verdict = (v: string, conf = 8, more = v.startsWith("FALSE") ? "REFUTED_BY: src/db.js:1" : "") => `VERDICT: ${v}\nCONFIDENCE: ${conf}\n${more}\nRATIONALE: because ${v}`;
 
 beforeEach(() => {
   vi.unstubAllGlobals();
@@ -109,23 +110,88 @@ describe("agent verification", () => {
     expect(io.err()).toContain("agent verification off");
   });
 
-  it("verifies at most 25 per scan", async () => {
-    levi(root, { scanners: only, triage: noHunt });
+  it("verifies at most triage.maxVerify per scan", async () => {
+    levi(root, { scanners: only, triage: { maxVerify: 25, ...noHunt } });
     programs.set("opengrep", () => sarif(Array.from({ length: 27 }, (_, i) => ({ ruleId: `r${i}`, line: i + 1, snippet: `s${i}` }))));
     const a = agents({ codex: () => verdict("CANNOT_VERIFY") });
     await scan(root, { minSeverity: "info" });
     expect(a.codex.calls).toHaveLength(25);
     expect(io.err()).toContain("(2 more on the next scan)");
+    const report = readdirSync(path.join(root, ".levi/private/reports")).find((f) => f.startsWith("scan-"))!;
+    expect(readFileSync(path.join(root, ".levi/private/reports", report), "utf8")).toContain("no agent has checked yet: **2**");
+  });
+
+  it("stops when agents no longer answer", async () => {
+    levi(root, { scanners: only, triage: noHunt });
+    programs.set("opengrep", () => sarif(Array.from({ length: 12 }, (_, i) => ({ ruleId: `r${i}`, line: i + 1, snippet: `s${i}` }))));
+    const a = agents({ codex: () => Promise.reject(new Error("out of usage")) });
+    await scan(root, { minSeverity: "info" });
+    expect(a.codex.calls.length).toBeLessThan(7);
+    expect(io.err()).toContain("no answer for 3 findings in a row");
+  });
+
+  it("closes nothing on a no without a reason that can be looked up", async () => {
+    const state = levi(root, { scanners: only, triage: noHunt });
+    agents({ codex: () => verdict("FALSE_POSITIVE", 9, "REFUTED_BY: src/gone.js:7") });
+    expect(await scan(root, { minSeverity: "low" })).toBe(2);
+    const f = state.ledger().findings[0]!;
+    expect(f).toMatchObject({ status: "triaged", verification: { verdict: "needs_manual_review", votes: { tp: 0, fp: 0, unsure: 1 } } });
+    expect(f.verification!.rationale).toContain("without a line or exclusion");
+  });
+
+  it("closes a serious finding only on a second no, from another agent where there is one", async () => {
+    const state = levi(root, { scanners: only, triage: noHunt });
+    let a = agents({ codex: () => verdict("FALSE_POSITIVE"), "claude-code": () => verdict("FALSE_POSITIVE") });
+    expect(await scan(root, { minSeverity: "low" })).toBe(0);
+    expect([a.codex.calls.length, a["claude-code"].calls.length]).toEqual([1, 1]);
+    expect(state.ledger().findings[0]).toMatchObject({ status: "false_positive", verification: { votes: { fp: 2 }, refutedBy: "src/db.js:1" } });
+
+    for (const other of ["TRUE_POSITIVE", "CANNOT_VERIFY"]) {
+      state.saveLedger({ version: 1, updatedAt: "", findings: [] });
+      let n = 0;
+      a = agents({ codex: () => verdict(n++ ? other : "FALSE_POSITIVE") });
+      expect(await scan(root, { minSeverity: "low" })).toBe(2);
+      expect(a.codex.calls).toHaveLength(2);
+      expect(state.ledger().findings[0]).toMatchObject({ status: "triaged", verification: { verdict: "needs_manual_review" } });
+    }
+  });
+
+  it("rates a confirmed finding by what an attack needs, and the next scan keeps that", async () => {
+    const state = levi(root, { scanners: only, triage: noHunt });
+    agents({ codex: () => verdict("TRUE_POSITIVE", 9, "FIRST_LINK: src/db.js:1\nPRECONDITIONS: none\nACCESS: login (an ordinary user)") });
+    await scan(root, { minSeverity: "low" });
+    const f = state.ledger().findings[0]!;
+    expect(f).toMatchObject({ severity: "medium", scannerSeverity: "high", verification: { access: "login", preconditions: [], firstLink: "src/db.js:1" } });
+    expect(io.err()).toContain("high → medium: needs a login");
+    // 90 days for medium, from the same start as the 30 for high.
+    expect((Date.parse(f.dueAt!) - Date.parse(f.firstSeen.slice(0, 10))) / 86_400_000).toBe(90);
+    await scan(root, { minSeverity: "low" });
+    expect(state.ledger().findings[0]).toMatchObject({ severity: "medium", dueAt: f.dueAt });
+  });
+
+  it("reads a verifier's answer leniently, but checks the places in it", () => {
+    const v = (refuted: string, rest = "") => readVote(`VERDICT: FALSE_POSITIVE\nREFUTED_BY: ${refuted}\n${rest}`, root);
+    expect(v("`src/db.js:1` (the query is constant)")).toMatchObject({ says: "fp", refutedBy: "src/db.js:1" });
+    expect(v("e3 (a flood)")).toMatchObject({ says: "fp", refutedBy: "E3" });
+    for (const bad of ["none", "E99", "src/db.js", "src/db.js:99", "../../etc/passwd:1", "E3.ts:1", ""]) expect(v(bad).says, bad).toBe("unsure");
+    expect(v("E1", "PRECONDITIONS: a victim clicks; debug is on\nACCESS: **none**")).toMatchObject({ preconditions: ["a victim clicks", "debug is on"], access: "none" });
+    expect(v("E1", "ACCESS: none").access).toBeUndefined();
+    expect(v("E1", "PRECONDITIONS: none\nACCESS: whoever").access).toBeUndefined();
   });
 
   it("settles split votes by the noise tolerance", () => {
-    const f = finding();
+    const f = finding({ severity: "medium" });
     applyVotes(f, { tp: 1, fp: 1, unsure: 0 }, "r", "recall");
     expect(f).toMatchObject({ status: "triaged", note: "split verifier vote: needs a manual check" });
     applyVotes(f, { tp: 0, fp: 0, unsure: 1 }, "r", "precision");
     expect(f.verification!.verdict).toBe("needs_manual_review");
     applyVotes(f, { tp: 0, fp: 1, unsure: 1 }, "r", "precision");
     expect(f).toMatchObject({ status: "false_positive", note: "verifier: r" });
+    const high = finding({ severity: "high" });
+    applyVotes(high, { tp: 1, fp: 1, unsure: 0 }, "r", "precision");
+    expect(high.verification!.verdict).toBe("needs_manual_review");
+    applyVotes(high, { tp: 1, fp: 2, unsure: 0 }, "r", "precision");
+    expect(high.status).toBe("false_positive");
   });
 });
 

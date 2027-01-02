@@ -81,6 +81,11 @@ levi is a deterministic pipeline that calls an LLM only at specific steps. Scann
 | `src/owasp/mapping.ts` | CWE and rule tags → Top 10:2025 + ASVS 5.0 chapters, with the 2021→2025 remap |
 | `src/index/` | the code index for agents: structure search with opengrep, CodeGraph, and optionally Joern, in a sandbox without network |
 | `src/triage/ledger.ts` | merges scans into the ledger: lifecycle, exposure-aware severity, SLA due dates, suppressions, owner hints |
+| `src/commands/triage.ts` | `levi triage`: findings of other tools, placed in this code, merged and verified |
+| `src/context/security-history.ts` | past security fixes (git log) and published advisories (`gh`), for the threat model |
+| `src/fix/attack.ts` | another agent attacks a patch with tests; levi runs them |
+| `src/triage/cvss.ts`, `src/util/cvss.ts` | the CVSS 3.1 of a finding: base from advisory, verifier or CWE; environment from profile and threat model; the arithmetic |
+| `src/triage/verify.ts` | agents that try to disprove a finding: votes, what a "no" must show, and the rating that follows from what an attack needs |
 | `src/agents/` | the eight backends behind one `Backend` interface, the prompts per role, and output parsing (tags, fields, JSON) |
 | `src/tools/registry.ts` | every tool an agent can call, with zod-validated input and the roles allowed to use it |
 | `src/mcp/server.ts` | serves one role's tools over stdio MCP, for the `claude -p`, `codex exec`, `opencode run`, `grok`, `agy` and `cursor-agent` backends, over ACP or not |
@@ -122,6 +127,8 @@ Four roles guard the supply chain (the last column). None can write, run a comma
 
 The `hunt` role reads your own code and looks for vulnerabilities during `levi scan`. It has the reading tools and the knowledge lookups of `verify`, and levi's tools cannot write or run anything. Without `agents.lockdown` the agent program's own shell can.
 
+The `attack` role looks for a way around a patch. It has the reading and structure tools, and `write_test_file` and `run_test_files` like `test`. levi runs its two tests and throws them away (`src/fix/attack.ts`).
+
 The `browser` role writes the steps that show a vulnerability in a browser. It has only the reading and structure tools; `src/browser/` carries the steps out and decides what was seen.
 
 Every tool resolves paths inside the project (symlinks included) and **refuses anything inside `.git` or excluded by `.gitignore`**. Writes also refuse any symlink on the way to the file, since a committed link can point outside the project; see [.gitignore is a boundary](../README.md#gitignore-is-a-boundary). Claude Code runs with **no built-in tools** (`--tools ""`), so it reads, searches and edits only through these. It also runs with `--setting-sources user`, so a repo's own `.claude/settings.json` (whose hooks run shell commands) is never loaded. The repo's `CLAUDE.md` is still read as context, so treat it like any other repo text. Codex, opencode and Grok have their own tools switched off too, and work in an empty directory. Cursor keeps its own. The test role has no built-in write tool on any of these: it writes only through `write_test_file`, which refuses any path that isn't a test file. Afterwards levi still discards anything it finds outside test paths.
@@ -131,7 +138,7 @@ Every role's system prompt ends with a **run context** (`src/agents/context.ts`)
 - the platform;
 - where the agent works, by name only and never an absolute path: the project, the branch and the base commit. The test writer is told that HEAD holds the unpatched code;
 - the detected stack: languages, frameworks, package managers, and runtime versions declared in `package.json` `engines`, `go.mod`, `requires-python` and similar files that git does not ignore;
-- the test command, for fix and test only;
+- the test command, for fix, test and attack only;
 - the backend's turn budget;
 - short notes on how its tools behave.
 

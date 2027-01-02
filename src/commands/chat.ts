@@ -4,6 +4,7 @@ import { backendFor } from "../agents/router.js";
 import { BASE, threatContext } from "../agents/prompts.js";
 import type { BackendName } from "../config/schema.js";
 import { severityRank } from "../config/schema.js";
+import { cvssText } from "../triage/cvss.js";
 import { ProjectState } from "../config/state.js";
 import { openFindings } from "../triage/ledger.js";
 import { configureAgentUi, elapsed } from "../util/agent-ui.js";
@@ -54,7 +55,9 @@ export function chatPrompt(context: string, history: Turn[], question: string): 
 
 function projectContext(state: ProjectState): string {
   const open = openFindings(state.ledger()).sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
-  const lines = open.slice(0, MAX_FINDINGS).map((f) => `${f.severity} ${f.ruleId} ${f.file ?? f.packageName ?? ""}${f.line ? `:${f.line}` : ""} ${f.title}`);
+  const lines = open
+    .slice(0, MAX_FINDINGS)
+    .map((f) => `${f.severity}${f.cvss ? ` (CVSS ${cvssText(f.cvss)})` : ""} ${f.ruleId} ${f.file ?? f.packageName ?? ""}${f.line ? `:${f.line}` : ""} ${f.title}`);
   return [
     threatContext(state.threatModel(), state.project(), state.priorReports().reports),
     lines.length ? `Open findings (${open.length}, most severe first):\n${wrapUntrusted(lines.join("\n"), "findings")}` : "No open findings recorded.",

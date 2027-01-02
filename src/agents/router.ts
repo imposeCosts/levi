@@ -26,12 +26,13 @@ export const ROLE_TIER: Record<Role, Tier> = {
   pipeline: "deep",
   hunt: "deep",
   browser: "deep",
+  attack: "deep",
   tooling: "light",
   reachability: "light",
 };
 
 /** Roles that edit files: a fallback may only start before any edit was made. */
-const EDITING = new Set<Role>(["fix", "test", "upgrade"]);
+const EDITING = new Set<Role>(["fix", "test", "attack", "upgrade"]);
 
 /** Per-backend config key holding its model settings. */
 const MODEL_KEY: Partial<Record<BackendName, "claudeCode" | "anthropic" | "codex" | "opencode" | "cursor" | "grok" | "antigravity">> = {

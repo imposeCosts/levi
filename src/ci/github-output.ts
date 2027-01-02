@@ -3,6 +3,7 @@ import type { LedgerEntry } from "../config/schema.js";
 import { severityRank } from "../config/schema.js";
 import { code } from "../git/pr.js";
 import { isSecretFinding, otherPlace } from "../scanners/normalize.js";
+import { cvssText } from "../triage/cvss.js";
 import { VERSION } from "../util/version.js";
 
 /**
@@ -58,6 +59,7 @@ export function toSarif(findings: LedgerEntry[]): { sarif: object; left: number 
             },
           ],
           partialFingerprints: { "levi/v1": f.fingerprint },
+          ...(f.cvss ? { properties: { cvss: f.cvss } } : {}),
         })),
       },
     ],
@@ -89,7 +91,13 @@ export function stepSummary(heading: string, findings: LedgerEntry[], notes: str
   return [
     `## ${heading}`,
     "",
-    ...(findings.length ? ["| severity | finding | where |", "|---|---|---|", ...findings.slice(0, MAX_ROWS).map((f) => `| ${f.severity} | ${cell(headline(f))} | ${cell(place(f))} |`)] : []),
+    ...(findings.length
+      ? [
+          "| severity | finding | where |",
+          "|---|---|---|",
+          ...findings.slice(0, MAX_ROWS).map((f) => `| ${f.severity}${f.cvss ? ` (CVSS ${cvssText(f.cvss)})` : ""} | ${cell(headline(f))} | ${cell(place(f))} |`),
+        ]
+      : []),
     ...(findings.length > MAX_ROWS ? ["", `and ${findings.length - MAX_ROWS} more`] : []),
     ...(notes.length ? ["", ...notes.map((n) => `- ${n}`)] : []),
     "",

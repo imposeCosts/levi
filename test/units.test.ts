@@ -15,7 +15,7 @@ import { renderThreatModel } from "../src/report/threat-model-md.js";
 import { guessKind, ingestReport, normalizeSeverity as reportSeverity, normalizeStatus, parseCsv, parseCsvReport, parseSarifReport, priorFindingsDigest } from "../src/reports/ingest.js";
 import { dedupe, fingerprint, normalizeSeverity, parseOsvScannerJson, parseSarif } from "../src/scanners/normalize.js";
 import { writeRegressionTest } from "../src/testgen/writer.js";
-import { isSuppressed, markBaseline, mergeScan, ownerHint, weighSeverity } from "../src/triage/ledger.js";
+import { isSuppressed, markBaseline, mergeScan, ownerHint, rerate, weighSeverity } from "../src/triage/ledger.js";
 import { copyVisibleTree, ignoredPaths, isIgnored, materializeVisible, unignoredDependencyDirs, untrackedDependencies, visibleFiles } from "../src/util/gitignore.js";
 import { clip } from "../src/util/untrusted.js";
 import { agents } from "./agents.js";
@@ -324,6 +324,35 @@ describe("the findings ledger", () => {
     expect(weighSeverity(f, facts({ exposure: "library" }))).toBe("low");
     expect(weighSeverity({ ...f, file: "test/a.js" }, facts({}))).toBe("low");
     expect(weighSeverity({ ...f, category: "malicious-package" }, facts({}))).toBe("critical");
+  });
+
+  it("rates a confirmed finding by what an attack needs", () => {
+    const web = facts({ exposure: "internet" });
+    const rate = (claimed: string, access: string | undefined, needs = 0, o: object = {}) =>
+      weighSeverity(
+        finding({
+          scannerSeverity: claimed as never,
+          verification: { verdict: "true_positive", votes: { tp: 1, fp: 0, unsure: 0 }, rationale: "", access: access as never, preconditions: Array.from({ length: needs }, () => "x") },
+          ...o,
+        }),
+        web,
+      );
+    // Anyone, without conditions: as claimed, raised for the internet, but not to critical.
+    expect([rate("critical", "none"), rate("high", "none"), rate("medium", "none")]).toEqual(["critical", "high", "high"]);
+    expect([rate("high", "login"), rate("high", "none", 2), rate("high", "admin")]).toEqual(["medium", "medium", "medium"]);
+    // Never more than one step below the claim.
+    expect([rate("critical", "local"), rate("high", "local"), rate("high", "none", 3), rate("medium", "local")]).toEqual(["high", "medium", "medium", "low"]);
+    // Without the verifier's answer, or for what it cannot judge, nothing changes.
+    expect(rate("high", undefined)).toBe("critical");
+    expect(rate("high", "local", 0, { knownExploited: true })).toBe("critical");
+    expect(rate("high", "local", 0, { tool: "gitleaks" })).toBe(weighSeverity(finding({ tool: "gitleaks" }), web));
+  });
+
+  it("moves the deadline with the rating", () => {
+    const f = finding({ severity: "high", dueAt: "2026-01-31", verification: { verdict: "true_positive", votes: { tp: 1, fp: 0, unsure: 0 }, rationale: "", access: "login", preconditions: [] } });
+    expect(rerate(f, null, Config.parse({}))).toBe("high");
+    expect(f).toMatchObject({ severity: "medium", dueAt: "2026-04-01" });
+    expect(rerate(f, null, Config.parse({}))).toBeNull();
   });
 
   it("finds an owner", async () => {

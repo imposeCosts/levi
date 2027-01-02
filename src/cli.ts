@@ -102,6 +102,7 @@ let endRun: ((exit: number) => void) | null = null;
 let finishTariffCheck: (() => Promise<void>) | null = null;
 
 const TRUST_CHECKED = new Set([
+  "triage",
   "init",
   "context",
   "upgrade",
@@ -126,7 +127,7 @@ const TRUST_CHECKED = new Set([
 /** Before these levi offers to update old scanners and rules. */
 const REMINDS = new Set(["scan", "secure", "go", "deps"]);
 
-const WRITES_FINDINGS = new Set(["init", "scan", "secure", "go", "fix", "deps", "upgrade"]);
+const WRITES_FINDINGS = new Set(["init", "scan", "triage", "secure", "go", "fix", "deps", "upgrade"]);
 
 let stopTail: (() => void) | null = null;
 const runStarted = Date.now();
@@ -336,6 +337,12 @@ program
       })
       .conflicts(["since"]),
   )
+  .addOption(
+    new Option("--focus <path or words>", 'agents read only this file or directory, or what has to do with these words, e.g. src/billing or "password reset"; also what they read before').conflicts([
+      "since",
+      "readAll",
+    ]),
+  )
   .addOption(backendOpt())
   .addOption(new Option("--min-severity <level>", "exit non-zero only for findings at or above this").choices(Severity.options).default("medium"))
   .option("--history", "also look for secrets in every commit, including deleted files (slow on large repositories)")
@@ -353,6 +360,17 @@ program
   .option("--baseline", "record every open finding as known debt: later scans fail only on new findings (for legacy projects)")
   .option("--include-baseline", "count baseline findings in the exit code too")
   .action((o) => main(async () => (await import("./commands/scan.js")).scan(root(), o)));
+
+program
+  .command("triage")
+  .description(
+    "check the findings of another tool or tester: those that name a place in this code go into the ledger, and an agent tries to disprove each; exits 2 when some stay open, 1 when nothing could be read",
+  )
+  .argument("<[kind:]path...>", "files or folders: SARIF, CSV, PDF, Word (.docx), Markdown, text or HTML")
+  .addOption(backendOpt())
+  .option("--no-verify", "only add them to the ledger")
+  .addOption(new Option("--min-severity <level>", "exit non-zero only for findings at or above this").choices(Severity.options).default("medium"))
+  .action((files: string[], o) => main(async () => (await import("./commands/triage.js")).triage(root(), files, o)));
 
 program
   .command("validate")
@@ -582,6 +600,8 @@ program
     main(async () => {
       const state = new ProjectState(root());
       const ledger = state.ledger();
+      // As the project and the threat model are now.
+      if (state.exists()) (await import("./triage/cvss.js")).scoreFindings(ledger, state.project(), state.threatModel());
       const pr = o.progress ? await import("./report/progress.js") : null;
       const measures = pr && (await pr.progress(root(), ledger));
       if (o.json) console.log(JSON.stringify(measures ?? ledger, null, 2));

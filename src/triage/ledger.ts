@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import type { Config, Finding, Ledger, LedgerEntry, ProjectFacts, Severity, Suppressions } from "../config/schema.js";
-import { SEVERITY_ORDER } from "../config/schema.js";
+import type { Config, Finding, Ledger, LedgerEntry, ProjectFacts, Severity, Suppressions, ThreatModel } from "../config/schema.js";
+import { SEVERITY_ORDER, severityRank } from "../config/schema.js";
+import { isSecretFinding } from "../scanners/normalize.js";
 import { run } from "../util/exec.js";
+import { scoreFindings } from "./cvss.js";
 
 // ---------------------------------------------------------------------------
 // Threat-model aware severity
@@ -16,11 +18,35 @@ const shift = (s: Severity, by: number): Severity => {
 /** Categories that matter more when the code faces the internet. */
 const REMOTE_CATEGORIES = /A01|A05|A07|CWE-(79|89|78|77|918|22|352|601|287|862|863|639)\b/;
 
+const lower = (a: Severity, b: Severity): Severity => (severityRank(a) < severityRank(b) ? a : b);
+
 /**
- * Deterministic re-weighting by exposure. Verification and severity stay
- * separate: this only moves severity by one step, never confirms a finding.
+ * The severity of a confirmed finding, from what an attack needs: nothing and no login is high; one or
+ * two conditions, or a login, is medium; more, or access to the machine, is low. At most one step below
+ * what was claimed, because text in the scanned code may have talked the verifier down. Never above
+ * `weighed`, and critical only when it was claimed: exposure alone does not make a finding critical.
  */
-export function weighSeverity(f: Finding, project: ProjectFacts | null): Severity {
+export function rateVerified(claimed: Severity, weighed: Severity, v: { preconditions?: string[]; access: NonNullable<LedgerEntry["verification"]>["access"] }): Severity {
+  const n = v.preconditions?.length ?? 0;
+  const derived: Severity = v.access === "local" || n > 2 ? "low" : v.access === "none" && n === 0 ? "critical" : "medium";
+  const most = weighed === "critical" && claimed !== "critical" ? "high" : weighed;
+  const rated = lower(most, derived);
+  const least = lower(most, shift(claimed, -1));
+  return severityRank(rated) < severityRank(least) ? least : rated;
+}
+
+/**
+ * Deterministic re-weighting by exposure, one step at most, and by what a verifier said an attack
+ * needs. It never confirms a finding.
+ */
+export function weighSeverity(f: Finding & Pick<LedgerEntry, "verification">, project: ProjectFacts | null): Severity {
+  const weighed = weighExposure(f, project);
+  const v = f.verification;
+  if (v?.verdict !== "true_positive" || !v.access || f.category === "malicious-package" || f.knownExploited || isSecretFinding(f)) return weighed;
+  return rateVerified(f.scannerSeverity, weighed, { preconditions: v.preconditions, access: v.access });
+}
+
+function weighExposure(f: Finding, project: ProjectFacts | null): Severity {
   let sev = f.scannerSeverity;
   if (!project) return sev;
   const tags = [...f.owaspTop10, ...f.cwe].join(" ");
@@ -127,7 +153,7 @@ function dueDate(from: Date, sev: Severity, cfg: Config): string {
 export async function mergeScan(
   ledger: Ledger,
   findings: Finding[],
-  opts: { cfg: Config; project: ProjectFacts | null; suppressions: Suppressions; root: string; completeTools: string[]; missingPacks?: string[] },
+  opts: { cfg: Config; project: ProjectFacts | null; suppressions: Suppressions; root: string; completeTools: string[]; missingPacks?: string[]; threatModel?: ThreatModel | null },
 ): Promise<MergeSummary> {
   const now = new Date();
   const iso = now.toISOString();
@@ -142,7 +168,8 @@ export async function mergeScan(
     const existing = byFp.get(f.fingerprint);
     // Without an answer this time, the earlier one stands: a failed download must not lower a rating.
     const knownExploited = f.knownExploited ?? existing?.knownExploited;
-    const severity = weighSeverity({ ...f, knownExploited }, opts.project);
+    // The verifier's answer stands too, or this scan would undo the rating it led to.
+    const severity = weighSeverity({ ...f, knownExploited, verification: existing?.verification }, opts.project);
     if (existing) {
       if (knownExploited && !existing.knownExploited && existing.dueAt) {
         const due = dueDate(now, severity, opts.cfg);
@@ -199,8 +226,23 @@ export async function mergeScan(
       }
     }
   }
+  scoreFindings(ledger, opts.project, opts.threatModel ?? null);
   ledger.updatedAt = iso;
   return summary;
+}
+
+/** Rates a finding again after it was verified, and moves its deadline along. Returns the old severity when it changed. */
+export function rerate(f: LedgerEntry, project: ProjectFacts | null, cfg: Config): Severity | null {
+  const before = f.severity;
+  const now = weighSeverity(f, project);
+  if (now === before) return null;
+  f.severity = now;
+  if (f.dueAt) {
+    // From the day the clock started, which for a reopened finding is not firstSeen.
+    const start = Date.parse(f.dueAt) - (cfg.triage.slaDays[before] ?? 90) * 86_400_000;
+    f.dueAt = dueDate(new Date(start), now, cfg);
+  }
+  return before;
 }
 
 /** Mark every open finding as baseline (known debt); returns how many were marked. */
@@ -213,11 +255,19 @@ export function markBaseline(ledger: Ledger): number {
   return n;
 }
 
-/** Findings that fail a scan: open, at or above the severity, and not baseline unless asked. */
+/** Below this, the agent that reported a finding had not settled it. */
+const SURE_ENOUGH = 4;
+/** A guess of the agent that read the code, which nobody has checked yet. Listed, and no reason to fail a scan. */
+export const onlyGuessed = (f: LedgerEntry): boolean => f.confidence !== undefined && f.confidence < SURE_ENOUGH && !f.verification;
+
+/** Findings that fail a scan: open, at or above the severity, more than a guess, and not baseline unless asked. */
 export function failingFindings(ledger: Ledger, minRank: (f: LedgerEntry) => boolean, includeBaseline = false): LedgerEntry[] {
-  return openFindings(ledger).filter((f) => minRank(f) && (includeBaseline || !f.baseline));
+  return openFindings(ledger).filter((f) => minRank(f) && !onlyGuessed(f) && (includeBaseline || !f.baseline));
 }
 
 export function openFindings(ledger: Ledger): LedgerEntry[] {
   return ledger.findings.filter((f) => f.status === "open" || f.status === "triaged" || f.status === "reopened");
 }
+
+/** Findings an agent can check by reading your code: not those in a package. */
+export const needsVerifier = (f: Pick<LedgerEntry, "file" | "packageName">): boolean => !!f.file && !f.packageName;

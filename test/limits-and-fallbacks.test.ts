@@ -257,6 +257,8 @@ describe("agents", () => {
     const t = { id: "T1", threat: "theft", stride: ["tampering"], actor: "insider", impact: "high", likelihood: "likely", status: "unmitigated" };
     const tm = ThreatModel.parse({ system: "shop", context: "", threats: [t], provenance: { mode: "bootstrap", date: "" } });
     expect(threatContext(tm, ProjectFacts.parse({ name: "x", detectedAt: "" }))).toContain("- T1 [high/likely] theft (actor insider)");
+    const entry = { name: "Admin API", description: "", trustBoundary: "office network -> admin", reach: "internal" };
+    expect(threatContext({ ...tm, entryPoints: [entry] } as never, null)).toContain("- Admin API [internal] office network -> admin\nThreats:\n- T1");
     expect(threatContext(null, null)).toBe("(no threat model yet)");
     vi.stubEnv("LEVI_SKILLS", "");
     write(skillsHome(), { [`${TOB_COMMIT}/plugins/p/skills/s/SKILL.md`]: "" });

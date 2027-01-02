@@ -11,7 +11,7 @@ import { openDraftPr } from "../git/pull-request.js";
 import { commitAll, commitCount, createWorktree, discardChanges, exportPatches, removeWorktree, runStamp, type Worktree } from "../git/worktree.js";
 import type { Plan, PlanItem, RefTarget } from "../plan/plan.js";
 import { scanRepo } from "../scanners/run.js";
-import { HUNT_TOOL } from "../triage/hunt.js";
+import { hasNoRule } from "../triage/hunt.js";
 import { mergeScan, openFindings } from "../triage/ledger.js";
 import { runUsage } from "../util/events.js";
 import { formatUsage } from "../util/event-print.js";
@@ -367,10 +367,11 @@ export async function applyPlan(root: string, plan: Plan, planFile: string, opts
         suppressions: state.suppressions(),
         root: wt.path,
         completeTools: outcome.completeTools,
+        threatModel: state.threatModel(),
         missingPacks: outcome.missingPacks,
       });
-      // A scanner cannot say that what an agent found is gone; the fix was checked before it was committed.
-      after = countBySeverity(openFindings(copy).filter((f) => !(f.tool === HUNT_TOOL && f.fix?.commit && f.fix.branch === wt.branch)));
+      // A scanner cannot say that what an agent or a report found is gone; the fix was checked before it was committed.
+      after = countBySeverity(openFindings(copy).filter((f) => !(hasNoRule(f) && f.fix?.commit && f.fix.branch === wt.branch)));
     } catch (e) {
       log.warn(`rescan failed: ${(e as Error).message}`);
     }

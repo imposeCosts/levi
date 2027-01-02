@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import os from "node:os";
+import { baseVector } from "../util/cvss.js";
 import type { LedgerEntry } from "../config/schema.js";
 import { redact } from "../util/events.js";
 import { run } from "../util/exec.js";
@@ -106,13 +107,18 @@ const fixed = (c: Commit) => {
   const m = /^(.+) at (.+):(\d+|\?)\nlevi-finding: (\S+)\n*([\s\S]*)$/.exec(c.body);
   if (!c.subject.startsWith("fix(security): ") || !m) return null;
   const at = m[5]!.search(/^(Regression test|Tests)\b/m);
+  // levi's own last lines.
+  const end = /(?:\nBrowser: (.+))?(?:\nAttack: (.+))?$/.exec(m[5]!.trimEnd())!;
+  const text = m[5]!.trimEnd().slice(0, end.index);
   return {
     title: c.subject.slice(15),
     rule: m[1]!,
     place: `${m[2]}${m[3] === "?" ? "" : `:${m[3]}`}`,
     id: m[4]!,
-    change: (at < 0 ? m[5]! : m[5]!.slice(0, at)).trim(),
-    test: at < 0 ? "" : m[5]!.slice(at).trim(),
+    change: (at < 0 ? text : text.slice(0, at)).trim(),
+    test: at < 0 ? "" : text.slice(at).trim(),
+    browser: end[1],
+    attack: end[2],
   };
 };
 const bumped = (c: Commit) => {
@@ -192,12 +198,14 @@ export async function prBody(cwd: string, base: string, branch: string, notes: s
         .slice(0, 2)
         .filter((c) => /^CWE-\d+$/.test(c))
         .map((c) => `[${c}](https://cwe.mitre.org/data/definitions/${c.slice(4)}.html)`);
+      // Only the base: who can reach the system and what it holds are nobody else's business.
+      const score = e?.cvss ? `CVSS ${e.cvss.source === "estimate" ? "about " : ""}${e.cvss.base.toFixed(1)} (${code(baseVector(e.cvss.vector), 200)})` : "";
       const p = parts(f.change);
       const plain = !!(p.Problem || p.Fix);
       // An agent's finding ends with how to attack it: that does not belong in public before the fix is merged.
       const found = (e?.message ?? "").replace(/ ?\bHow: [\s\S]*$/, "");
       const say = (title: string, text: string | undefined, max = 900) => (text ? out.push("", `**${title}** ${prose(text, max)}`) : 0);
-      out.push("", `### ${i + 1}. ${prose(e?.title ?? f.title, 200)}`, "", [e?.severity ? `Severity: **${e.severity}**` : "", ...cwe, code(f.place, 200)].filter(Boolean).join(" · "));
+      out.push("", `### ${i + 1}. ${prose(e?.title ?? f.title, 200)}`, "", [e?.severity ? `Severity: **${e.severity}**` : "", score, ...cwe, code(f.place, 200)].filter(Boolean).join(" · "));
       say("What was wrong.", p.Problem ?? (found !== e?.title ? found : ""));
       say("What it could lead to.", p.Impact);
       say("How it is fixed.", p.Fix ?? (plain ? p.Details : (p.Details ?? f.change)));
@@ -218,6 +226,8 @@ export async function prBody(cwd: string, base: string, branch: string, notes: s
         const why = /^Regression test: none — ([\s\S]*)$/.exec(f.test)?.[1];
         out.push("", why ? `**No automated test proves this fix.** Reason: ${prose(why, 400)}` : f.test ? `**Test.** ${prose(f.test, 400)}` : "**No automated test proves this fix.**");
       }
+      say("In a browser.", f.browser, 400);
+      say("Attacked.", f.attack, 400);
       say("Check it by hand.", p["Check by hand"], 400);
       if (plain && (found || p.Details)) {
         out.push("", "<details><summary>Technical details</summary>", "");

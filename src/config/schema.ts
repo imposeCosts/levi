@@ -206,7 +206,9 @@ export const Config = z.object({
        * costs about half.
        */
       hunt: z.object({ enabled: z.boolean().default(true), maxBatches: z.number().int().min(1).max(200).default(12), passes: z.number().int().min(1).max(3).default(2) }).prefault({}),
-      /** What to do with split votes: drop (precision) or keep (recall). */
+      /** Code findings that agents check per scan, most severe first; the rest follow on the next scan. */
+      maxVerify: z.number().int().min(1).max(1000).default(60),
+      /** What to do with split votes: drop (precision) or keep (recall). High and critical findings are always kept. */
       noiseTolerance: z.enum(["precision", "recall"]).default("precision"),
       /** Days to remediate per severity; drives due dates in findings.json. */
       slaDays: z.record(Severity, z.number().int().positive()).default({ critical: 7, high: 30, medium: 90, low: 180, info: 365 }),
@@ -241,6 +243,11 @@ export const Config = z.object({
       retries: z.number().int().min(0).max(3).default(1),
       /** Blind second-agent review of every patch before it is committed. */
       review: z.boolean().default(true),
+      /**
+       * Another agent looks for a way around a patch that passed its checks. Only one that levi can
+       * show, in a browser or with a test, rejects the patch. high: for high and critical findings.
+       */
+      attack: z.enum(["high", "all", "off"]).default("high"),
       /** argv for the test command, e.g. ["npm", "test"]. Detected by `init`. */
       testCommand: z.array(z.string()).optional(),
       /** In a monorepo, gate a fix on its own workspace package's tests (a command levi builds) instead of the whole suite. */
@@ -538,6 +545,8 @@ export const ThreatModel = z.object({
         /** Who can reach this entry point: a public API and an internal admin page can live in one system. */
         reach: z.enum(["internet", "internal", "local", "unknown"]).catch("unknown").default("unknown"),
         reachableAssets: z.array(z.string()).default([]),
+        /** The files that handle it, so that agents read them together. */
+        files: z.array(z.string()).default([]),
       }),
     )
     .default([]),
@@ -603,8 +612,15 @@ export const Finding = z.object({
   absorbed: z.array(z.string()).default([]),
   /** For what an agent found by reading: the file's hash, and the commit, when an agent last saw it there. */
   checked: z.object({ file: z.string(), head: z.string().optional() }).optional(),
+  /** The CVSS vector of the advisory. `score` for versions that levi does not calculate (4.0). */
+  publishedCvss: z.object({ vector: z.string(), score: z.number().optional() }).optional(),
+  /** 1 to 10: how sure the agent is that found it by reading. */
+  confidence: z.number().optional(),
 });
 export type Finding = z.infer<typeof Finding>;
+
+/** Who can carry out an attack: anyone who reaches the system, a user, an administrator, or someone on the machine. */
+export const VerifiedAccess = z.enum(["none", "login", "admin", "local"]);
 
 export const LedgerEntry = Finding.extend({
   status: FindingStatus,
@@ -620,8 +636,19 @@ export const LedgerEntry = Finding.extend({
       verdict: z.enum(["true_positive", "false_positive", "needs_manual_review"]),
       votes: z.object({ tp: z.number(), fp: z.number(), unsure: z.number() }),
       rationale: z.string(),
+      /** What rules a false positive out: "file:line" of the protection, or an exclusion ("E3"). */
+      refutedBy: z.string().optional(),
+      /** Where the attacker's input comes in, as file:line. */
+      firstLink: z.string().optional(),
+      /** What has to be true for an attack to work, and who can carry it out. Absent: the verifier did not say. */
+      preconditions: z.array(z.string()).optional(),
+      access: VerifiedAccess.optional(),
+      /** The CVSS 3.1 base vector that the verifier gave. */
+      cvss: z.string().optional(),
     })
     .optional(),
+  /** CVSS in this project (triage/cvss.ts): `base` is the vulnerability by itself, `score` adds who can reach it and what is behind it. */
+  cvss: z.object({ vector: z.string(), score: z.number(), base: z.number(), source: z.enum(["advisory", "verifier", "estimate"]), why: z.array(z.string()) }).optional(),
   fix: z.object({ branch: z.string(), commit: z.string().optional(), patch: z.string().optional() }).optional(),
   /** Whether your code reaches the vulnerable part of this package, as an agent traced it. Says where to look first, nothing more. */
   reachability: z.object({ verdict: z.enum(["reachable", "not-found", "unknown"]), path: z.array(z.string()), why: z.string(), version: z.string(), at: z.string() }).optional(),

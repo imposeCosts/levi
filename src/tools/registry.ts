@@ -37,9 +37,10 @@ import { clip, wrapUntrusted } from "../util/untrusted.js";
  *  - reachability: checks whether the project reaches a known vulnerability (read-only)
  *  - hunt:         reads the project's own code and looks for vulnerabilities (read-only)
  *  - pipeline:     follows secrets and untrusted input through CI workflows (read-only)
+ *  - attack:       looks for a way around a patch and writes two tests that show it; levi runs them and throws them away (test paths only)
  *  - browser:      writes the steps that show a vulnerability in a browser; levi carries them out (read-only)
  */
-export const Role = z.enum(["threat-model", "verify", "fix", "test", "review", "deps", "plan", "upgrade", "chat", "malware", "tooling", "reachability", "pipeline", "hunt", "browser"]);
+export const Role = z.enum(["threat-model", "verify", "fix", "test", "review", "deps", "plan", "upgrade", "chat", "malware", "tooling", "reachability", "pipeline", "hunt", "browser", "attack"]);
 export type Role = z.infer<typeof Role>;
 
 export interface ToolContext {
@@ -101,7 +102,7 @@ function applyEdit(ctx: ToolContext, p: string, oldText: string, newText: string
   return `edited ${p}`;
 }
 
-const READ_ROLES: Role[] = ["threat-model", "verify", "fix", "test", "review", "deps", "plan", "upgrade", "chat", "malware", "tooling", "reachability", "pipeline", "hunt", "browser"];
+const READ_ROLES: Role[] = ["threat-model", "verify", "fix", "test", "review", "deps", "plan", "upgrade", "chat", "malware", "tooling", "reachability", "pipeline", "hunt", "browser", "attack"];
 
 export const TOOLS: ToolDef[] = [
   def({
@@ -236,7 +237,7 @@ export const TOOLS: ToolDef[] = [
     name: "write_test_file",
     description:
       "Create or edit a TEST file (e.g. tests/..., *.test.ts, test_*.py, *_test.go). Replace exactly one occurrence of old_text with new_text, or pass an empty old_text to create a new file. Any path that is not a test file is refused.",
-    roles: ["test"],
+    roles: ["test", "attack"],
     // Not a built-in equivalent: Claude Code / Codex get no write tool of their own for this role.
     schema: z.object({ path: z.string(), old_text: z.string(), new_text: z.string() }),
     run: async (ctx, { path: p, old_text, new_text }) => {
@@ -248,8 +249,8 @@ export const TOOLS: ToolDef[] = [
   def({
     name: "run_test_files",
     description:
-      "Run the given test files with the project's test command and return the exit code and the end of the output. The code under test already contains the patch, so a correct regression test passes here.",
-    roles: ["test"],
+      "Run the given test files with the project's test command and return the exit code and the end of the output. The code under test already contains the patch, so a correct regression test passes here, and a test of an attack that gets past the patch fails.",
+    roles: ["test", "attack"],
     schema: z.object({ files: z.array(z.string()).min(1).max(10) }),
     run: async (ctx, { files }) => {
       const rel = files.map((f) => visiblePath(ctx, f).rel);
@@ -320,7 +321,7 @@ export const TOOLS: ToolDef[] = [
 // What the programs say is only a place: the text of each line comes from the project itself, through
 // visiblePath, so that an answer cannot show an ignored file.
 function CODE_TOOLS(): ToolDef[] {
-  const roles: Role[] = ["threat-model", "hunt", "verify", "fix", "review", "plan", "upgrade", "chat", "reachability", "browser"];
+  const roles: Role[] = ["threat-model", "hunt", "verify", "fix", "review", "plan", "upgrade", "chat", "reachability", "browser", "attack"];
   const symbol = z.string().min(1).max(200).describe("Name of a function or method, without brackets");
   const file = z.string().max(400).optional().describe("The file it is defined in, when several have the name");
   const at = (ctx: ToolContext, rel: string, line: number): string | null => {

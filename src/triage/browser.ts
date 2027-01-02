@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Backend } from "../agents/backend.js";
 import { extractJson } from "../agents/parse.js";
-import { browserPrompt, browserSystem, threatContext } from "../agents/prompts.js";
+import { browserPrompt, browserSystem, type PatchToAttack, threatContext } from "../agents/prompts.js";
 import { backendFor } from "../agents/router.js";
 import { browserUnavailable, withApp } from "../browser/app.js";
 import type { Page } from "../browser/chrome.js";
@@ -30,9 +30,9 @@ const ROUNDS = 4;
 const VISIBLE = new Set([22, 23, 73, 78, 79, 80, 89, 94, 200, 284, 285, 287, 306, 352, 425, 434, 601, 639, 862, 863, 915, 918, 1336].map((n) => `CWE-${n}`));
 export const inBrowser = (f: Pick<LedgerEntry, "cwe" | "file" | "packageName">): boolean => !!f.file && !f.packageName && f.cwe.some((c) => VISIBLE.has(c));
 
-const Answer = z.union([z.object({ testable: z.literal(false), why: z.string().default("") }), Proof.extend({ testable: z.literal(true) })]);
+const Answer = z.union([z.object({ testable: z.literal(false), why: z.string().default(""), suspected: z.string().optional() }), Proof.extend({ testable: z.literal(true) })]);
 
-export type Shown = { proof: Proof; why: string } | { proof: null; why: string };
+export type Shown = { proof: Proof; why: string } | { proof: null; why: string; suspected?: string };
 
 export interface BrowserAgent {
   backend: Backend;
@@ -41,18 +41,18 @@ export interface BrowserAgent {
   context: string;
 }
 
-/** Lets the agent try. `proof` is a script that levi has seen working. */
-export async function prove(page: Page, f: LedgerEntry, a: BrowserAgent): Promise<Shown> {
+/** Lets the agent try, also to get past a `patch`. `proof` is a script that levi has seen working. */
+export async function prove(page: Page, f: LedgerEntry, a: BrowserAgent, patch?: PatchToAttack): Promise<Shown> {
   let feedback = "";
   let why = "";
   for (let round = 1; round <= ROUNDS; round++) {
     const r = await a.backend.run({
       role: "browser",
       system: browserSystem(),
-      prompt: browserPrompt(f, a.context, feedback),
+      prompt: browserPrompt(f, a.context, feedback, patch),
       ctx: a.ctx,
       stateRoot: a.stateRoot,
-      label: `browser ${f.fingerprint.slice(0, 16)} ${f.ruleId} round ${round}`,
+      label: `${patch ? "attack in the " : ""}browser ${f.fingerprint.slice(0, 16)} ${f.ruleId} round ${round}`,
     });
     let answer: z.infer<typeof Answer>;
     try {
@@ -62,7 +62,8 @@ export async function prove(page: Page, f: LedgerEntry, a: BrowserAgent): Promis
       feedback = `Your answer was not in the format asked for: ${(e as Error).message.slice(0, 600)}`;
       continue;
     }
-    if (!answer.testable) return { proof: null, why: plain(answer.why, 300) || "the agent sees no way to test it in a browser" };
+    if (!answer.testable)
+      return { proof: null, why: plain(answer.why, 300) || "the agent sees no way to test it in a browser", ...(answer.suspected?.trim() ? { suspected: plain(answer.suspected, 600) } : {}) };
     const { exploit, normal } = answer;
     const wrong = wrongEvidence(f.cwe, exploit.evidence);
     if (wrong) {

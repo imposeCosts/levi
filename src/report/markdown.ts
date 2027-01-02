@@ -2,7 +2,8 @@ import type { Ledger, LedgerEntry } from "../config/schema.js";
 import { SEVERITY_ORDER } from "../config/schema.js";
 import { asvsLabel, top10Label } from "../owasp/mapping.js";
 import { otherPlace } from "../scanners/normalize.js";
-import { openFindings } from "../triage/ledger.js";
+import { needsVerifier, onlyGuessed, openFindings } from "../triage/ledger.js";
+import { cvssText } from "../triage/cvss.js";
 import { browserText } from "../triage/browser.js";
 import { reachText, workOrder } from "../triage/reachability.js";
 import { usageText } from "../deps/usage.js";
@@ -10,11 +11,13 @@ import { timeToFix, timeToFixLines } from "./progress.js";
 
 const esc = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, " ");
 
+const placeOf = (f: LedgerEntry): string => (f.packageName ? `${f.packageName}@${f.packageVersion}` : f.file ? `${f.file}:${f.line ?? "?"}` : (otherPlace(f) ?? "?"));
+
 export function findingRow(f: LedgerEntry): string {
-  const where = f.packageName ? `${f.packageName}@${f.packageVersion}` : f.file ? `${f.file}:${f.line ?? "?"}` : (otherPlace(f) ?? "?");
+  const where = placeOf(f);
   const overdue = f.dueAt && new Date(f.dueAt) < new Date() ? " ⚠ overdue" : "";
-  const usage = browserText(f) ?? reachText(f) ?? usageText(f.usage);
-  return `| ${f.severity}${f.knownExploited ? " (exploited)" : ""} | ${esc(f.title).slice(0, 90)}${usage ? ` _(${esc(usage)})_` : ""} | \`${esc(where)}\` | ${f.owaspTop10.join(", ") || "—"} | ${f.status} | ${f.dueAt ?? "—"}${overdue} | ${esc(f.ownerHint ?? "—").slice(0, 40)} | \`${f.fingerprint}\` |`;
+  const usage = browserText(f) ?? reachText(f) ?? usageText(f.usage) ?? (onlyGuessed(f) ? "a guess, not checked yet" : undefined);
+  return `| ${f.severity}${f.knownExploited ? " (exploited)" : ""} | ${cvssText(f.cvss) ?? "—"} | ${esc(f.title).slice(0, 90)}${usage ? ` _(${esc(usage)})_` : ""} | \`${esc(where)}\` | ${f.owaspTop10.join(", ") || "—"} | ${f.status} | ${f.dueAt ?? "—"}${overdue} | ${esc(f.ownerHint ?? "—").slice(0, 40)} | \`${f.fingerprint}\` |`;
 }
 
 export function ledgerReport(ledger: Ledger, title: string, extra: string[] = []): string {
@@ -30,6 +33,8 @@ export function ledgerReport(ledger: Ledger, title: string, extra: string[] = []
   if (notCalled) out.push(`- Vulnerable Go code that nothing calls today: **${notCalled}** (look at the others first)`);
   const reached = open.filter((f) => f.reachability?.verdict === "reachable").length;
   if (reached) out.push(`- Vulnerable packages whose weak spot your code reaches, as an agent traced it: **${reached}** (listed first)`);
+  const unchecked = open.filter((f) => needsVerifier(f) && !f.verification).length;
+  if (unchecked) out.push(`- Code findings that no agent has checked yet: **${unchecked}**`);
   const counts = (st: string) => ledger.findings.filter((f) => f.status === st).length;
   out.push(
     `- Fixed: ${counts("fixed")} · Accepted risk: ${counts("accepted")} · False positive: ${counts("false_positive")}`,
@@ -53,8 +58,24 @@ export function ledgerReport(ledger: Ledger, title: string, extra: string[] = []
     for (const [k, v] of [...asvs.entries()].sort((a, b) => Number(a[0].slice(1)) - Number(b[0].slice(1)))) out.push(`| ${asvsLabel(k)} | ${v} |`);
     out.push("");
   }
-  out.push("## Open findings", "", "| severity | title | location | OWASP | status | due | owner | fingerprint |", "|---|---|---|---|---|---|---|---|");
+  out.push("## Open findings", "", "| severity | CVSS | title | location | OWASP | status | due | owner | fingerprint |", "|---|---|---|---|---|---|---|---|---|");
   for (const f of open) out.push(findingRow(f));
   out.push("");
+  const scored = open.filter((f) => f.cvss);
+  if (scored.length) {
+    out.push(
+      "## CVSS",
+      "",
+      "The score is for this project: who can reach the place and what is behind it, from your project profile and threat model. In brackets: the vulnerability by itself. `~` is an estimate from the kind of weakness alone. The severity above is levi's own and decides what fails a scan.",
+      "",
+      ...(scored.length < open.length
+        ? [`${open.length - scored.length} open finding(s) have no score: they are settings, outdated or malicious packages, or a kind of weakness that says too little.`, ""]
+        : []),
+      "| CVSS | finding | vector | based on |",
+      "|---|---|---|---|",
+      ...scored.map((f) => `| ${cvssText(f.cvss)} | ${f.packageName ? "" : `\`${esc(placeOf(f))}\` `}${esc(f.title).slice(0, 90)} | \`${f.cvss!.vector}\` | ${esc(f.cvss!.why.join("; "))} |`),
+      "",
+    );
+  }
   return out.join("\n");
 }

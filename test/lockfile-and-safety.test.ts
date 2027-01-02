@@ -10,7 +10,7 @@ import { isSuppressed, weighSeverity } from "../src/triage/ledger.js";
 import { strippedEnv } from "../src/util/exec.js";
 import { confine } from "../src/util/paths.js";
 import { wrapUntrusted } from "../src/util/untrusted.js";
-import { applyVotes } from "../src/commands/scan.js";
+import { applyVotes } from "../src/triage/verify.js";
 
 const parse = (file: string, text: string) => LOCKFILES.find((l) => l.file === file)!.parse(text);
 
