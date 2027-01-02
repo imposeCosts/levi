@@ -9,7 +9,8 @@ Each finding is handed to the fix agent inside a git worktree. The agent is told
 3. **Regression test** (a separate test-writer agent; see below). It must fail without the patch and pass with it.
 4. **Test suite.** The configured test command passes. This applies only when the suite passed before the change. In a monorepo (pnpm/npm/yarn workspaces, `go.work`, Cargo workspaces) the gate runs the tests of the finding's own package, with that package's own before-the-change result (`fix.workspaceTests`).
 5. **Browser**, when `browser.start` is set and the vulnerability shows in a page. An exploit that worked before the patch must fail with it, and normal use of the page must still work ([below](#in-a-real-browser)).
-6. **Blind review.** A second agent sees only the diff (patch and test) and the file:line/category. It never sees the finding text, so it cannot be steered by it. It must accept. levi uses another backend than the fixer's when one is available. When the same model wrote and reviewed a patch, the terminal, the report and the pull request say so: that is a separate run, but not an independent second opinion.
+6. **Attack on the patch**, for high and critical findings. Another agent looks for a way around it ([below](#an-attack-on-the-patch)). Only a way that levi has seen working rejects the patch.
+7. **Blind review.** A second agent sees only the diff (patch and test) and the file:line/category. It never sees the finding text, so it cannot be steered by it. It must accept. levi uses another backend than the fixer's when one is available. When the same model wrote and reviewed a patch, the terminal, the report and the pull request say so: that is a separate run, but not an independent second opinion.
 
 If a gate rejects a patch, the change is discarded and the reason goes back to the agent (`fix.retries`). Commits are made as `levi <levi@localhost>` and carry a `levi-finding:` trailer, plus a line saying which regression test proves the fix (or why there is none). levi never merges; you review the branch or the draft PR.
 
@@ -41,6 +42,26 @@ fix:
 
 Secret findings (gitleaks) skip this step, because there is no behaviour to test; rotate the secret instead.
 
+## An attack on the patch
+
+A patch can stop the input from the finding and let the next one through. So another agent (role `attack`, a strong model, on another backend than the fixer's when there is one) gets the finding and the patch, and looks for a way around it. What it says decides nothing. levi runs what it wrote:
+
+- **In the browser**, when the exploit was shown there before the patch: a new exploit, judged like the first one.
+- **With two tests**, when a regression test proved the patch: an attack, and harmless use of the same entry point. levi runs both on the patched code and on the old code. The attack must get through both times, and harmless use must work both times. The attack test has to say in agreed words that the harm happened, so a patch that refuses the input with an error is not taken for a broken one.
+
+An attack that works sends the patch back to the fix agent, and the next patch has to stop it too. The two tests are not committed; the test writer is asked to cover the input in the regression test.
+
+When the agent suspects a way and cannot show it, the patch goes on. The report in `.levi/` says what it suspects. The commit and the pull request only say that there is a suspicion, because they can be public: **read the report before you merge.**
+
+If nothing can be run (no browser and no proven test), there is no attack.
+
+```yaml
+fix:
+  attack: high    # high = high and critical findings; all; off
+```
+
+It costs about one more run of a strong model per fix.
+
 ## In a real browser
 
 For vulnerabilities that show in a web page (cross-site scripting, open redirects, missing access checks, injection whose result a visitor sees), levi can try the attack on your running app. It is off until you say how to start the app:
@@ -66,7 +87,7 @@ How it works:
 3. levi decides whether it worked. The exploit must show its evidence, normal use must work and must not show it. Each run has a new random word in it, so nothing left from before counts. Cross-site scripting counts only when a script really ran, an open redirect only when the browser was sent to the attacker's host.
 4. After a patch, the same scripts run again. If the exploit still works, the page is broken or the app no longer starts, the patch is rejected and the agent is told why.
 
-If the exploit cannot be shown on the old code, the patch passes through the other gates as before, and the report says that no browser checked it. **"Not shown" does not mean safe**, and never closes a finding or lowers its severity. The browser repeats the exploit that worked; it does not look for ways around the patch.
+If the exploit cannot be shown on the old code, the patch passes through the other gates as before, and the report says that no browser checked it. **"Not shown" does not mean safe**, and never closes a finding or lowers its severity. The browser repeats the exploit that worked; [the next step](#an-attack-on-the-patch) looks for ways around the patch.
 
 ```bash
 levi validate                   # try the most severe open findings; exits 2 when one works, 1 when nothing could be tried

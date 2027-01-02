@@ -18,6 +18,7 @@ import { ledgerReport } from "../report/markdown.js";
 import { type RegressionTestResult, writeRegressionTest } from "../testgen/writer.js";
 import { nextSteps } from "../fix/next-steps.js";
 import { neverFixed, scopeViolations } from "../fix/scope.js";
+import { type AttackTests, attacks, attackWithTests, repeatAttack, sourceOf } from "../fix/attack.js";
 import { acceptsOptions } from "../fix/option-injection.js";
 import { countReviews, type Reviewed, reviewedBy, reviewNote } from "../fix/reviewed.js";
 import { rescanFiles } from "../scanners/run.js";
@@ -28,7 +29,7 @@ import { HUNT_TOOL, stillThere } from "../triage/hunt.js";
 import { openFindings } from "../triage/ledger.js";
 import type { ToolContext } from "../tools/registry.js";
 import { agentBadge } from "../util/agent-ui.js";
-import { log } from "../util/log.js";
+import { log, plain } from "../util/log.js";
 
 export interface FixOptions {
   backend?: BackendName;
@@ -52,6 +53,8 @@ export interface Attempt {
   regressionTest?: RegressionTestResult;
   /** What a browser showed before and after the patch, when browser.start is set. */
   browser?: string;
+  /** What came of looking for a way around the patch. Can describe an attack, so it stays in the local report. */
+  attack?: string;
   /** Set on a committed fix. */
   reviewed?: Reviewed;
 }
@@ -116,6 +119,7 @@ export async function fix(root: string, opts: FixOptions): Promise<number> {
     `- Review: ${reviews || (cfg.fix.review ? "no patch was accepted" : "not reviewed (`fix.review` is off)")}`,
     "",
     ...(results.some((r) => r.browser) ? [...results.filter((r) => r.browser).map((r) => `- In a browser, \`${r.location}\`: ${r.browser!.replace(/\s+/g, " ")}`), ""] : []),
+    ...(results.some((r) => r.attack) ? [...results.filter((r) => r.attack).map((r) => `- Attack on the patch, \`${r.location}\`: ${r.attack!.replace(/\s+/g, " ")}`), ""] : []),
     "| outcome | finding | location | commit | attempts | regression test | notes |",
     "|---|---|---|---|---|---|---|",
     ...lines,
@@ -171,6 +175,8 @@ export interface FixBackends {
   tester: Backend;
   /** levi picks the model for each finding (agents.routing). */
   perFinding?: boolean;
+  /** -b: this backend for everything. */
+  override?: BackendName;
 }
 
 /** The fixer, a reviewer on another backend where possible, and the regression-test writer. */
@@ -179,7 +185,7 @@ export async function fixBackends(cfg: Config, override?: BackendName): Promise<
   // A second opinion from another model where there is one; regression tests are a light task.
   const reviewer = cfg.fix.review ? await backendFor("review", cfg, { override, avoid: [backend.name] }) : backend;
   const tester = await backendFor("test", cfg, { override });
-  return { backend, reviewer, tester, perFinding: picksPerFinding(cfg, override) };
+  return { backend, reviewer, tester, perFinding: picksPerFinding(cfg, override), override };
 }
 
 /**
@@ -232,8 +238,9 @@ export async function fixFindings(
     if (backends.perFinding) log.info(`  ${fixers.length > 1 ? "lighter model first" : "strong model"}: ${d.why}`);
     // The reviewer is always a strong one, and another than the author's where there is one.
     const reviewerFor = async (wrote: BackendName) => (backends.perFinding && cfg.fix.review ? backendFor("review", cfg, { avoid: [wrote] }) : backends.reviewer);
+    const attackerFor = (wrote: BackendName) => backendFor("attack", cfg, { override: backends.override, avoid: [wrote] });
     const tell = (t: Told) => recordOutcome(state, f, d.level, t);
-    const r = await fixOne(f, { fixers, testers, reviewerFor, tell, ctx: { ...ctx, cfg: runCfg }, cfg: runCfg, context, stateRoot: state.root, gateOnTests: gate, known });
+    const r = await fixOne(f, { fixers, testers, reviewerFor, attackerFor, tell, ctx: { ...ctx, cfg: runCfg }, cfg: runCfg, context, stateRoot: state.root, gateOnTests: gate, known });
     results.push(r);
     const mark = r.outcome === "committed" ? "✓" : r.outcome === "false_positive" ? "·" : "✗";
     log.info(`  ${mark} ${r.outcome.padEnd(14)} ${r.location} ${r.title.slice(0, 60)}${r.outcome !== "committed" ? ` — ${r.detail.slice(0, 120)}` : ""}`);
@@ -305,6 +312,7 @@ async function fixOne(
     fixers: Backend[];
     testers: Backend[];
     reviewerFor: (wrote: BackendName) => Promise<Backend>;
+    attackerFor: (wrote: BackendName) => Promise<Backend>;
     tell: (t: Told) => void;
     ctx: ToolContext;
     cfg: Config;
@@ -330,6 +338,9 @@ async function fixOne(
 
   // The exploit as it works in a browser on the code before the patch: the patch has to stop it.
   let proof: Proof | null = null;
+  // Attacks that got past an earlier patch: the next one has to stop these as well.
+  const bypasses: Proof[] = [];
+  let bypassTests: AttackTests | null = null;
   if (cfg.browser.start?.length && inBrowser(f)) {
     try {
       const no = await browserUnavailable(env.stateRoot, cfg);
@@ -483,7 +494,7 @@ async function fixOne(
         stateRoot: env.stateRoot,
         fixFiles: files,
         diff: patch,
-        hint: testNote,
+        hint: bypassTests ? `${testNote ?? ""}\n\nAn earlier patch stopped the obvious input and not this one. Cover it too, in your own words:\n${sourceOf(bypassTests, "attack")}` : testNote,
         suiteGreenOnHead: env.gateOnTests,
       });
       if (regression.status !== "verified" && cfg.fix.regressionTests.required) {
@@ -509,9 +520,13 @@ async function fixOne(
     // The exploit that worked in a browser must fail now, and normal use of the page still work
     if (proof) {
       const p = proof;
-      const wrong = await withApp(cwd, cfg, (page) => replay(page, p)).catch(
-        (e: Error) => `With your change the app could not be checked in a browser, which worked before: ${e.message.slice(0, 600)}`,
-      );
+      const wrong = await withApp(cwd, cfg, async (page) => {
+        for (const x of [p, ...bypasses]) {
+          const no = await replay(page, x);
+          if (no) return no;
+        }
+        return null;
+      }).catch((e: Error) => `With your change the app could not be checked in a browser, which worked before: ${e.message.slice(0, 600)}`);
       if (wrong) {
         feedback = wrong;
         tell("rejected", "browser");
@@ -520,6 +535,56 @@ async function fixOne(
       }
       base.browser = "the exploit worked before the patch and fails with it; normal use of the page works";
     }
+
+    // Another agent looks for a way around the patch. Only one that levi has seen working rejects it.
+    let attackLine = "";
+    const again = bypassTests ? await repeatAttack(cwd, cfg, bypassTests) : null;
+    if (again) {
+      feedback = again;
+      base.attack = "an attack that got past an earlier patch was not stopped by the next one";
+      tell("rejected", "attack");
+      await discardChanges(cwd);
+      continue;
+    }
+    if (attacks(cfg, f) && (proof || regression?.status === "verified")) {
+      const where = proof ? "in a browser" : "with a test";
+      try {
+        const attacker = await env.attackerFor(wrote);
+        const change = await workingDiff(cwd);
+        let past: string | null = null;
+        let suspected: string | undefined;
+        if (proof) {
+          const stopped = [proof, ...bypasses];
+          const r = await withApp(cwd, cfg, (page) => prove(page, f, { backend: attacker, ctx, stateRoot: env.stateRoot, context: env.context }, { diff: change, stopped }));
+          if (r.proof) {
+            bypasses.push(r.proof);
+            past = `In a browser, another attack gets past your change. Its steps: ${JSON.stringify(r.proof.exploit.steps)}`;
+          } else suspected = r.suspected;
+        } else {
+          const r = await attackWithTests(f, { backend: attacker, ctx, stateRoot: env.stateRoot, diff: change });
+          if (r.outcome === "bypassed") {
+            bypassTests = r.tests;
+            past = `Another attack gets past your change: ${r.how}\nThis test shows it:\n${sourceOf(r.tests, "attack")}`;
+          } else if (r.outcome === "suspected") suspected = r.why;
+        }
+        if (past) {
+          log.info(`  attack: got past the patch ${where}`);
+          feedback = `${past}\nFix the cause, so that no input of this kind gets through, and not only this one.`;
+          base.attack = `got past a patch ${where}`;
+          tell("rejected", "attack");
+          await discardChanges(cwd);
+          continue;
+        }
+        base.attack = suspected ? `an agent suspects a way around this patch, and it could not be shown: ${suspected}` : `an agent looked for a way around the patch and could show none ${where}`;
+        // A commit can become public, and the way in may be real: only that there is a question.
+        attackLine = suspected
+          ? "an agent suspects a way around this patch, and it could not be shown. Read the local report of levi before you merge."
+          : `an agent looked for a way around this patch and could show none ${where}`;
+      } catch (e) {
+        base.attack = `not tried: ${(e as Error).message.slice(0, 300)}`;
+      }
+      log.info(`  attack: ${plain(base.attack, 200)}`);
+    } else base.attack = undefined;
 
     // Gate 5: blind review by a second agent that never sees the finding text
     const diff = await workingDiff(cwd);
@@ -560,7 +625,7 @@ async function fixOne(
         : `Regression test: none — ${regression?.detail ?? "not attempted"}`;
     const commit = await commitAll(
       cwd,
-      `fix(security): ${shortTitle(f.title)}\n\n${f.ruleId} at ${f.file}:${f.line ?? "?"}\nlevi-finding: ${f.fingerprint}\n\n${[explained(tag(text, "explain")), rationale ? `Details: ${rationale}` : ""].filter(Boolean).join("\n\n")}\n\n${testLine}${proof ? `\nBrowser: ${base.browser}` : ""}`,
+      `fix(security): ${shortTitle(f.title)}\n\n${f.ruleId} at ${f.file}:${f.line ?? "?"}\nlevi-finding: ${f.fingerprint}\n\n${[explained(tag(text, "explain")), rationale ? `Details: ${rationale}` : ""].filter(Boolean).join("\n\n")}\n\n${testLine}${proof ? `\nBrowser: ${base.browser}` : ""}${attackLine ? `\nAttack: ${attackLine}` : ""}`,
       cfg.output.commitDetails ? { agent: wrote, reviewer: by?.backend } : null,
     );
     tell("accepted");

@@ -8,7 +8,7 @@ import type { SandboxMounts } from "./sandbox.js";
 
 /** They read packages, skills and hooks that strangers wrote, some of them because they look malicious. */
 const FOREIGN: Role[] = ["malware", "tooling"];
-const EDITING: Role[] = ["fix", "test", "upgrade"];
+const EDITING: Role[] = ["fix", "test", "attack", "upgrade"];
 
 /** Whether the role's task is to change files. levi checks afterwards which files it changed. */
 export const mayEdit = (role: Role): boolean => EDITING.includes(role);

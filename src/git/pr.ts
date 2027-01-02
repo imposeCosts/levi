@@ -106,13 +106,18 @@ const fixed = (c: Commit) => {
   const m = /^(.+) at (.+):(\d+|\?)\nlevi-finding: (\S+)\n*([\s\S]*)$/.exec(c.body);
   if (!c.subject.startsWith("fix(security): ") || !m) return null;
   const at = m[5]!.search(/^(Regression test|Tests)\b/m);
+  // levi's own last lines.
+  const end = /(?:\nBrowser: (.+))?(?:\nAttack: (.+))?$/.exec(m[5]!.trimEnd())!;
+  const text = m[5]!.trimEnd().slice(0, end.index);
   return {
     title: c.subject.slice(15),
     rule: m[1]!,
     place: `${m[2]}${m[3] === "?" ? "" : `:${m[3]}`}`,
     id: m[4]!,
-    change: (at < 0 ? m[5]! : m[5]!.slice(0, at)).trim(),
-    test: at < 0 ? "" : m[5]!.slice(at).trim(),
+    change: (at < 0 ? text : text.slice(0, at)).trim(),
+    test: at < 0 ? "" : text.slice(at).trim(),
+    browser: end[1],
+    attack: end[2],
   };
 };
 const bumped = (c: Commit) => {
@@ -218,6 +223,8 @@ export async function prBody(cwd: string, base: string, branch: string, notes: s
         const why = /^Regression test: none — ([\s\S]*)$/.exec(f.test)?.[1];
         out.push("", why ? `**No automated test proves this fix.** Reason: ${prose(why, 400)}` : f.test ? `**Test.** ${prose(f.test, 400)}` : "**No automated test proves this fix.**");
       }
+      say("In a browser.", f.browser, 400);
+      say("Attacked.", f.attack, 400);
       say("Check it by hand.", p["Check by hand"], 400);
       if (plain && (found || p.Details)) {
         out.push("", "<details><summary>Technical details</summary>", "");

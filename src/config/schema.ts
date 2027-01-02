@@ -243,6 +243,11 @@ export const Config = z.object({
       retries: z.number().int().min(0).max(3).default(1),
       /** Blind second-agent review of every patch before it is committed. */
       review: z.boolean().default(true),
+      /**
+       * Another agent looks for a way around a patch that passed its checks. Only one that levi can
+       * show, in a browser or with a test, rejects the patch. high: for high and critical findings.
+       */
+      attack: z.enum(["high", "all", "off"]).default("high"),
       /** argv for the test command, e.g. ["npm", "test"]. Detected by `init`. */
       testCommand: z.array(z.string()).optional(),
       /** In a monorepo, gate a fix on its own workspace package's tests (a command levi builds) instead of the whole suite. */

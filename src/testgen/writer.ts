@@ -29,9 +29,9 @@ export interface RegressionTestResult {
 }
 
 /** File contents keyed by repo-relative path; null = file absent. */
-type Snapshot = Map<string, Buffer | null>;
+export type Snapshot = Map<string, Buffer | null>;
 
-function readWorking(cwd: string, files: string[]): Snapshot {
+export function readWorking(cwd: string, files: string[]): Snapshot {
   const snap: Snapshot = new Map();
   for (const f of files) {
     const abs = path.join(cwd, f);
@@ -40,7 +40,7 @@ function readWorking(cwd: string, files: string[]): Snapshot {
   return snap;
 }
 
-function readHead(cwd: string, files: string[]): Snapshot {
+export function readHead(cwd: string, files: string[]): Snapshot {
   const snap: Snapshot = new Map();
   for (const f of files) {
     try {
@@ -52,7 +52,7 @@ function readHead(cwd: string, files: string[]): Snapshot {
   return snap;
 }
 
-function writeSnapshot(cwd: string, snap: Snapshot): void {
+export function writeSnapshot(cwd: string, snap: Snapshot): void {
   for (const [f, content] of snap) {
     const abs = confineWrite(cwd, f);
     if (content === null) rmSync(abs, { force: true });
@@ -63,12 +63,20 @@ function writeSnapshot(cwd: string, snap: Snapshot): void {
   }
 }
 
-function sameAs(cwd: string, snap: Snapshot): boolean {
+export function sameAs(cwd: string, snap: Snapshot): boolean {
   for (const [f, content] of readWorking(cwd, [...snap.keys()])) {
     const want = snap.get(f) ?? null;
     if (content === null || want === null ? content !== want : !content.equals(want)) return false;
   }
   return true;
+}
+
+/** Undoes every change in the worktree that is not in `keep`, and puts `keep` back as it was. */
+export async function removeExtras(cwd: string, keep: Snapshot): Promise<void> {
+  const extra = (await changedFiles(cwd)).filter((x) => !keep.has(x));
+  writeSnapshot(cwd, readHead(cwd, extra));
+  if (extra.length) execFileSync("git", ["reset", "-q", "--", ...extra], { cwd, env: strippedEnv(), stdio: "ignore" });
+  writeSnapshot(cwd, keep);
 }
 
 const tail = (r: TestRun, n = 2_500) => r.output.slice(-n);
@@ -131,12 +139,7 @@ export async function writeRegressionTest(
   let written: string[] = [];
 
   // Remove whatever the test agent left behind (never the fix).
-  const cleanup = async () => {
-    const extra = (await changedFiles(cwd)).filter((x) => !fixFiles.includes(x));
-    writeSnapshot(cwd, readHead(cwd, extra));
-    if (extra.length) execFileSync("git", ["reset", "-q", "--", ...extra], { cwd, env: strippedEnv(), stdio: "ignore" });
-    writeSnapshot(cwd, fixed);
-  };
+  const cleanup = () => removeExtras(cwd, fixed);
 
   for (let attempt = 0; attempt <= opts.retries; attempt++) {
     const backend = attempt > 0 && env.stronger ? env.stronger : env.backend;

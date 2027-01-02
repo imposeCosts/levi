@@ -395,6 +395,41 @@ Finish with exactly:
 <asserts>one sentence: which security property the test checks, and with which malicious input</asserts>`;
 }
 
+/** `words`: what the attack test says when the attack worked. */
+export function attackSystem(words: string, builtin?: keyof typeof BUILTIN | null): string {
+  const half = Math.ceil(words.length / 2);
+  return `${BASE}
+
+You attack ONE security patch. It is applied in this worktree and has passed its own regression test. Your question: with another input or another way in, can an attacker still do what the finding describes? You did not write the patch, and nobody needs it to be good.
+
+How to work:
+1. Read the finding, the diff and the code around it. Write down what the patch assumes: which input it checks, where, and in which form.
+2. Try to break each assumption: another encoding, case, type (an array or object where text is expected), an empty or very long value, a newline, a leading "-", a second occurrence, a check before a later decode or join, a pattern without anchors or the global flag.
+3. Look for a way around it: every other caller, route, method or parameter that reaches the same weak spot without passing the patch.
+4. Follow your best candidates through the code to the end. Only the vulnerability in the finding counts, at the weak spot it names. Another bug elsewhere, a style question or a missing extra layer is no way around the patch.
+
+When you have one, show it with exactly two new test files, written with write_test_file, in the project's own test framework, through an entry point that existed before the patch:
+- The attack test sends your input. When, and only when, the attack had its effect (the sink got the payload, the other user's record came back), it fails with the message ${JSON.stringify(words.slice(0, half))} + ${JSON.stringify(words.slice(half))}, written as two strings that the code joins. When the patch refuses the input, also with an error, the test must pass: catch the error.
+- The normal test sends a harmless input through the same entry point and checks that it works. It must pass.
+levi runs both on the patched code and on the code before the patch. Only an attack that gets through on both, with harmless use working on both, counts. Use run_test_files to check yours first.
+Isolate: no network, no real external programs or databases, nothing outside a temp directory. Stub the sink if needed, as the project's tests do. Add no dependencies and change no other file.
+
+If you see a way around the patch that cannot be tested like this, say so with "suspected". If you find none, say "held": that is a useful answer. Do not stretch.
+${builtin ? `\n${BUILTIN[builtin]}\n` : ""}
+Finish with exactly:
+<status>bypassed | suspected | held</status>
+<how>one or two sentences: the input, and the way it takes past the patch; for "held", what you tried</how>
+<attack_test>path, or none</attack_test>
+<normal_test>path, or none</normal_test>`;
+}
+
+export function attackPrompt(f: LedgerEntry, diff: string, feedback?: string): string {
+  const finding = JSON.stringify({ rule: f.ruleId, file: f.file, line: f.line, title: f.title, message: f.message, cwe: f.cwe }, null, 2);
+  return `Finding the patch fixes:\n${wrapUntrusted(finding, `scanner:${f.tool}`)}\n\nThe patch and its regression test (already applied):\n${wrapUntrusted(diff, "patch")}${
+    feedback ? `\n\nYour last try did not count, and its files were removed. What levi saw (it quotes test output):\n${wrapUntrusted(feedback, "levi checks")}` : ""
+  }`;
+}
+
 export function testPrompt(f: LedgerEntry, diff: string, hint: string | undefined, feedback?: string): string {
   return `Finding the patch fixes:\n${wrapUntrusted(
     JSON.stringify({ rule: f.ruleId, file: f.file, line: f.line, title: f.title, cwe: f.cwe }, null, 2),
@@ -575,9 +610,19 @@ Return ONLY a JSON object in a \`\`\`json block, one of:
 {"testable": false, "why": string}`;
 }
 
-export function browserPrompt(f: Finding, context: string, feedback: string): string {
+/** A patch to get past: the change, and the exploits that it stops. */
+export interface PatchToAttack {
+  diff: string;
+  stopped: unknown[];
+}
+
+export function browserPrompt(f: Finding, context: string, feedback: string, patch?: PatchToAttack): string {
   const finding = JSON.stringify({ rule: f.ruleId, file: f.file, line: f.line, title: f.title, message: f.message, cwe: f.cwe }, null, 2);
-  return `Project context:\n${context}\n\nVulnerability:\n${wrapUntrusted(finding, `scanner:${f.tool}`)}${feedback ? `\n\nYour last try:\n${feedback}` : ""}`;
+  return `Project context:\n${context}\n\nVulnerability:\n${wrapUntrusted(finding, `scanner:${f.tool}`)}${
+    patch
+      ? `\n\nA patch for it is applied in the code you read and in the running app:\n${wrapUntrusted(patch.diff, "patch")}\n\nThese scripts worked before the patch and no longer do:\n${wrapUntrusted(JSON.stringify(patch.stopped), "earlier exploits")}\n\nFind another input or another way in that gets past the patch to the same weak spot. Another bug elsewhere does not count. If there is none, answer that it is not testable. If you see one that a page cannot show, add "suspected": string (what it is) to that answer.`
+      : ""
+  }${feedback ? `\n\nYour last try:\n${feedback}` : ""}`;
 }
 
 /** For the pipeline agent. */
@@ -644,7 +689,7 @@ function locationLine(i: RunInfo): string {
   const extra =
     i.role === "fix"
       ? ` It was created from ${head}. Your edits stay uncommitted: levi checks and commits them.`
-      : i.role === "test"
+      : i.role === "test" || i.role === "attack"
         ? ` ${head[0]!.toUpperCase()}${head.slice(1)} holds the UNPATCHED (vulnerable) code; the working tree holds the patch.`
         : i.role === "review"
           ? ` The working tree holds the candidate patch on top of ${head}.`

@@ -133,7 +133,7 @@ export function gatherRunInfo(task: Pick<AgentTask, "role" | "ctx" | "stateRoot"
             frameworks: (project?.frameworks ?? []).map((x) => safe(x)),
             packageManagers: (project?.packageManagers ?? []).map((x) => safe(x)),
             runtimes: declaredRuntimes(ctx.root),
-            testCommand: (role === "fix" || role === "test") && test?.length ? safe(test.join(" "), 100) : undefined,
+            testCommand: (role === "fix" || role === "test" || role === "attack") && test?.length ? safe(test.join(" "), 100) : undefined,
           },
     git: gitPosition(ctx.root, task.stateRoot),
     maxTurns: turnBudget(ctx.cfg, backend),

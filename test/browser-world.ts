@@ -39,7 +39,7 @@ export const XSS = {
     expect: "Results for {{marker}}",
   },
 };
-const APP = (show: string) => `const http = require("http");
+export const APP = (show: string) => `const http = require("http");
 http.createServer((q, s) => {
   const u = new URL(q.url, "http://x");
   const q1 = u.searchParams.get("q") || "";
@@ -58,13 +58,13 @@ export const xss = (o: Partial<LedgerEntry> = {}) => finding({ fingerprint: "ope
 const only = { rules: ["builtin"], secrets: false, sca: false, trivy: false, ci: false, agentTooling: false, appChecks: false, modelFiles: false, eol: false };
 
 /** A small web app with a hole, set up for the browser. */
-export async function project(server = VULN): Promise<{ root: string; state: ProjectState; port: number }> {
+export async function project(server = VULN, attack = "off"): Promise<{ root: string; state: ProjectState; port: number }> {
   const port = await freePort();
   const root = repo({ "server.js": server });
   const start = ["node", "server.js"];
   const state = levi(root, {
     scanners: only,
-    fix: { regressionTests: { enabled: false }, review: false, retries: 0 },
+    fix: { regressionTests: { enabled: false }, review: false, retries: 0, attack },
     browser: { start, url: `http://127.0.0.1:${port}`, env: { PORT: String(port) }, readySeconds: 20 },
   });
   trustValue(root, "browser.start", start);
