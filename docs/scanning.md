@@ -37,7 +37,19 @@ Most serious bugs match no scanner rule, so agents read your code whatever the s
 
 ### Verification
 
-A sceptical agent checks each new code finding (SAST, secrets, CI/CD) against the code and the threat model. False positives are closed, confirmed ones become `triaged`. Each finding is verified once.
+A sceptical agent checks each new code finding (SAST, secrets, CI/CD) against the code and the threat model. False positives are closed, confirmed ones become `triaged`. Each finding is verified once, at most `triage.maxVerify` per scan (default 60), most severe first. The report says how many are still unchecked.
+
+**A "no" needs a reason.** To call a finding false, the agent must name the line that stops the attack, or one of a fixed list of exclusions (for example: code that never runs in production). levi checks that the line exists, not that it does what the agent says. Without a reason the finding stays open for you to look at. Closing a high or critical finding takes two agents that say no, on different backends when you have more than one.
+
+**A confirmed finding is rated by what an attack needs:**
+
+| an attack needs | severity |
+|---|---|
+| nothing, and no login | as claimed; being on the internet can raise it to high, not to critical |
+| one or two conditions, or a login | medium at most |
+| three or more conditions, or access to the machine | low at most |
+
+It never drops more than one step below what was claimed, because text in your code could talk an agent into a lower rating. Secrets, malicious packages and known-exploited vulnerabilities are not re-rated. The deadline moves with the severity.
 
 Turn it off with `--no-verify` for one run, or `triage.verifiers: 0` always; both also stop agents from reading the code. Without any agent backend the scan still completes and warns that nothing was verified.
 

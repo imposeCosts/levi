@@ -28,7 +28,7 @@ const claim = (o: object = {}) => ({
 });
 const answer = (findings: unknown[], read = ["src/api.js"]) => `\`\`\`json\n${JSON.stringify({ read, findings })}\n\`\`\``;
 const TRUE = "VERDICT: TRUE_POSITIVE\nCONFIDENCE: 9\nRATIONALE: src/api.js:3 has no check";
-const FALSE = "VERDICT: FALSE_POSITIVE\nCONFIDENCE: 9\nRATIONALE: checked in src/api.js:2";
+const FALSE = "VERDICT: FALSE_POSITIVE\nCONFIDENCE: 9\nREFUTED_BY: src/api.js:2\nRATIONALE: checked in src/api.js:2";
 const by = (o: { hunt?: string | ((t: AgentTask) => string); verify?: string }) => (t: AgentTask) =>
   t.role === "hunt" ? (typeof o.hunt === "function" ? o.hunt(t) : (o.hunt ?? answer([]))) : t.role === "verify" ? (o.verify ?? TRUE) : "";
 

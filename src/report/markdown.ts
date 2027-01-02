@@ -2,7 +2,7 @@ import type { Ledger, LedgerEntry } from "../config/schema.js";
 import { SEVERITY_ORDER } from "../config/schema.js";
 import { asvsLabel, top10Label } from "../owasp/mapping.js";
 import { otherPlace } from "../scanners/normalize.js";
-import { openFindings } from "../triage/ledger.js";
+import { needsVerifier, openFindings } from "../triage/ledger.js";
 import { browserText } from "../triage/browser.js";
 import { reachText, workOrder } from "../triage/reachability.js";
 import { usageText } from "../deps/usage.js";
@@ -30,6 +30,8 @@ export function ledgerReport(ledger: Ledger, title: string, extra: string[] = []
   if (notCalled) out.push(`- Vulnerable Go code that nothing calls today: **${notCalled}** (look at the others first)`);
   const reached = open.filter((f) => f.reachability?.verdict === "reachable").length;
   if (reached) out.push(`- Vulnerable packages whose weak spot your code reaches, as an agent traced it: **${reached}** (listed first)`);
+  const unchecked = open.filter((f) => needsVerifier(f) && !f.verification).length;
+  if (unchecked) out.push(`- Code findings that no agent has checked yet: **${unchecked}**`);
   const counts = (st: string) => ledger.findings.filter((f) => f.status === st).length;
   out.push(
     `- Fixed: ${counts("fixed")} · Accepted risk: ${counts("accepted")} · False positive: ${counts("false_positive")}`,

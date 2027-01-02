@@ -81,6 +81,7 @@ levi is a deterministic pipeline that calls an LLM only at specific steps. Scann
 | `src/owasp/mapping.ts` | CWE and rule tags → Top 10:2025 + ASVS 5.0 chapters, with the 2021→2025 remap |
 | `src/index/` | the code index for agents: structure search with opengrep, CodeGraph, and optionally Joern, in a sandbox without network |
 | `src/triage/ledger.ts` | merges scans into the ledger: lifecycle, exposure-aware severity, SLA due dates, suppressions, owner hints |
+| `src/triage/verify.ts` | agents that try to disprove a finding: votes, what a "no" must show, and the rating that follows from what an attack needs |
 | `src/agents/` | the eight backends behind one `Backend` interface, the prompts per role, and output parsing (tags, fields, JSON) |
 | `src/tools/registry.ts` | every tool an agent can call, with zod-validated input and the roles allowed to use it |
 | `src/mcp/server.ts` | serves one role's tools over stdio MCP, for the `claude -p`, `codex exec`, `opencode run`, `grok`, `agy` and `cursor-agent` backends, over ACP or not |

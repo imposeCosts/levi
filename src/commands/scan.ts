@@ -2,10 +2,6 @@ import path from "node:path";
 import { inActions, stepSummary, toSarif, writeStepSummary } from "../ci/github-output.js";
 import { code } from "../git/pr.js";
 import { writeFileNoFollow } from "../util/paths.js";
-import type { Backend } from "../agents/backend.js";
-import { backendsFor } from "../agents/router.js";
-import { field } from "../agents/parse.js";
-import { threatContext, verifyPrompt, verifySystem } from "../agents/prompts.js";
 import type { BackendName, LedgerEntry, Severity } from "../config/schema.js";
 import { severityRank } from "../config/schema.js";
 import { ProjectState } from "../config/state.js";
@@ -16,11 +12,8 @@ import { hunt, recheckHunted } from "../triage/hunt.js";
 import { tryNewFindings } from "../triage/browser.js";
 import { checkReachability } from "../triage/reachability.js";
 import { failingFindings, markBaseline, mergeScan, openFindings } from "../triage/ledger.js";
-import { agentBadge } from "../util/agent-ui.js";
+import { verifyFindings } from "../triage/verify.js";
 import { log } from "../util/log.js";
-
-/** Cap per scan so a first scan of a large repo doesn't start hundreds of agents. */
-const MAX_VERIFY_PER_SCAN = 25;
 
 export interface ScanOptions {
   /** Default true; false with --no-verify. */
@@ -119,103 +112,4 @@ export async function runScan(root: string, opts: ScanOptions): Promise<{ exitCo
       ),
     );
   return { exitCode: open.length > 0 ? 2 : 0, ran: [...outcome.ran, ...(hunted?.read ? ["agents reading the code"] : [])], skipped: outcome.skipped.map((s) => s.scanner) };
-}
-
-/**
- * N independent skeptical verifiers per finding; majority vote decides.
- * Split votes follow triage.noiseTolerance (precision drops, recall keeps).
- */
-async function verifyFindings(root: string, state: ProjectState, opts: ScanOptions): Promise<void> {
-  const cfg = state.config();
-  if (cfg.triage.verifiers === 0) {
-    log.info("agent verification off (triage.verifiers: 0 in .levi/config.yaml), so no agent read the code either");
-    return;
-  }
-  const n = cfg.triage.verifiers;
-  const ledger = state.ledger();
-  const pending = openFindings(ledger)
-    .filter((f) => f.status !== "triaged" && !f.verification && f.file && !f.packageName)
-    .filter((f) => severityRank(f.severity) >= severityRank(opts.minSeverity))
-    .sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
-  const targets = pending.slice(0, MAX_VERIFY_PER_SCAN);
-  if (targets.length === 0) {
-    log.info("no new code findings to verify");
-    return;
-  }
-
-  let voters: Backend[];
-  try {
-    voters = await backendsFor("verify", cfg, n, { override: opts.backend });
-  } catch (e) {
-    // An explicit --backend that is unusable is an error; with no backend at all the scan still counts.
-    if (opts.backend) throw e;
-    const why = (e as Error).message.replace(/:?\s*\n\s*/g, "; ").replace(/^no agent backend available; /, "");
-    log.warn(`findings not verified: no agent backend available (${why}). See \`levi doctor\`; --no-verify silences this.`);
-    return;
-  }
-  const context = threatContext(state.threatModel(), state.project(), state.priorReports().reports);
-  log.step(
-    `verifying ${targets.length} findings with ${n} verifier(s) each via ${[...new Set(voters.map((v) => v.name))].map(agentBadge).join(" + ")}${pending.length > targets.length ? ` (${pending.length - targets.length} more on the next scan)` : ""}`,
-  );
-
-  for (const f of targets) {
-    const votes = { tp: 0, fp: 0, unsure: 0 };
-    let best = { conf: -1, rationale: "" };
-    const results = await Promise.allSettled(
-      Array.from({ length: n }, (_, i) =>
-        voters[i % voters.length]!.run({
-          role: "verify",
-          system: verifySystem(),
-          prompt: verifyPrompt(f, context),
-          ctx: { root, cfg, depPolicy: state.depPolicy(), workDir: state.workDir },
-          stateRoot: root,
-          label: `vote ${f.fingerprint.slice(0, 16)} ${f.ruleId}`,
-        }),
-      ),
-    );
-    const failures: string[] = [];
-    for (const r of results) {
-      if (r.status === "rejected") {
-        // A verifier that failed to run has not voted.
-        failures.push(
-          String((r.reason as Error)?.message ?? r.reason)
-            .split("\n")[0]!
-            .slice(0, 160),
-        );
-        continue;
-      }
-      const verdict = (field(r.value.text, "VERDICT") ?? "").toUpperCase();
-      const conf = Number(field(r.value.text, "CONFIDENCE") ?? "0");
-      if (verdict.startsWith("TRUE")) votes.tp++;
-      else if (verdict.startsWith("FALSE")) votes.fp++;
-      else votes.unsure++;
-      if (conf > best.conf) best = { conf, rationale: field(r.value.text, "RATIONALE") ?? "" };
-    }
-    if (votes.tp + votes.fp + votes.unsure === 0) {
-      // No verifier answered: leave the finding unverified so the next scan tries again.
-      log.warn(`  not verified         ${f.file}:${f.line} ${f.ruleId}: ${failures[0] ?? "no answer"} (retried on the next scan)`);
-      continue;
-    }
-    applyVotes(f, votes, best.rationale, cfg.triage.noiseTolerance);
-    log.info(`  ${f.verification?.verdict.padEnd(20)} ${f.file}:${f.line} ${f.ruleId} (tp ${votes.tp} / fp ${votes.fp} / ? ${votes.unsure})`);
-  }
-  state.saveLedger(ledger);
-}
-
-export function applyVotes(f: LedgerEntry, votes: { tp: number; fp: number; unsure: number }, rationale: string, tolerance: "precision" | "recall"): void {
-  const total = votes.tp + votes.fp + votes.unsure;
-  let verdict: "true_positive" | "false_positive" | "needs_manual_review";
-  if (votes.tp * 2 > total) verdict = "true_positive";
-  else if (votes.fp * 2 > total) verdict = "false_positive";
-  // Precision drops a split vote, but only one where a verifier actually said false positive:
-  // "unsure" alone never closes a finding.
-  else verdict = tolerance === "precision" && votes.fp > 0 ? "false_positive" : "needs_manual_review";
-  f.verification = { verdict, votes, rationale };
-  if (verdict === "false_positive") {
-    f.status = "false_positive";
-    f.note = `verifier: ${rationale}${votes.tp ? " (split vote, dropped under precision policy)" : ""}`;
-  } else {
-    f.status = "triaged";
-    if (verdict === "needs_manual_review") f.note = "split verifier vote: needs a manual check";
-  }
 }

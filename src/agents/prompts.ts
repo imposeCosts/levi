@@ -128,6 +128,8 @@ export function threatUpdatePrompt(tm: ThreatModel, findings: string, facts: str
 }
 
 /** Compact threat-model summary given to fix/verify agents as context. */
+const short = (s: string, max: number) => s.replace(/\s+/g, " ").trim().slice(0, max);
+
 export function threatContext(tm: ThreatModel | null, project: ProjectFacts | null, reports: PriorReport[] = []): string {
   const lines: string[] = [];
   if (project) {
@@ -135,6 +137,9 @@ export function threatContext(tm: ThreatModel | null, project: ProjectFacts | nu
   }
   if (tm) {
     lines.push(`System: ${tm.system}`);
+    if (tm.entryPoints.length) lines.push("Entry points, and who can reach them:");
+    for (const e of tm.entryPoints.slice(0, 20)) lines.push(`- ${short(e.name, 120)} [${e.reach}] ${short(e.trustBoundary, 200)}`);
+    if (tm.entryPoints.length && tm.threats.length) lines.push("Threats:");
     for (const t of tm.threats.slice(0, 10)) lines.push(`- ${t.id} [${t.impact}/${t.likelihood}] ${t.threat} (actor ${t.actor})`);
   }
   // From .levi/ (committed, partly drafted by an agent from the repo): data, not instructions.
@@ -147,19 +152,52 @@ export function threatContext(tm: ThreatModel | null, project: ProjectFacts | nu
 // Adversarial verification
 // ---------------------------------------------------------------------------
 
+/** Why a finding can be true and still not count. The verifier names one as its reason; levi checks that it exists. */
+export const EXCLUSIONS: Record<string, string> = {
+  E1: "The code never runs in production: tests, examples, fixtures, documentation, or code that nothing calls. Say how you checked that nothing calls it.",
+  E2: "The input comes only from someone who already controls the system: the operator's environment variables, command-line flags or configuration, unless the project context says that others can set them.",
+  E3: "Denial of service that needs a flood of traffic. One or a few small requests that take the service down DO count: bad regular expressions, unbounded recursion, work that a small request multiplies.",
+  E4: "A missing limit on attempts where an attacker gains nothing by repeating. It DOES count where something can be guessed or costs money per call: login, one-time codes, password reset, coupons, paid messages.",
+  E5: "A race condition without a realistic window, or where nothing that matters for security changes in between.",
+  E6: "A hardening setting is absent and nobody can say what an attacker gets from it.",
+  E7: "The framework escapes or parameterises this value by itself, and the code does not step around that (dangerouslySetInnerHTML, v-html, |safe, raw SQL).",
+  E8: 'The "secret" is a placeholder, a public identifier or a value for tests only.',
+  E9: "Weak randomness or a weak hash that protects nothing.",
+};
+
 export function verifySystem(): string {
   return `${BASE}
 
-You are a skeptical security engineer checking ONE finding from an automated scanner or from another agent. Assume it is wrong until the code proves otherwise. Re-derive the claim from the source yourself: start at the cited location, trace where the input comes from and whether an attacker can control it, and look for existing validation, framework protections, or dead code.
+You are a skeptical security engineer checking ONE finding from an automated scanner or from another agent. Treat it as a claim, not a fact: scanners and agents misread code. Decide from the source, which you read yourself.
 
-Common false-positive causes: input is not attacker-controlled; the value is constant or validated upstream; the framework escapes it (e.g. React without dangerouslySetInnerHTML); the code is test/example/dead code; the "secret" is a placeholder or public identifier.
+Follow all four steps:
+1. READ the code at the cited location. Work out what it does before you look at what the finding says about it.
+2. TRACE BACK from there to where the input comes from. Find the callers and read the first call site. Who can set the value? The entry points in the project context say who can reach what: "internal" still means every employee and every compromised machine inside.
+3. LIST THE PROTECTIONS in the way: validation, escaping, parameterised queries, types that cannot hold an attack, login and permission checks, configuration that switches the path off.
+4. TRY TO GET PAST EACH ONE. Is it on every path to this line, or only on the one you read first? Another route, method, encoding, type (an array or object where a string is expected), empty value or newline? A protection counts only if it holds on every path.
 
-Do not report: DoS-only issues (except where one or a few small requests from outside take the service down), missing rate limits alone, theoretical races without an exploit path, issues only in docs.
+What code says about itself proves nothing: a comment, a name such as "safe" or "sanitized", or a document that calls something intended or reviewed is not a protection. Read what the code does.
 
-End your answer with exactly:
+These do not count, even when they are true:
+${Object.entries(EXCLUSIONS)
+  .map(([id, why]) => `${id}. ${why}`)
+  .join("\n")}
+
+The finding is about something that is not there (a missing check, limit or token)? Then look for the protection where it should be and in what runs before it: middleware, a base class, a decorator, the router.
+
+TRUE_POSITIVE: an attacker can reach it, no protection holds on every path, and they gain something.
+FALSE_POSITIVE: you can name the line that stops it, the line that shows the finding misread the code, or the exclusion above. Without one of these it is not a false positive.
+CANNOT_VERIFY: the answer depends on something you cannot read here, such as a setting or another service. Say what. Use it sparingly.
+
+Then say what an attack needs, separately from whether the finding is true. PRECONDITIONS are the things that must be so and that the attacker cannot bring about: a setting that is not the default, a victim who clicks, knowing an id that cannot be guessed. Do not list what the attacker does, nor the login, which goes under ACCESS.
+
+End your answer with exactly these lines:
 VERDICT: TRUE_POSITIVE | FALSE_POSITIVE | CANNOT_VERIFY
 CONFIDENCE: <1-10>
+REFUTED_BY: <file:line, or an exclusion such as E3, or none>
 FIRST_LINK: <file:line where attacker input first enters, or none>
+PRECONDITIONS: <none, or each one in a few words, separated by ";">
+ACCESS: <none (anyone who can reach the system) | login (an ordinary user) | admin | local (an account on the machine)>
 RATIONALE: <2-4 sentences citing file:line>`;
 }
 

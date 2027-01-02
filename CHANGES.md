@@ -15,6 +15,10 @@ Newest first. Versions follow [semantic versioning](https://semver.org); before 
 
 ### Changed
 
+- **Confirmed findings are rated by what an attack needs**: conditions, a login, access to the machine. A finding can go down one step, and being on the internet no longer makes a high finding critical once it was checked. **A scan that fails today can pass after this**, when `--min-severity` is above the new rating. [How it works](docs/scanning.md#verification).
+- **A false positive needs a reason.** The agent that checks a finding must name the line that stops the attack, or an exclusion from a fixed list, and levi checks that the line exists. Closing a high or critical finding takes two agents. So fewer findings are closed by mistake, and more stay open for you to look at.
+- **`levi scan` checks up to 60 findings**, three at a time, instead of 25 one by one (`triage.maxVerify`), and the report says how many are still unchecked. This costs more on a first scan.
+- Agents that check findings are told which entry points exist and who can reach them, and no longer dismiss a missing limit on logins or one-time codes, which the agents that read your code are asked to look for.
 - **GuardDog runs when it is installed** (`guarddog: auto`, the new default; `true` also reviews what it could not scan, `false` switches it off). For npm, PyPI and Cargo it now scans the file that levi downloaded and checked: its own download fails on some systems. Only scores above 5 count, not above 3, and for an update only what the version in use did not already have.
 
 ### Removed

@@ -206,7 +206,9 @@ export const Config = z.object({
        * costs about half.
        */
       hunt: z.object({ enabled: z.boolean().default(true), maxBatches: z.number().int().min(1).max(200).default(12), passes: z.number().int().min(1).max(3).default(2) }).prefault({}),
-      /** What to do with split votes: drop (precision) or keep (recall). */
+      /** Code findings that agents check per scan, most severe first; the rest follow on the next scan. */
+      maxVerify: z.number().int().min(1).max(1000).default(60),
+      /** What to do with split votes: drop (precision) or keep (recall). High and critical findings are always kept. */
       noiseTolerance: z.enum(["precision", "recall"]).default("precision"),
       /** Days to remediate per severity; drives due dates in findings.json. */
       slaDays: z.record(Severity, z.number().int().positive()).default({ critical: 7, high: 30, medium: 90, low: 180, info: 365 }),
@@ -606,6 +608,9 @@ export const Finding = z.object({
 });
 export type Finding = z.infer<typeof Finding>;
 
+/** Who can carry out an attack: anyone who reaches the system, a user, an administrator, or someone on the machine. */
+export const VerifiedAccess = z.enum(["none", "login", "admin", "local"]);
+
 export const LedgerEntry = Finding.extend({
   status: FindingStatus,
   firstSeen: z.string(),
@@ -620,6 +625,13 @@ export const LedgerEntry = Finding.extend({
       verdict: z.enum(["true_positive", "false_positive", "needs_manual_review"]),
       votes: z.object({ tp: z.number(), fp: z.number(), unsure: z.number() }),
       rationale: z.string(),
+      /** What rules a false positive out: "file:line" of the protection, or an exclusion ("E3"). */
+      refutedBy: z.string().optional(),
+      /** Where the attacker's input comes in, as file:line. */
+      firstLink: z.string().optional(),
+      /** What has to be true for an attack to work, and who can carry it out. Absent: the verifier did not say. */
+      preconditions: z.array(z.string()).optional(),
+      access: VerifiedAccess.optional(),
     })
     .optional(),
   fix: z.object({ branch: z.string(), commit: z.string().optional(), patch: z.string().optional() }).optional(),

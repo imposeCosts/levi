@@ -6,6 +6,7 @@ Part of the [levi README](../README.md).
 
 - **`scanners.github`** was tried on a public repository without admin rights, where most settings cannot be read; the rest was tested with stand-in answers. **`scanners.gitlab`**: its query was accepted by gitlab.com, without a login; `glab` itself and the answers a maintainer gets were tested with stand-ins only.
 - **Agents that read your code** miss bugs, and two runs can find different ones: a scan without findings is not proof that the code is sound. That a file was read is what the agent says. This was tested with stand-in agents only, not yet with a real model.
+- **Verification and its ratings** rest on what an agent says. levi checks that the line it names exists, not that it stops the attack. The stricter questions were tested with stand-in agents only; whether they close fewer real bugs was not measured yet.
 - **"Not called" and "no import found"** are hints, not proof. The npm search reads text and does not follow aliases.
 - **End-of-life checks** need network access to endoflife.date the first time; offline, they are skipped with a note and earlier end-of-life findings are not marked fixed.
 - **Known-exploited check** covers vulnerabilities with a CVE id. Without network access and without an earlier copy it is skipped with a note; ratings it raised before stay.

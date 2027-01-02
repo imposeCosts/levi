@@ -415,7 +415,7 @@ export async function stillThere(
   const r = await backend.run({
     role: "verify",
     system: verifySystem(),
-    prompt: `${verifyPrompt(f, context)}\n\nThe code was changed after this was found, perhaps to fix it, and the line may have moved. Judge the code as it is now: FALSE_POSITIVE when the problem is not there any more.`,
+    prompt: `${verifyPrompt(f, context)}\n\nThe code was changed after this was found, perhaps to fix it, and the line may have moved. Judge the code as it is now: FALSE_POSITIVE when the problem is not there any more, with the line that stops it now as REFUTED_BY, or "gone" when the code itself is gone.`,
     ctx,
     stateRoot,
     label: `still there? ${f.file}:${f.line}`,
