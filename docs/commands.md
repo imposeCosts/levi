@@ -27,6 +27,7 @@ levi scan --passes 1           # agents read each file once instead of twice: ab
 levi scan --focus src/billing  # agents read only this file or directory, or what has to do with words: --focus "password reset"
 levi scan --no-hunt            # agents check what the scanners found, but do not read the code for more
 levi scan --no-verify          # scanners and ledger only: no agent, no LLM calls (fast; e.g. CI)
+levi triage other-scanner.sarif pentest.pdf   # check findings of other tools and testers; the real ones go into the ledger
 levi report                    # summary, SLA, OWASP Top 10 / ASVS breakdown
 levi report --progress         # also time to fix, dependency freshness and SBOM coverage
 levi chat                      # ask an agent about the project, findings or security (read-only)

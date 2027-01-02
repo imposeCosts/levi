@@ -14,6 +14,8 @@ Part of the [levi README](../README.md).
 
 `init` detects the test command (`fix.testCommand`) and, where it can, a command that runs single test files (`fix.regressionTests.fileCommand`, e.g. `["node","--test","{files}"]`). Check both in `.levi/config.yaml`, because the fix gates rely on them. Pass earlier reports with `--report [kind:]path` (kinds: `pentest`, `bug-bounty`, `agentic`, `audit`, `other`). Re-running `init` keeps your answers and never overwrites the config; the agent never overrides a profile you confirmed.
 
+The agent also gets the commits in your git log that look like security fixes. With `gh` installed, levi asks GitHub for the security advisories that your repository published, and adds those. When the draft has entry points that no threat names, the agent is asked once more about them.
+
 ## Public-facing or internal?
 
 `levi init` works out who can reach the system, because it changes how findings and threats are rated. It looks for load balancers, ingresses, tunnels, DNS records, public IPs and VPNs in the deployment files, asks the threat-model agent to check them and give its reasons, and in the interview asks you: public-facing, or internal / behind a VPN? Each entry point gets its own answer, since a public API and an internal admin page can share a codebase. The result and what it rests on are in `threat-model.md`.
@@ -55,6 +57,17 @@ A sceptical agent checks each new code finding (SAST, secrets, CI/CD) against th
 It never drops more than one step below what was claimed, because text in your code could talk an agent into a lower rating. Secrets, malicious packages and known-exploited vulnerabilities are not re-rated. The deadline moves with the severity.
 
 Turn it off with `--no-verify` for one run, or `triage.verifiers: 0` always; both also stop agents from reading the code. Without any agent backend the scan still completes and warns that nothing was verified.
+
+### Findings from other tools: `levi triage`
+
+```bash
+levi triage codeql.sarif
+levi triage pentest:report.pdf bug-bounty:h1-export.csv
+```
+
+Each finding that names a file in your code goes into the ledger (tool `levi-import`) and through the same verification. Findings without a place in the code, such as a URL, are listed for you and not checked. What the ledger has already is not added twice, and what the report calls fixed or accepted is left out. `levi fix` can patch the rest like any other finding.
+
+SARIF and CSV are read without an agent. For other documents levi says where the text goes, and asks first at a terminal. To use a report only as background for the threat model, use `levi context add`.
 
 ### Reachability
 

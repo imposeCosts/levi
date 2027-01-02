@@ -25,7 +25,7 @@ import { rescanFiles } from "../scanners/run.js";
 import { browserUnavailable, withApp } from "../browser/app.js";
 import type { Proof } from "../browser/script.js";
 import { inBrowser, prove, replay } from "../triage/browser.js";
-import { HUNT_TOOL, stillThere } from "../triage/hunt.js";
+import { hasNoRule, stillThere } from "../triage/hunt.js";
 import { openFindings } from "../triage/ledger.js";
 import type { ToolContext } from "../tools/registry.js";
 import { agentBadge } from "../util/agent-ui.js";
@@ -232,7 +232,7 @@ export async function fixFindings(
       gate = packageBaseline.get(key) === true;
       log.debug(`${f.file}: gating on ${key}`);
     }
-    const d = difficulty(f, f.tool === HUNT_TOOL);
+    const d = difficulty(f, hasNoRule(f));
     const fixers = backends.perFinding ? await ladder("fix", cfg, d.level) : [backends.backend];
     const testers = backends.perFinding ? await ladder("test", cfg, d.level) : [backends.tester];
     if (backends.perFinding) log.info(`  ${fixers.length > 1 ? "lighter model first" : "strong model"}: ${d.why}`);
@@ -452,8 +452,8 @@ async function fixOne(
 
     const reviewer = await env.reviewerFor(wrote);
 
-    // No scanner rule stands behind what an agent found by reading, so an agent looks at the patched code.
-    if (f.tool === HUNT_TOOL) {
+    // No scanner rule stands behind what an agent found by reading, or a report says, so an agent looks at the patched code.
+    if (hasNoRule(f)) {
       let now: Awaited<ReturnType<typeof stillThere>>;
       try {
         now = await stillThere(reviewer, f, env.context, ctx, env.stateRoot);

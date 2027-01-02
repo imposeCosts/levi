@@ -17,7 +17,7 @@ Part of the [levi README](../README.md).
 
 - **Publishing checks** (`ci.publish.long-lived-token`) read GitHub Actions and GitLab files. A token that is only in the CI system's settings is found with `scanners.github` or `scanners.gitlab`, by its name; one with an unusual name is missed.
 - **CI/CD rules** are line-based pattern checks, not a YAML or expression evaluator; they can miss indirect cases (e.g. untrusted input passed through a step output). zizmor is the deeper option for GitHub Actions. Other CI systems get the tooling inventory, the `curl | sh` check and the install checks only. An install inside a script or Makefile that the pipeline calls is not seen.
-- **Earlier reports**: scanned PDFs (images without text), `.docx` and portal links are not read; export as text, PDF with text, Markdown or CSV. Agent extraction reads the first 120,000 characters of a report. Prior findings inform the threat model; they are not added to the findings ledger, because no scanner can confirm them fixed.
+- **Earlier reports**: scanned PDFs (images without text), `.docx` and portal links are not read; export as text, PDF with text, Markdown or CSV. Agent extraction reads the first 120,000 characters of a report. With `levi init --report` and `levi context add`, prior findings inform the threat model and do not go into the findings ledger; `levi triage` is for that. It can only check findings that name a file in your code: for a URL or an endpoint it cannot tell the place, and lists them for you. Whether such a finding is fixed is an agent's judgement, as no scanner has a rule for it.
 
 ## Dependencies and supply chain
 

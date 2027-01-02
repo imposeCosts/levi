@@ -30,6 +30,10 @@ import { openFindings } from "./ledger.js";
 
 /** The `tool` of findings that an agent made. */
 export const HUNT_TOOL = "levi-hunt";
+/** The `tool` of findings from a report that you gave to `levi triage`. */
+export const IMPORT_TOOL = "levi-import";
+/** No scanner here can say whether these are still there: an agent looks at the code. */
+export const hasNoRule = (f: Pick<Finding, "tool">): boolean => f.tool === HUNT_TOOL || f.tool === IMPORT_TOOL;
 
 const CODE = /\.(?:[cm]?[jt]sx?|vue|svelte|astro|py|rb|go|java|kts?|scala|groovy|php|cs|fs|rs|c|cc|cpp|cxx|h|hpp|m|mm|swift|dart|exs?|erl|pl|pm|lua|sh|bash|ps1|sql|graphql|sol)$/i;
 const NOT_READ =
@@ -85,7 +89,7 @@ export interface CodeFile {
   score: number;
 }
 
-const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
+export const sha = (s: string | Buffer) => createHash("sha256").update(s).digest("hex");
 const splitLines = (s: string) => s.split("\n");
 
 /** The project's own code that agents may see, most worth reading first. */
@@ -292,7 +296,8 @@ export function toFinding(raw: unknown, root: string, files: Map<string, CodeFil
 }
 
 /** A scanner, or an earlier batch, reported the same weakness at this place. */
-const reported = (f: Finding, others: Finding[]) => others.some((o) => o.fingerprint === f.fingerprint || (o.file === f.file && Math.abs((o.line ?? 0) - f.line!) <= 5 && o.category === f.category));
+export const reported = (f: Finding, others: Finding[]) =>
+  others.some((o) => o.fingerprint === f.fingerprint || (o.file === f.file && Math.abs((o.line ?? 0) - (f.line ?? 0)) <= 5 && o.category === f.category));
 
 /** CWEs that agents use for the same mistake. */
 const SAME_MISTAKE = [
@@ -484,7 +489,7 @@ export async function stillThere(
     prompt: `${verifyPrompt(f, context)}\n\nThe code was changed after this was found, perhaps to fix it, and the line may have moved. Judge the code as it is now: FALSE_POSITIVE when the problem is not there any more, with the line that stops it now as REFUTED_BY, or "gone" when the code itself is gone.`,
     ctx,
     stateRoot,
-    label: `still there? ${f.file}:${f.line}`,
+    label: `still there? ${f.file}:${f.line ?? "?"}`,
   });
   const v = (field(r.text, "VERDICT") ?? "").toUpperCase();
   return { answer: v.startsWith("TRUE") ? "yes" : v.startsWith("FALSE") ? "no" : "unsure", why: field(r.text, "RATIONALE") ?? "" };
@@ -510,10 +515,10 @@ export async function recheckHunted(root: string, state: ProjectState, opts: { b
     f.status = "fixed";
     f.fixedAt = f.lastSeen = new Date().toISOString();
     f.note = note;
-    log.info(`  fixed    ${f.file}:${f.line}  ${f.title}`);
+    log.info(`  fixed    ${f.file}:${f.line ?? "?"}  ${f.title}`);
   };
   for (const f of openFindings(ledger)) {
-    if (f.tool !== HUNT_TOOL || !f.file) continue;
+    if (!hasNoRule(f) || !f.file) continue;
     const hash = hashOf(f.file);
     if (hash === undefined) continue; // cannot look: it stays open
     if (hash === null) close(f, "the file is gone");
@@ -530,14 +535,14 @@ export async function recheckHunted(root: string, state: ProjectState, opts: { b
       return;
     }
     const context = threatContext(state.threatModel(), state.project(), state.priorReports().reports);
-    log.step(`checking whether ${Math.min(due.length, 25)} problem(s) that agents found are still there`);
+    log.step(`checking whether ${Math.min(due.length, 25)} problem(s) that no scanner can check are still there`);
     await mapLimit(due.slice(0, 25), 2, async ({ f, hash }) => {
       try {
         const r = await stillThere(backend, f, context, { root, cfg, depPolicy: state.depPolicy(), workDir: state.workDir }, root);
         if (r.answer === "no") close(f, `an agent no longer finds it: ${plain(r.why, 400)}`);
         else if (r.answer === "yes") f.checked = { file: hash, head };
       } catch (e) {
-        log.warn(`  not checked ${f.file}:${f.line}: ${(e as Error).message.split("\n")[0]} (again on the next scan)`);
+        log.warn(`  not checked ${f.file}:${f.line ?? "?"}: ${(e as Error).message.split("\n")[0]} (again on the next scan)`);
       }
     });
   }

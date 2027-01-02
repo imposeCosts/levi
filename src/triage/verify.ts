@@ -122,8 +122,8 @@ async function ask(
   return { votes, failures };
 }
 
-/** Checks open code findings that no agent has checked, most severe and surest first. Used by `levi scan`. */
-export async function verifyFindings(root: string, state: ProjectState, opts: { backend?: BackendName; minSeverity: Severity }): Promise<void> {
+/** Checks open code findings that no agent has checked, most severe and surest first. `only`: these fingerprints. */
+export async function verifyFindings(root: string, state: ProjectState, opts: { backend?: BackendName; minSeverity: Severity; only?: ReadonlySet<string> }): Promise<void> {
   const cfg: Config = state.config();
   if (cfg.triage.verifiers === 0) {
     log.info("agent verification off (triage.verifiers: 0 in .levi/config.yaml), so no agent read the code either");
@@ -133,7 +133,7 @@ export async function verifyFindings(root: string, state: ProjectState, opts: { 
   const ledger = state.ledger();
   const pending = openFindings(ledger)
     .filter((f) => f.status !== "triaged" && !f.verification && needsVerifier(f))
-    .filter((f) => severityRank(f.severity) >= severityRank(opts.minSeverity))
+    .filter((f) => severityRank(f.severity) >= severityRank(opts.minSeverity) && (!opts.only || opts.only.has(f.fingerprint)))
     .sort((a, b) => severityRank(b.severity) - severityRank(a.severity) || (b.confidence ?? 10) - (a.confidence ?? 10));
   const targets = pending.slice(0, cfg.triage.maxVerify);
   if (targets.length === 0) {
@@ -175,7 +175,7 @@ export async function verifyFindings(root: string, state: ProjectState, opts: { 
     if (!votes.length) {
       silent++;
       // Left unverified, so the next scan tries again.
-      log.warn(`  not verified         ${f.file}:${f.line} ${f.ruleId}: ${failures[0] ?? "no answer"} (retried on the next scan)`);
+      log.warn(`  not verified         ${f.file}:${f.line ?? "?"} ${f.ruleId}: ${failures[0] ?? "no answer"} (retried on the next scan)`);
       return;
     }
     silent = 0;
@@ -187,7 +187,7 @@ export async function verifyFindings(root: string, state: ProjectState, opts: { 
     applyVotes(f, tally, rationale, cfg.triage.noiseTolerance, detail);
     const was = rerate(f, project, cfg);
     log.info(
-      `  ${f.verification!.verdict.padEnd(20)} ${f.file}:${f.line} ${f.ruleId} (tp ${tally.tp} / fp ${tally.fp} / ? ${tally.unsure})${was ? `  ${was} → ${f.severity}: ${needs(f.verification!)}` : ""}`,
+      `  ${f.verification!.verdict.padEnd(20)} ${f.file}:${f.line ?? "?"} ${f.ruleId} (tp ${tally.tp} / fp ${tally.fp} / ? ${tally.unsure})${was ? `  ${was} → ${f.severity}: ${needs(f.verification!)}` : ""}`,
     );
   });
   if (skipped) log.warn(`stopped checking: no answer for ${GIVE_UP} findings in a row. ${skipped} more follow on the next scan`);
